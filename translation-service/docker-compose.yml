@@ -1,0 +1,48 @@
+services:
+  # Motor de traducción local. Solo es accesible dentro de la red privada
+  # de Compose; Nginx publica únicamente la interfaz en loopback.
+  bibliocode-translation:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bibliocode-translation
+    restart: unless-stopped
+    environment:
+      MODEL_ID: google/madlad400-3b-mt
+      HF_HOME: /models
+      BIBLIOCODE_ALLOWED_ORIGINS: "http://127.0.0.1:8081,http://localhost:8081"
+      BIBLIOCODE_TRANSLATION_API_KEY: ""
+      MAX_TEXTS_PER_REQUEST: "8"
+      MAX_CHARS_PER_TEXT: "1200"
+      # NUM_BEAMS=1 es lo más rápido en CPU; súbelo a 2-4 si prefieres calidad sobre velocidad.
+      NUM_BEAMS: "1"
+      # bfloat16 (~6 GB de RAM). Usa float32 solo si la máquina tiene más de 16 GB libres.
+      DTYPE: "bfloat16"
+      # QUANTIZE=1: int8 capa por capa (~4 GB y rápido en CPU sin soporte bfloat16). Pon 0 solo si tienes AVX512-BF16/AMX o >13 GB libres.
+      QUANTIZE: "1"
+    volumes:
+      - ./models:/models
+    expose:
+      - "8095"
+    networks:
+      - bibliocode-local
+
+  # Nginx local sirve el frontend y reenvía /api/translation/ al motor.
+  # El puerto solo escucha en la interfaz loopback del equipo.
+  bibliocode-nginx:
+    image: docker.io/library/nginx:alpine
+    container_name: bibliocode-nginx-local
+    restart: unless-stopped
+    depends_on:
+      - bibliocode-translation
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ../:/usr/share/nginx/html:ro
+      - ./nginx-local.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - bibliocode-local
+
+networks:
+  bibliocode-local:
+    driver: bridge

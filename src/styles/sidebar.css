@@ -1,0 +1,7 @@
+aside{width:340px;padding:16px 16px 16px 0;flex-shrink:0}
+.panel{border:2px solid var(--line);border-radius:18px;padding:16px;margin-bottom:16px}
+.panel h3{margin:0 0 14px;font-size:1.1rem}
+.q1{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.q1 .ic{font-size:1.8rem}.q1>div{flex:1}
+.bar{height:16px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--y);border-radius:9px;transition:width .6s}

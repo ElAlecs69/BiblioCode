@@ -1,0 +1,18 @@
+{
+  "name": "bibliocode",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests-*.test.js server/test/*.test.js",
+    "tutor": "node server/tutor-proxy.js",
+    "start": "node server/src/index.js",
+    "worker": "node server/src/worker-main.js",
+    "migrate": "node server/src/migrate-main.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

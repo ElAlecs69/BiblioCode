@@ -1,0 +1,3 @@
+import {P} from '../core/prefs.js';
+export function floatText(t,anchor){const r=anchor.getBoundingClientRect(),f=document.createElement('div');f.className='float';f.textContent=t;f.style.left=r.left+r.width/2-20+'px';f.style.top=r.top-30+'px';document.body.appendChild(f);setTimeout(()=>f.remove(),1000)}
+export function confetti(){if(!P().anim)return;for(let k=0;k<60;k++){const c=document.createElement('div');c.className='cf';c.style.left=Math.random()*100+'vw';c.style.background=['#58cc02','#1cb0f6','#ffc800','#ff4b4b'][k%4];c.style.animationDelay=Math.random()*.6+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),3200)}}

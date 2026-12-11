@@ -1,0 +1,7 @@
+@media(max-width:1000px){aside{display:none}}
+@media(max-width:700px){nav{display:none}main{padding:10px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+
+/* Separación respecto a las líneas verticales (menú y panel derecho) y ancho de lectura */
+:is(#view-practice,#view-leagues,#view-challenges,#view-achievements,#view-profile,#view-clans,#view-player,#view-shop,#view-settings,#view-guide){padding-left:32px;padding-right:32px;max-width:760px;margin:0 auto}
+@media(max-width:700px){:is(#view-practice,#view-leagues,#view-challenges,#view-achievements,#view-profile,#view-clans,#view-player,#view-shop,#view-settings,#view-guide){padding-left:14px;padding-right:14px}}

@@ -1,0 +1,14 @@
+/* Pantalla Practicar: simple, como el repaso de Duolingo (sin métricas ni tablas). */
+.ph{margin:8px 0 16px}
+.pr-h{font-size:1.35rem;margin:26px 0 14px}
+.pr-hero{position:relative;overflow:hidden;min-height:190px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;padding:22px;border-radius:20px;color:#fff;background:linear-gradient(160deg,#0f6b5a 0%,#0b2f7a 55%,#4a1f6e 100%)}
+.pr-copy{max-width:62%}.pr-copy h3{margin:0 0 10px;font-size:1.35rem}.pr-copy p{margin:0;font-size:1rem;font-weight:600;opacity:.95}
+.pr-go{align-self:flex-start;border:0;border-radius:14px;background:#fff;color:#3b1fd1;padding:11px 20px;font-weight:900;letter-spacing:.06em;box-shadow:0 4px 0 #0004}
+.pr-go:active{transform:translateY(3px);box-shadow:0 1px 0 #0004}
+.pr-mascot{position:absolute;right:16px;bottom:6px;font-size:5.5rem;line-height:1;filter:drop-shadow(0 4px 0 #0003)}
+.pr-list{display:grid;gap:12px}
+.pr-card{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;color:var(--tx);background:none;border:2px solid var(--line);border-radius:16px;padding:20px 18px;box-shadow:0 2px 0 var(--line)}
+.pr-card:active{transform:translateY(2px);box-shadow:none}
+.pr-txt b{display:block;font-size:1.05rem;margin-bottom:6px}.pr-txt small{color:var(--tx);opacity:.85;font-size:.9rem;font-weight:600}
+.pr-art{font-size:2.6rem;line-height:1;flex:0 0 auto}
+@media(max-width:600px){.pr-copy{max-width:70%}.pr-mascot{font-size:4.5rem}}

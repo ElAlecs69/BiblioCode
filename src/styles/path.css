@@ -1,0 +1,29 @@
+.path{display:flex;flex-direction:column;align-items:center;padding:70px 0 80px;gap:14px}
+.nw{position:relative;padding:13px 12px 14px}
+.node{width:76px;height:68px;border-radius:50%;border:0;background:var(--unit,var(--g));box-shadow:0 8px 0 var(--unit-d,var(--gd));font-size:1.9rem;color:#fff;display:grid;place-items:center;position:relative}
+.node:active{transform:translateY(5px);box-shadow:0 3px 0 var(--unit-d,var(--gd))}
+.node.done{background:var(--y);box-shadow:0 8px 0 var(--yd)}
+.node.lock{background:var(--line);box-shadow:0 8px 0 #2a363d;color:var(--mu);cursor:pointer}
+.nw.cur::before{content:"";position:absolute;inset:0;border-radius:50%;border:5px solid var(--unit);border-left-color:var(--line);pointer-events:none}
+.start{position:absolute;bottom:100%;left:50%;translate:-50% 0;margin:0 0 6px;width:max-content;background:var(--card);border:2px solid var(--line);color:var(--unit);padding:7px 14px;border-radius:12px;letter-spacing:.06em;animation:hover 2.2s ease-in-out infinite}
+.start::after{content:"";position:absolute;bottom:-8px;left:50%;margin-left:-7px;border:7px solid transparent;border-top-color:var(--line);border-bottom:0}
+@keyframes hover{50%{transform:translateY(-4px)}}
+
+.path{position:relative}
+.pop{position:absolute;z-index:6;background:var(--unit);color:#fff;border-radius:18px;padding:16px 16px 14px;box-shadow:0 6px 0 var(--unit-d);transform-origin:var(--ax) 0;animation:popin .28s cubic-bezier(.2,1.5,.4,1) both}
+.pop::before{content:"";position:absolute;top:-9px;left:var(--ax);border:9px solid transparent;border-top:0;border-bottom-color:var(--unit)}
+.pop h3{margin:0 0 4px;font-size:1.15rem}.pop p{margin:0 0 14px;opacity:.9;font-weight:700}
+.pgo{width:100%;border:0;border-radius:14px;background:#fff;color:var(--unit);padding:13px;letter-spacing:.06em;font-weight:900;box-shadow:0 4px 0 #0003}.pgo:active{transform:translateY(3px);box-shadow:0 1px 0 #0003}
+@keyframes popin{from{opacity:0;transform:scale(.6) translateY(-10px)}to{opacity:1;transform:none}}
+/* .path>*:not(canvas){position:relative} (worlds.css) pisaba a .pop: hay que ganarle en especificidad */
+.path>.pop{position:absolute;z-index:6}
+
+/* nodo del jefe final */
+.node.boss:not(.lock):not(.done){background:#e8433c;box-shadow:0 8px 0 #a82a24;animation:hover 1.6s ease-in-out infinite}
+.node.boss.lock{color:#7a5a5a}
+
+/* lección aún cerrada: misma burbuja que las demás, en gris */
+.pop.closed{background:var(--line);box-shadow:0 6px 0 #2a363d;--unit:var(--line)}
+.pop.closed::before{border-bottom-color:var(--line)}
+.pop.closed .cl{margin:0 0 6px;font-weight:900;letter-spacing:.08em;color:var(--y)}
+.pop.closed .ds{margin:0;font-weight:700;line-height:1.45;opacity:.95}

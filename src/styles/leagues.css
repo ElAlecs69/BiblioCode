@@ -1,0 +1,28 @@
+#view-leagues{padding:0 16px 40px}
+.lead{display:flex;gap:20px;align-items:center;max-width:760px;margin:0 auto 10px;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:16px 20px}
+.lead h2{margin:0 0 4px}.lead p{margin:0 0 8px;color:var(--mu);font-weight:600}.lead b{color:var(--y)}
+.lb svg{filter:drop-shadow(0 6px 10px #0008)}
+.divs{display:flex;gap:8px;margin-top:10px}.dv{padding:4px 12px;border-radius:10px;border:2px solid var(--line);color:var(--mu);font-weight:800}.dv.on{border-color:var(--y);color:var(--y)}
+.stairs{display:flex;align-items:flex-end;gap:8px;overflow-x:auto;padding:24px 8px 0;margin:10px 0 6px;border-bottom:3px solid var(--line);scrollbar-width:thin}
+.step{flex:0 0 118px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.step h3{margin:2px 0 0;font-size:1rem}.step small{color:var(--y);font-weight:800}
+.step .ped{width:100%;height:calc(34px + var(--n)*14px);margin-top:8px;background:linear-gradient(#ffffff18,#ffffff06);border:2px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0}
+.step.locked .bd{filter:grayscale(.55) brightness(.75)}
+.step.me .ped{border-color:var(--y)}.step.me h3{color:var(--y)}.step.me .bd{animation:hover 2.4s ease-in-out infinite}
+.you{font-size:.68rem;letter-spacing:.06em;color:var(--y);font-weight:800}
+.rks{max-width:620px;margin:0 auto}
+.rk{display:flex;align-items:center;gap:14px;padding:8px 14px;border-radius:14px}.rk.me{background:#58cc0222;color:var(--g)}
+.rk .n{width:22px;text-align:center;font-weight:800;color:var(--mu)}.rk .n.up{color:var(--g)}.rk .n.down{color:var(--r)}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:900;color:#fff}.rk .nm{flex:1;font-weight:800}.rk b{color:var(--mu)}
+.zone{text-align:center;font-size:.78rem;letter-spacing:.08em;font-weight:800;padding:12px 0}.zone.up{color:var(--g)}.zone.down{color:var(--r)}
+.lh{display:flex;align-items:center;gap:8px}
+/* evita que el contenido ancho (escalera) ensanche toda la columna central */
+main,#view-leagues{min-width:0}
+.stairs{max-width:100%}
+.stairs{max-width:100%}
+
+/* aviso de fin de ciclo / pantallas con la mascota */
+.ovl{position:fixed;inset:0;z-index:90;background:#000c;display:grid;place-items:center;padding:16px;animation:lfade .2s ease-out both}
+.ovc{width:100%;max-width:400px;background:var(--bg);border:2px solid var(--line);border-radius:22px;padding:22px 24px;text-align:center;animation:popin .28s cubic-bezier(.2,1.5,.4,1) both}
+.ovc h2{margin:10px 0 6px;font-size:1.5rem}.ovc p{margin:0 0 8px;color:var(--tx);line-height:1.4;font-weight:700}.ovc small{display:block;color:var(--mu);margin-bottom:16px}
+.ovb{display:flex;justify-content:center}.ovbd{display:flex;justify-content:center;margin-top:4px}

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BiblioCode</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/styles/base.css"><link rel="stylesheet" href="src/styles/auth.css"><link rel="stylesheet" href="src/styles/onboarding.css"><link rel="stylesheet" href="src/styles/layout.css">
+<link rel="stylesheet" href="src/styles/header.css"><link rel="stylesheet" href="src/styles/path.css">
+<link rel="stylesheet" href="src/styles/sidebar.css"><link rel="stylesheet" href="src/styles/components.css">
+<link rel="stylesheet" href="src/styles/lesson.css"><link rel="stylesheet" href="src/styles/worlds.css"><link rel="stylesheet" href="src/styles/practice.css"><link rel="stylesheet" href="src/styles/arena.css"><link rel="stylesheet" href="src/styles/leagues.css"><link rel="stylesheet" href="src/styles/challenges.css"><link rel="stylesheet" href="src/styles/achievements.css"><link rel="stylesheet" href="src/styles/profile.css"><link rel="stylesheet" href="src/styles/shop.css"><link rel="stylesheet" href="src/styles/settings.css"><link rel="stylesheet" href="src/styles/summary.css"><link rel="stylesheet" href="src/styles/guide.css"><link rel="stylesheet" href="src/styles/intro.css"><link rel="stylesheet" href="src/styles/game.css"><link rel="stylesheet" href="src/styles/social.css"><link rel="stylesheet" href="src/styles/gate.css"><link rel="stylesheet" href="src/styles/skip.css"><link rel="stylesheet" href="src/styles/responsive.css">
+</head>
+<body>
+<div id="app">
+<nav><div class="logo" id="logo">bibliocode</div>
+<button class="ni on" data-view="learn">🏠 APRENDER</button><button class="ni" data-view="practice">🏋️ PRACTICAR</button><button class="ni" data-view="leagues">🛡️ LIGAS</button><button class="ni" data-view="clans">🏰 CLANES</button><button class="ni" data-view="challenges">🎁 DESAFÍOS<i class="dot hide" id="dot-ch"></i></button><button class="ni" data-view="achievements">🏆 LOGROS<i class="dot hide" id="dot-ac"></i></button><button class="ni" data-view="profile"><span id="pf-ic" style="line-height:0">👤</span> PERFIL</button><button class="ni" data-view="shop">🛒 TIENDA</button><button class="ni" data-view="settings">⚙️ AJUSTES</button><button class="ni" id="mute">🔊 SONIDO</button></nav>
+<main id="main"><div id="view-learn"><header class="banner" id="banner"></header><div class="path" id="path"></div></div><div id="view-practice" class="hide"></div><div id="view-leagues" class="hide"></div><div id="view-challenges" class="hide"></div><div id="view-achievements" class="hide"></div><div id="view-profile" class="hide"></div><div id="view-clans" class="hide"></div><div id="view-player" class="hide"></div><div id="view-shop" class="hide"></div><div id="view-settings" class="hide"></div><div id="view-guide" class="hide"></div></main>
+<aside>
+<div class="stats" id="stats"></div>
+<div class="panel" id="quests"></div>
+<div class="panel" id="medals-side"></div>
+<div class="panel" id="league"></div>
+</aside>
+</div>
+
+<div id="toasts" aria-live="polite" aria-atomic="false"></div>
+<div id="lesson" class="hide">
+<button class="aibtn" id="ai">🤖 Tutor IA</button>
+<div id="run" aria-live="off"></div>
+<div id="qd" class="hide" role="dialog" aria-modal="true" aria-labelledby="qt"><div class="qc">
+<div id="qmas" class="qmas" aria-hidden="true"></div>
+<h2 id="qt">¡Espera, no te vayas! Perderás tu progreso si te rindes ahora</h2><button class="big blue" id="qstay">Sigue aprendiendo</button><button class="qend" id="qend">TERMINAR SESIÓN</button></div></div>
+<div id="tutor" aria-live="polite"><div class="th"><span>🤖 Tutor IA</span><button class="x" id="tc" aria-label="Cerrar">✕</button></div><div id="msgs"></div><div class="sug"><button>Dame una pista</button><button>Explícame el concepto</button><button>¿Por qué?</button></div><div class="tin"><input class="inp" id="ti" placeholder="Escribe tu duda…" autocomplete="off"><button class="big" id="ts">➤</button></div></div>
+</div>
+
+<div id="done" class="hide"><div class="dn" id="dn"></div><div class="dnf"><button class="big" id="again">Continuar</button></div></div>
+<script type="module" src="src/boot.js"></script>
+</body></html>

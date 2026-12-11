@@ -1,0 +1,29 @@
+.crs{cursor:inherit}
+.node .cnt{position:absolute;right:-8px;bottom:-4px;background:var(--card);border:2px solid var(--unit);color:var(--unit);font-size:.7rem;border-radius:10px;padding:0 6px;line-height:1.5}
+#intro{position:fixed;inset:0;z-index:60;background:#10161c;color:#fff;display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 14px calc(14px + env(safe-area-inset-bottom,0px));overflow:auto}
+#intro .itop{width:100%;max-width:720px;display:flex;align-items:center;gap:12px}
+#intro .x,#intro .ispk{background:none;border:0;font-size:1.3rem;color:#9fb0b8}
+#intro .idots{flex:1;display:flex;gap:6px}#intro .idots i{flex:1;height:8px;border-radius:4px;background:#37464f}#intro .idots i.on{background:var(--unit)}
+#intro canvas{width:100%;max-width:720px;aspect-ratio:16/9;image-rendering:pixelated;border-radius:16px;border:3px solid var(--unit);background:#000}
+#intro .ibox{width:100%;max-width:720px;background:#1f2c33;border:2px solid #37464f;border-radius:16px;padding:14px 16px;min-height:150px}
+#intro .ibox small{color:var(--unit);letter-spacing:.08em}#intro .ibox h2{margin:4px 0 8px;font-size:1.3rem}#intro .ibox p{margin:0;line-height:1.5;font-weight:700;color:#dfe8ec}
+#intro .inav{width:100%;max-width:720px;display:flex;gap:10px;margin-top:auto}
+#intro .iback{border:2px solid #37464f;background:none;border-radius:14px;padding:12px 16px;color:#9fb0b8}
+#intro .inext{flex:1;background:var(--unit);box-shadow:0 4px 0 var(--unit-d)}
+
+/* anillo del nodo actual: arco = lección k de N */
+.nw.cur::before{border:0;background:conic-gradient(var(--unit) calc(var(--p,1)*360deg),var(--line) 0);-webkit-mask:radial-gradient(farthest-side,#0000 calc(100% - 5px),#000 calc(100% - 4px));mask:radial-gradient(farthest-side,#0000 calc(100% - 5px),#000 calc(100% - 4px))}
+/* globo de diálogo estilo Undertale */
+.path>.ut{position:absolute;z-index:7;background:#000;color:#fff;border:4px solid #fff;padding:10px 14px 18px;min-height:96px;font:700 15px/1.45 "Courier New",ui-monospace,monospace;cursor:pointer;box-shadow:0 0 0 4px #000}
+.ut b{display:block;color:var(--c,#ffd23f);margin-bottom:6px;font-size:14px;letter-spacing:.04em}.ut p{margin:0;min-height:3em}
+.ut .nx{position:absolute;right:10px;bottom:3px;color:#fff;font-style:normal;animation:utb 1s steps(2) infinite}
+.ut::after{content:"";position:absolute;top:100%;left:var(--ax,20px);border:10px solid transparent;border-top-color:#fff;border-bottom:0}
+.ut.below::after{top:auto;bottom:100%;border-top:0;border-bottom:10px solid #fff}
+@keyframes utb{50%{opacity:0}}
+#intro .iw{position:relative;width:100%;max-width:720px;aspect-ratio:16/9;border:3px solid var(--unit);border-radius:16px;overflow:hidden;background:#000}
+#intro .iw canvas{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;max-width:none;aspect-ratio:auto}
+#intro .iw canvas:first-child{image-rendering:pixelated}
+
+/* FIX: la capa de texto (.lab) heredaba background:#000 de '#intro canvas' y tapaba la animación pixelada */
+#intro .iw canvas.lab{background:transparent;pointer-events:none}
+#intro .iw canvas:first-child{background:#000}

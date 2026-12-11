@@ -1,0 +1,28 @@
+/* Tienda */
+#view-shop{padding-bottom:50px}
+.stabs{display:flex;gap:8px;margin-bottom:6px;overflow-x:auto}.stabs button{flex:1;white-space:nowrap;padding:11px;border-radius:14px;border:2px solid var(--line);background:none;color:var(--mu);letter-spacing:.05em}
+.stabs .sel{border-color:var(--b);color:var(--b);background:#1cb0f622}
+.promo{margin-top:14px;border-radius:20px;padding:20px 22px;color:#fff;background:linear-gradient(135deg,#0d3b66,#4a1f8a)}
+.promo h2{margin:8px 0 4px}.promo p{margin:0 0 14px;color:#ffffffcc;font-weight:600}
+.tag{display:inline-block;background:#ce82ff;color:#12051f;border-radius:8px;padding:3px 9px;font-size:.72rem;letter-spacing:.08em}.tag.ok2{background:var(--g);color:#10222b}
+.big.wht{background:#fff;color:#10222b;box-shadow:0 5px 0 #c9d4da}
+.sl{border-top:2px solid var(--line)}.srow{display:flex;align-items:center;gap:18px;padding:18px 4px}.srow+.srow{border-top:2px solid var(--line)}
+.sic{font-size:3rem;width:64px;text-align:center;line-height:1}.sbd{flex:1}.sbd h3{margin:0 0 4px}.sbd p{margin:0;color:var(--mu);font-weight:600;line-height:1.5}
+.ok{color:var(--g);font-size:.8rem;letter-spacing:.04em}
+.sbtn{background:none;border:2px solid var(--line);border-bottom-width:4px;border-radius:14px;padding:11px 16px;letter-spacing:.05em;white-space:nowrap}
+.sbtn.buy,.sbtn.on{color:var(--b)}.sbtn.pk{color:#ff6ad5}.sbtn:disabled{color:var(--mu);opacity:.6;cursor:not-allowed}.gm{color:var(--b)}
+.stage{display:flex;gap:18px;align-items:center;margin-top:16px;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:14px}.stage h2{margin:0 0 6px}.stage p{margin:0 0 10px;font-weight:600}
+.sav{flex:0 0 150px;height:150px;border-radius:16px;overflow:hidden;display:flex;justify-content:center;align-items:flex-end}.sav svg{margin-bottom:-6px}
+.igrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.igrid.one{grid-template-columns:minmax(150px,230px)}
+.ic{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:10px;border:2px solid var(--rc);border-bottom-width:5px;border-radius:16px;background:linear-gradient(#0000,color-mix(in srgb,var(--rc) 14%,var(--bg)))}
+.ic .ip{border-radius:12px;width:100%;display:flex;justify-content:center;background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--rc) 45%,transparent),var(--card));overflow:hidden}
+.ic small{color:var(--mu)}.ic .sbtn{width:100%;margin-top:4px;padding:8px 6px;font-size:.8rem}.rl{position:absolute;top:6px;left:6px;z-index:1;background:var(--rc);color:#10222b;font-size:.62rem;letter-spacing:.06em;padding:2px 6px;border-radius:6px}
+.bph{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:16px 0;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:16px 20px}.bph>div{flex:1}.bph h2{margin:8px 0}.bph small{color:var(--mu)}.bph p{margin:6px 0 0;font-weight:600}
+.big.pkb{width:auto;background:#c04bd8;box-shadow:0 5px 0 #8a2fa0;white-space:nowrap}
+.ben{border:2px solid var(--line);border-radius:18px;padding:12px 18px;margin-bottom:16px}.ben h3{margin:0 0 6px}.ben ul{margin:0;padding-left:4px;list-style:none;color:var(--mu);font-weight:600;line-height:1.8}
+.bpr{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center;padding:6px 0}.bpr.hd{color:var(--mu);font-size:.75rem;letter-spacing:.08em;text-align:center}
+.bpn{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:var(--line);margin:auto}.bpr.on .bpn{background:var(--y);color:#10222b}
+.bpc{position:relative;display:flex;align-items:center;gap:10px;padding:8px 12px;border:2px solid var(--line);border-bottom-width:4px;border-radius:14px;background:none;text-align:left;min-height:58px}
+.bpc .bi{font-size:1.6rem;line-height:0}.bpc small{flex:1;font-weight:800}.bpc em{font-style:normal}.bpc.prem{border-color:#7a3a95}
+.bpc.wait{opacity:.55}.bpc.ready{border-color:var(--g);background:#58cc0220;opacity:1;animation:bob 1.6s ease-in-out infinite}.bpc.got{opacity:.7;border-color:var(--g)}
+@media(max-width:520px){.stage{flex-direction:column;text-align:center}.bph{flex-direction:column;align-items:stretch}.srow{gap:10px}}

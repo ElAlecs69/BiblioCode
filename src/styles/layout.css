@@ -1,0 +1,6 @@
+#app{display:flex;min-height:100%}
+nav{width:240px;border-right:2px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;flex-shrink:0}
+.logo{color:var(--g);font-size:1.9rem;font-weight:900;margin:0 12px 24px}
+.ni{display:flex;gap:14px;align-items:center;width:100%;padding:12px;border-radius:14px;border:2px solid transparent;background:none;text-align:left;color:var(--mu);letter-spacing:.06em;font-size:.95rem;margin-bottom:6px}
+.ni.on{background:#1cb0f622;border-color:var(--b);color:var(--b)}
+main{flex:1;max-width:620px;margin:0 auto;padding:16px}

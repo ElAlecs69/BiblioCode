@@ -1,0 +1,59 @@
+/* Modo aventura (lecciones y jefe final). El lienzo es 192×108 y se amplía con píxeles nítidos. */
+#run{max-width:780px;margin:0 auto;padding:14px 14px calc(26px + env(safe-area-inset-bottom,0px))}
+#run .rtop{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+#run .rhp{font-size:1.05rem;white-space:nowrap;letter-spacing:.04em}
+#run .prog i{background:var(--unit,var(--g))}
+.rst{position:relative;width:min(100%,calc(52vh*16/9));margin:0 auto;aspect-ratio:16/9;border:3px solid var(--unit,#ff9600);border-radius:16px;overflow:hidden;background:#000;touch-action:none;user-select:none;-webkit-user-select:none}
+.rst canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+.rhint{position:absolute;left:8px;right:8px;bottom:8px;background:#000b;color:#fff;border-radius:10px;padding:7px 10px;font-size:.78rem;line-height:1.35;text-align:center;pointer-events:none}
+.rbanner{position:absolute;inset:0;display:grid;place-content:center;gap:4px;text-align:center;background:#000a;color:#fff;pointer-events:none;animation:rbn 1.8s both}
+.rbanner b{font-size:clamp(1.3rem,5vw,2.2rem);letter-spacing:.02em;color:#ffd23f;text-shadow:0 3px 0 #000}
+.rbanner small{font-size:clamp(.85rem,2.6vw,1.1rem);opacity:.92}
+@keyframes rbn{0%{opacity:0;transform:scale(1.25)}14%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+.bhud{position:absolute;left:10px;right:10px;top:8px;pointer-events:none;color:#fff;text-shadow:0 2px 0 #000}
+.bhud b{display:block;font-size:.8rem;margin-bottom:3px}
+.bbar{height:12px;border:2px solid #000;border-radius:8px;background:#3a1e1e;overflow:hidden;position:relative}
+.bbar i{display:block;height:100%;background:linear-gradient(#ff6b6b,#d63b3b);transition:width .25s}
+.bbar::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(20% - 1px),#000 calc(20% - 1px) 20%,transparent 20% calc(40% - 1px),#000 calc(40% - 1px) 40%,transparent 40% calc(60% - 1px),#000 calc(60% - 1px) 60%,transparent 60% calc(80% - 1px),#000 calc(80% - 1px) 80%,transparent 80%)}
+
+/* panel del enemigo (pregunta) */
+.rpn{width:min(100%,calc(52vh*16/9));max-width:100%;margin:12px auto 0;background:#1f2c33;border:2px solid #37464f;border-radius:16px;padding:14px 16px;animation:popin .25s ease-out both}
+.rwho{display:inline-block;color:#10161c;background:var(--c,#ffd23f);border-radius:8px;padding:3px 10px;font-size:.78rem;letter-spacing:.03em;margin-bottom:8px}
+.rq{margin:0 0 14px;font-size:1.25rem;line-height:1.3;color:#fff}
+.rbox .opt{color:#fff}
+.rpn .big.rgo{margin-top:14px}
+.rfb b{display:block;font-size:1.2rem;margin-bottom:6px}
+.rfb p{margin:0 0 12px;line-height:1.4;font-weight:700;color:#dfe8ec}
+.rfb.ok b{color:var(--g)}.rfb.no b{color:var(--r)}
+.rfb.no .big{background:var(--r);box-shadow:0 5px 0 var(--rd)}
+
+/* controles táctiles */
+.rctl{width:min(100%,calc(52vh*16/9));margin:12px auto 0;display:flex;justify-content:space-between;align-items:center;gap:14px}
+.rctl button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#run .rctl:empty{display:none}
+.dpad{display:grid;grid-template:repeat(3,56px)/repeat(3,56px);gap:4px}
+.dpad button{background:#1f2c33;border:2px solid #37464f;border-bottom-width:5px;border-radius:14px;font-size:1.2rem;color:#fff}
+.dpad button.on{background:var(--unit);border-color:var(--unit-d);transform:translateY(2px)}
+.dpad [data-k=u]{grid-area:1/2}.dpad [data-k=l]{grid-area:2/1}.dpad [data-k=d]{grid-area:3/2}.dpad [data-k=r]{grid-area:2/3}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1;max-width:300px}
+.wb{background:#1f2c33;border:2px solid #37464f;border-radius:12px;color:#dfe8ec;padding:8px 6px;font-size:.78rem;line-height:1.2}
+.wb b{display:block;color:var(--unit);font-size:1rem}
+.wb.sel{border-color:var(--unit);background:#2b3b44;color:#fff}
+.atkb{grid-column:1/-1;background:#e8433c;color:#fff;border:0;border-radius:16px;padding:20px 10px;font-size:1.1rem;letter-spacing:.08em;box-shadow:0 5px 0 #a82a24}
+.atkb:active{transform:translateY(4px);box-shadow:0 1px 0 #a82a24}
+/* modo enemigos: ◀ retrocede, AVANZAR ▶ camina (también sirve mantener pulsada una mitad de la pantalla) */
+.wk{flex:1;border:0;border-radius:16px;padding:18px 10px;font-size:1.05rem;letter-spacing:.06em;background:#1f2c33;color:#fff;border-bottom:5px solid #37464f}
+.wk[data-k=l]{flex:0 0 76px}
+.wk.go{background:var(--unit,var(--g));border-bottom-color:var(--unit-d,var(--gd));color:#10161c}
+.wk.on{transform:translateY(3px);border-bottom-width:2px}
+@media (max-height:640px){.rst,.rpn,.rctl{width:min(100%,calc(44vh*16/9))}}
+
+
+
+/* saltar pregunta */
+.rskip{display:block;margin:12px auto 0;background:none;border:0;color:var(--mu);font:inherit;font-weight:800;font-size:.85rem;letter-spacing:.04em;text-transform:uppercase;padding:8px 14px;border-radius:12px;cursor:pointer}
+.rskip:hover:not(:disabled){color:var(--tx);background:#ffffff14}.rskip:focus-visible{outline:2px solid var(--b);outline-offset:2px}.rskip:disabled{opacity:.5;cursor:default}
+.rpn.loading{display:grid;place-items:center;min-height:110px}.rloading{margin:0;padding:18px;color:var(--tx);font-weight:800;text-align:center}
+
+/* Etiquetas de retos avanzados y contraintuitivos. */
+.rchallenge{display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;margin:0 0 8px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--tx);font-size:.72rem;font-weight:900;letter-spacing:.025em;line-height:1.25}.rchallenge.depth{border-color:#c58b23;background:color-mix(in srgb,#ffc94d 16%,var(--card));color:var(--tx)}.rchallenge.counterintuitive{border-color:#8b72d6;background:color-mix(in srgb,#9c83f5 14%,var(--card));color:var(--tx)}

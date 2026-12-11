@@ -1,0 +1,7 @@
+# Claves del servidor.
+.env
+
+# Dependencias y temporales.
+node_modules/
+.DS_Store
+Thumbs.db

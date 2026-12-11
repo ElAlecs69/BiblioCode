@@ -1,0 +1,4 @@
+.big{width:100%;border:0;border-radius:16px;background:var(--g);color:#fff;font-weight:900;font-size:1rem;letter-spacing:.06em;padding:15px;box-shadow:0 5px 0 var(--gd);text-transform:uppercase}
+.big:active{transform:translateY(4px);box-shadow:0 1px 0 var(--gd)}
+.big:disabled{background:var(--line);box-shadow:none;color:var(--mu);cursor:not-allowed}
+@keyframes bob{50%{transform:translateY(-6px)}}

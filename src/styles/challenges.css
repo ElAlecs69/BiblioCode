@@ -1,0 +1,45 @@
+/* Desafíos */
+#view-challenges{padding-bottom:40px}
+.mon{background:var(--mc);border-radius:22px;padding:22px 24px 24px;margin-bottom:26px;color:#fff}
+.mon .pill{display:inline-block;background:#fff;color:var(--mc);border-radius:8px;padding:6px 10px;font-size:.82rem;letter-spacing:.04em;font-weight:900}
+.mon h2{margin:14px 0 8px;font-size:1.55rem}
+.mon .tl{display:flex;align-items:center;gap:6px;color:#ffffffc8;font-size:.85rem;letter-spacing:.04em}
+.mbox{background:var(--bg);border-radius:16px;padding:18px 18px 20px;margin-top:44px}
+.mbox h3{margin:0 0 12px;font-size:1.05rem;color:var(--tx)}
+.mbar{position:relative;height:26px;background:var(--line);border-radius:14px;margin-right:30px}
+.mbar i{display:block;height:100%;background:var(--mc);border-radius:14px;transition:width .6s;min-width:26px}
+.mbar>span{position:absolute;inset:0;display:grid;place-items:center;font-size:.78rem;letter-spacing:.08em;color:#fff}
+.mdl{position:absolute;right:-34px;top:50%;transform:translateY(-50%);line-height:0;filter:drop-shadow(0 3px 5px #0006)}
+.dh{display:flex;justify-content:space-between;align-items:center;margin:0 0 12px}
+.dh h2{margin:0;font-size:1.4rem}
+.tleft{display:flex;align-items:center;gap:6px;color:var(--y);font-size:.9rem;letter-spacing:.04em}
+.dq{border:2px solid var(--line);border-radius:20px}
+.qr{display:flex;align-items:center;gap:18px;padding:18px 20px}
+.qr+.qr{border-top:2px solid var(--line)}
+.qi{font-size:2.3rem;width:48px;text-align:center;line-height:1}
+.qb{flex:1;min-width:0}.qt{margin-bottom:8px}
+.qbar{position:relative;height:20px;background:var(--line);border-radius:10px;overflow:hidden}
+.qbar i{display:block;height:100%;background:var(--y);border-radius:10px;transition:width .6s}
+.qbar span{position:absolute;inset:0;display:grid;place-items:center;font-size:.72rem;letter-spacing:.1em;color:var(--tx);text-shadow:0 1px 2px #0007}
+.qr.ok .qbar i{background:var(--g)}
+.chest{position:relative;background:none;border:0;padding:2px;line-height:0;border-radius:12px;flex-shrink:0}
+.chest:disabled{cursor:default}
+.chest small{position:absolute;left:50%;top:-16px;transform:translateX(-50%);white-space:nowrap;line-height:1;font-size:.72rem;color:var(--y);font-weight:900}
+.chest.ready{animation:bob 1.1s ease-in-out infinite;cursor:pointer}
+.chest.ready svg{filter:drop-shadow(0 0 8px #ffd23fcc)}
+.chest.ready:hover{transform:scale(1.1)}
+.panel.medals h3,#medals-side h3{margin:0 0 16px}
+.mr{display:flex;align-items:center;gap:14px;margin-bottom:18px}.mr:last-child{margin-bottom:0}
+.mr b{display:block;font-weight:800}.mr small{display:block;color:var(--mu);font-weight:600;margin-top:4px}
+.mr.next b{font-weight:700;line-height:1.3}
+.mr svg{flex-shrink:0}
+/* medallas: en la columna derecha si hay sitio; debajo de los desafíos si no */
+#medals-side{display:none}
+.inmain{margin-top:26px}
+@media(min-width:1001px){
+  #app[data-view=challenges] #medals-side{display:block}
+  #app[data-view=challenges] aside .panel:not(#medals-side){display:none}
+  .inmain{display:none}
+}
+.dot{margin-left:auto;width:10px;height:10px;border-radius:50%;background:var(--r);box-shadow:0 0 0 3px #ff4b4b33}
+.q-more{display:block;text-align:center;margin-top:2px;color:var(--b);font-size:.82rem;letter-spacing:.06em;background:none;border:0;width:100%;padding:6px}

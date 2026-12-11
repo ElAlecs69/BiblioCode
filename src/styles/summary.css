@@ -1,0 +1,12 @@
+/* Pantallas de fin de lección */
+#done{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column}
+.dn{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+.dn h1{color:var(--y);margin:18px 0 6px;font-size:1.8rem}.dn p{margin:0;font-weight:600}.dn .ttl{margin-bottom:22px}
+.scene{max-width:100%;height:auto}.scene .hero,.scene .mas{animation:bob 1.4s ease-in-out infinite}.scene .mas{animation-delay:.3s}
+.scs{display:flex;gap:14px;margin-top:30px;flex-wrap:wrap;justify-content:center}
+.sc{width:160px;border:2px solid var(--c);border-radius:16px;overflow:hidden;background:var(--bg)}
+.sc h4{margin:0;background:var(--c);color:#10222b;font-size:.7rem;letter-spacing:.04em;padding:4px}.sc div{padding:20px 8px;font-size:1.25rem;color:var(--c)}
+.flame{font-size:7rem;line-height:1;animation:bob 1s ease-in-out infinite}
+.dn .dq{width:100%;max-width:520px;text-align:left}.dn .qbar i{transition:width .9s ease}
+.dnf{border-top:2px solid var(--line);padding:16px 24px calc(18px + env(safe-area-inset-bottom,0px));display:flex;justify-content:flex-end}
+.dnf .big{width:auto;padding:14px 44px}
