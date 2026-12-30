@@ -29,6 +29,12 @@ export function renderPractice(root,onStart){
   const title=has?'Refuerza tus puntos débiles':active?'¡Vas muy bien!':'Aún no hay nada que reforzar';
   const sub=has?`Hoy toca: ${weak[0].title}${low?' · y recupera vidas':''}`:active?'No detectamos puntos débiles. Haz un repaso rápido.':'Completa una lección en Aprender y vuelve aquí';
   const duelOk=!isGuest()&&isDuelCourse(course.id);
+  // Con vidas incompletas siempre hay una práctica disponible, aunque todavía no haya nada que reforzar.
+  const hearts=()=>{
+    const all=course.units.flatMap(u=>u.nodes.flatMap(n=>n.lessons||[n.lessonId])).filter(id=>lessons[id]?.length);
+    const done=all.filter(id=>st.pl?.[id]),ids=done.length?done:all.slice(0,3);
+    return ids.flatMap(id=>lessons[id].map((e,i)=>({...e,_lessonId:id,_exerciseIndex:i}))).filter(e=>e.t!=='code').sort(()=>Math.random()-.5).slice(0,6);
+  };
   const facts=coachFacts(topics,sum,theory),cached=st.coach?.day===dkey()?st.coach:null;
   const planText=cached?.text||null;
 
@@ -37,7 +43,7 @@ export function renderPractice(root,onStart){
   root.innerHTML=`<h1 class="ph">Practicar</h1>
   <h2 class="pr-h">Repaso de hoy</h2>
   <section class="pr-hero"><div class="pr-copy"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div>
-    ${has?'<button class="pr-go" data-review-top>EMPEZAR</button>':active?'<button class="pr-go" data-review-quick>REPASO RÁPIDO</button>':''}<span class="pr-mascot" aria-hidden="true">🐂</span></section>
+    ${has?'<button class="pr-go" data-review-top>EMPEZAR</button>':active?'<button class="pr-go" data-review-quick>REPASO RÁPIDO</button>':''}${low?'<button class="pr-go" data-hearts>PRACTICAR +1 ❤️</button>':''}<span class="pr-mascot" aria-hidden="true">🐂</span></section>
   <div class="pr-modes">
     <button class="pr-mode" data-mode="theory"${theory.total?'':' disabled'}><span aria-hidden="true">📚</span><b>Teoría</b><small>${theory.due?`${theory.due} por repasar`:theory.fresh?`${Math.min(theory.fresh,4)} nuevas`:'Completa lecciones primero'}</small></button>
     <button class="pr-mode" data-mode="duel"${duelOk?'':' disabled'}><span aria-hidden="true">⚔️</span><b>Duelo 1vs1</b><small>${isGuest()?'Necesitas una cuenta':duelOk?'Mismo problema, gana el más rápido':'Aún no disponible en este programa'}</small></button>
@@ -54,6 +60,7 @@ export function renderPractice(root,onStart){
     run(set);
   };
   root.onclick=async e=>{
+    if(e.target.closest('[data-hearts]'))return run(hearts());
     const topic=e.target.closest('[data-review-lessons]');
     if(topic)return run(buildLessonsPracticeSet(course,lessons,topic.dataset.reviewLessons.split(',').filter(Boolean),10));
     if(e.target.closest('[data-review-top],[data-review-quick]'))return adaptive();

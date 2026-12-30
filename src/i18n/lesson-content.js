@@ -3,7 +3,7 @@ import {translateTexts,isTranslated,translationStatus} from './i18n.js';
 // Claves que contienen respuestas, valores de corrección, notación o metadatos
 // internos: jamás se envían al traductor para no alterar cómo se evalúa el ejercicio.
 const PROTECTED_KEYS = new Set([
-  'a', 'answer', 'answers', 'correct', 'correctAnswer', 'correctAnswers',
+  'cases', 'a', 'answer', 'answers', 'correct', 'correctAnswer', 'correctAnswers',
   'expected', 'expectedAnswer', 'expectedValue', 'target', 'targetValue',
   't', 'type', 'id', 'key', 'deck', 'index', 'indices', 'orderIndex',
   'lessonId', 'courseId', 'unitId', 'sectionId', 'subjectId', 'exerciseId',

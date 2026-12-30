@@ -39,7 +39,7 @@ export function sectionPlan(course,unit){
 }
 // Pantalla previa («¡Supera esta prueba para saltar a la sección!») y, si acepta, la prueba. onDone(sc|null) igual que skipTest.
 export function skipToSection({course,unit,onDone,onLater}){
-  const p=sectionPlan(course,unit),name=`Unidad ${unit.n}, Sección ${unit.section}`;
+  const p=sectionPlan(course,unit),name=`${unit.etapa?`Etapa ${unit.etapa}, `:''}Unidad ${unit.n}, Sección ${unit.section}`;
   const root=document.createElement('div');root.id='skipin';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');document.body.appendChild(root);
   const close=()=>{root.remove();document.body.classList.remove('testing');document.removeEventListener('keydown',key)},key=e=>{if(e.key==='Escape'){close();onLater?.()}};document.addEventListener('keydown',key);
   document.body.classList.add('testing');   // sin tutor IA en la prueba

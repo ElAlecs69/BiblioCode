@@ -17,7 +17,23 @@ const PREREQUISITES = {
   motion: ['posicion', 'velocidad', 'aceleracion'],
   differentials: ['derivadas', 'aproximacion-lineal'],
   chain: ['funciones-compuestas', 'regla-de-la-cadena'],
-  integral: ['antiderivadas', 'integral-definida', 'area-con-signo']
+  integral: ['antiderivadas', 'integral-definida', 'area-con-signo'],
+  quotient: ['regla-del-producto', 'regla-de-la-cadena'],
+  transc: ['regla-de-la-cadena', 'logaritmos', 'trigonometria'],
+  shape: ['segunda-derivada', 'limites'],
+  newtonm: ['derivadas', 'aproximacion-lineal'],
+  integration: ['integral-definida', 'regla-de-la-cadena', 'regla-del-producto'],
+  series: ['limites', 'sucesiones', 'derivadas-de-orden-superior'],
+  multivar: ['derivadas', 'vectores'],
+  logic: ['conectivos', 'tablas-de-verdad'],
+  sets: ['conjuntos', 'logica-de-predicados'],
+  induction: ['logica', 'sumas', 'recurrencias'],
+  comb: ['regla-del-producto', 'factoriales'],
+  divis: ['divisibilidad', 'factorizacion'],
+  modular: ['divisibilidad', 'congruencias'],
+  complex: ['algebra-de-binomios', 'trigonometria'],
+  poly: ['factorizacion', 'ecuaciones-cuadraticas'],
+  matrix: ['sistemas-lineales', 'determinantes-2x2']
 };
 const MISCONCEPTIONS = {
   counting: 'confundir tamaño o volumen con cantidad de objetos y contar parejas dos veces',
@@ -28,7 +44,23 @@ const MISCONCEPTIONS = {
   motion: 'confundir aceleración cero con velocidad cero o reposo',
   differentials: 'confundir la segunda derivada con el cuadrado de la primera derivada',
   chain: 'olvidar multiplicar por la derivada de la función interior',
-  integral: 'confundir integral con signo con área geométrica total'
+  integral: 'confundir integral con signo con área geométrica total',
+  quotient: 'derivar numerador y denominador por separado',
+  transc: 'olvidar la derivada interior o el uso de radianes',
+  shape: 'aplicar L’Hôpital sin comprobar la indeterminación o confundir f″ = 0 con inflexión',
+  newtonm: 'creer que la linealización o el método de Newton siempre funcionan lejos del punto',
+  integration: 'olvidar cambiar los límites o confundir integral con área',
+  series: 'creer que términos que tienden a 0 garantizan convergencia',
+  multivar: 'confundir ∇f = 0 con mínimo',
+  logic: 'confundir una implicación con su recíproca',
+  sets: 'confundir ∅ con {∅} y cardinalidad infinita con tamaño finito',
+  induction: 'verificar ejemplos en lugar de demostrar el paso inductivo',
+  comb: 'confundir orden con selección y sumar donde se multiplica',
+  divis: 'confundir divisibilidad con igualdad o con orden',
+  modular: 'cancelar factores sin inverso',
+  complex: 'tratar i como un número real ordenado',
+  poly: 'confundir ausencia de raíces reales con ausencia de raíces',
+  matrix: 'suponer que el producto de matrices conmuta'
 };
 
 const LABELS = {
@@ -96,6 +128,10 @@ function makeType(id, kind, family, q, answer, why) {
 }
 
 function familyOf(id) {
+  if (/^(prog|boss-pr|code-pr)\d+$/.test(id)) return 'programming';
+  if (/^(boss-)?fi\d+$/.test(id)) return 'physics';
+  if (/^(boss-)?al\d+$/.test(id)) return 'linear';
+  if (/^(boss-)?ga\d+$/.test(id)) return 'analytic';
   if (/^(sn|mc)\d+$/.test(id) || /^real-(pesca|luna)$/.test(id) || id === 'boss-conteo') return 'counting';
   if (/^(fa|dv)\d+$/.test(id) || /^real-(granero|tablilla|hora)$/.test(id) || /^boss-(uruk|valor)$/.test(id)) return 'numeration';
   if (id === 'derivadas-1' || /^pe\d+$/.test(id) || id === 'real-rampa' || id === 'boss-newton') return 'slope';
@@ -105,6 +141,23 @@ function familyOf(id) {
   if (/^di\d+$/.test(id) || id === 'boss-leibniz') return 'differentials';
   if (/^ca\d+$/.test(id) || /^pr\d+$/.test(id) || id === 'real-bici' || id === 'boss-cadena') return 'chain';
   if (/^in\d+$/.test(id) || id === 'real-piscina' || id === 'boss-integral') return 'integral';
+  const X = [
+    [/^(cq|ei|rr)\d+$|^real-escalera$|^boss-cociente$/, 'quotient'], [/^(te|tg)\d+$|^real-interes$|^boss-trascendentes$/, 'transc'],
+    [/^(cv|lh)\d+$|^real-complejidad$|^boss-forma$/, 'shape'], [/^(la|nw)\d+$|^real-raiz$|^boss-linealizacion$/, 'newtonm'],
+    [/^(su|ip|ap)\d+$|^boss-tecnicas$/, 'integration'], [/^(se|sr|ty)\d+$|^real-pelota$|^boss-series$/, 'series'],
+    [/^(pa|gr|dg|ii)\d+$|^real-colina$|^boss-multivariable$/, 'multivar'], [/^(lp|cu|dm)\d+$|^real-circuito$|^boss-logica$/, 'logic'],
+    [/^(cj|rl|fn|cd)\d+$|^real-hash$|^boss-conjuntos$/, 'sets'], [/^ind\d+$|^real-hanoi$|^boss-induccion$/, 'induction'],
+    [/^(ct|bn|pg)\d+$|^real-password$|^boss-combinatoria$/, 'comb'], [/^(dz|eu|pm)\d+$|^boss-divisibilidad$/, 'divis'],
+    [/^(cg|iv|rs)\d+$|^real-cifrado$|^boss-modular$/, 'modular'], [/^cx\d+$|^boss-complejos$/, 'complex'],
+    [/^pl\d+$|^real-cuadrado$|^boss-polinomios$/, 'poly'], [/^mx\d+$|^boss-matrices$/, 'matrix'],
+    [/^ps\d+$|^real-puente$|^boss-profesion$/, 'profession'], [/^et\d+$|^real-lanzamiento$|^boss-etica$/, 'ethics'],
+    [/^me\d+$|^real-precio$|^boss-mercados$/, 'market'], [/^ma\d+$|^real-inflacion$|^boss-macro$/, 'macro'],
+    [/^ie\d+$|^real-prestamo$|^boss-ingeco$/, 'finance'], [/^co\d+$|^real-balance$|^boss-contabilidad$/, 'accounting'],
+    [/^pc\d+$|^real-ruta$|^boss-produccion$/, 'production'], [/^sx\d+$|^real-huella$|^boss-sostenible$/, 'sustain'],
+    [/^ino\d+$|^real-runway$|^boss-innovacion$/, 'innovation'],
+    [/^dr\d+$|^real-nomina$|^boss-derecho$/, 'law']
+  ];
+  for (const [re, fam] of X) if (re.test(id)) return fam;
   return null;
 }
 
@@ -115,6 +168,195 @@ function uniqueFour(correct, distractors) {
   while (unique.length < 4) unique.push(String(Number(correct) + 10 * step++));
   return unique.slice(0, 4);
 }
+
+
+// Plantillas parametrizadas de las familias nuevas (Cálculo 8–14 y Álgebra Superior). Cada una fija value, options y answer.
+const MC = (o, correct, value, why) => ({q: o.q, options: o.options, answer: o.options.indexOf(String(correct)), value, why});
+const fill = (t, o) => { t.q = o.q; t.options = o.options; t.answer = o.options.indexOf(String(o.value)); t.value = o.value; t.why = o.why; };
+const four = (c, d) => uniqueFour(c, d);
+const powmod = (b, e, m) => { let r = 1; b %= m; while (e > 0) { if (e & 1) r = r * b % m; b = b * b % m; e >>= 1; } return r; };
+const EXTRA = {
+  quotient(seed, D, C) {
+    const k = 2 + seed % 4, a = 2 + seed % 5;
+    fill(D, {q: `Sea f(x)=x/(x+${k}). Calcula f′(0). Escribe la fracción.`, options: four(`1/${k}`, [`${k}`, `1/${k * k}`, `-1/${k}`]), value: `1/${k}`, why: `f′(x)=${k}/(x+${k})²; en x=0 resulta ${k}/${k * k}=1/${k}.`});
+    fill(C, {q: `Sea f(x)=x²/x con x≠0. ¿Cuánto vale f′(${a})?`, options: four('1', [`${2 * a}`, '0', `${a}`]), value: 1, why: `f(x)=x, así que f′=1. Con el cociente: (2x·x−x²)/x²=1. Derivar numerador y denominador por separado daría ${2 * a}.`});
+  },
+  transc(seed, D, C) {
+    const k = 2 + seed % 5;
+    fill(D, {q: `Sea f(x)=ln(x^${k}) con x>0. Calcula f′(1).`, options: four(`${k}`, [`${k + 1}`, '1', `${k * k}`]), value: k, why: `ln(x^${k})=${k}·ln x, cuya derivada es ${k}/x; en x=1 vale ${k}.`});
+    fill(C, {q: 'Con x en radianes, ¿cuánto vale la derivada de sin x en x = π?', options: ['-1', '1', '0', 'π'], value: -1, why: 'cos π = −1. Que sin π valga 0 no significa que su derivada valga 0.'});
+  },
+  shape(seed, D, C) {
+    const k = 2 + seed % 6;
+    fill(D, {q: `Calcula lím(x→0) (e^(${k}x) − 1)/x.`, options: four(`${k}`, ['1', '0', `${k * k}`]), value: k, why: `L’Hôpital: ${k}e^(${k}x)/1 → ${k}.`});
+    fill(C, {q: '¿Cuántos puntos de inflexión tiene f(x)=x⁴?', options: ['0', '1', '2', '3'], value: 0, why: 'f″=12x² vale 0 en x=0 pero no cambia de signo: no hay inflexión (hay un mínimo).'});
+  },
+  newtonm(seed, D, C) {
+    const a = 2 * (seed % 4) + 3, k = 2 + seed % 4;
+    fill(D, {q: `Aplica un paso de Newton a f(x)=x²−${a} desde x₀=1. ¿Cuánto vale x₁?`, options: four((1 + a) / 2, [a, (a - 1) / 2, a + 1]), value: (1 + a) / 2, why: `x₁=1−(1−${a})/2=(1+${a})/2=${(1 + a) / 2}.`});
+    fill(C, {q: `La linealización de f(x)=x² en a=${k} estima f(${k + 1}). ¿Cuánto se equivoca respecto al valor real?`, options: four('1', ['0', `${2 * k}`, `${k}`]), value: 1, why: `L(${k + 1})=${k * k}+${2 * k}=${k * k + 2 * k} y el real es ${(k + 1) ** 2}: la diferencia es 1 = (Δx)².`});
+  },
+  integration(seed, D, C) {
+    const k = 1 + seed % 3, num = 2 ** (k + 1) - 1, den = k + 1;
+    const v = `${num}/${den}`;
+    fill(D, {q: `Calcula ∫₀¹ 2x(x²+1)^${k} dx.`, options: four(v, [`${num}`, `${2 ** k}/${den}`, `${num + 1}/${den}`]), value: v, why: `Con u=x²+1: ∫₁² u^${k} du=(2^${k + 1}−1)/${den}=${v}.`});
+    fill(C, {q: '¿Cuánto vale ∫₀^{2π} |sin x| dx?', options: ['4', '0', '2', '8'], value: 4, why: 'Con valor absoluto no hay cancelación: son dos lóbulos de área 2 cada uno.'});
+  },
+  series(seed, D, C) {
+    const k = 3 + seed % 3, v = `${k}/${k - 1}`;
+    fill(D, {q: `Calcula Σ (1/${k})ⁿ desde n=0.`, options: four(v, [`${k - 1}/${k}`, `1/${k - 1}`, `${k}`]), value: v, why: `Geométrica con r=1/${k}: 1/(1−1/${k})=${v}.`});
+    fill(C, {q: '¿A qué converge (1 + 1/n)ⁿ cuando n → ∞?', options: ['e', '1', '2', '∞'], value: 'e', why: 'Es una forma 1^∞, indeterminada: ni 1 ni ∞. Su límite es e ≈ 2,718.'});
+  },
+  multivar(seed, D, C) {
+    const k = 1 + seed % 4, v = 1 + 3 * k * k;
+    fill(D, {q: `Sea f(x,y)=x²y+y³. Calcula ∂f/∂y en (1, ${k}).`, options: four(v, [2 * k, 1 + k * k, 3 * k * k]), value: v, why: `∂f/∂y=x²+3y²=1+3·${k * k}=${v}.`});
+    fill(C, {q: 'f(x,y)=x²−y² tiene ∇f=0 en el origen. ¿Qué tipo de punto es?', options: ['punto silla', 'mínimo', 'máximo', 'no hay punto crítico'], value: 'punto silla', why: 'Sube en x y baja en y: ∇f=0 no basta para asegurar un mínimo.'});
+    if (C.value === 'punto silla') C.value = 'silla';
+    C.answer = C.options.indexOf('punto silla');
+  },
+  logic(seed, D, C) {
+    const n = 2 + seed % 2, v = 2 ** (2 ** n);
+    fill(D, {q: `¿Cuántas funciones booleanas distintas existen de ${n} variables?`, options: four(v, [2 ** n, n * n, 2 * v]), value: v, why: `La tabla tiene ${2 ** n} filas y cada una puede valer 0 o 1: 2^${2 ** n}=${v}.`});
+    fill(C, {q: '«Si 1 = 2, entonces la Luna es de queso.» Esta implicación es…', options: ['verdadera', 'falsa', 'indeterminada', 'no es una proposición'], value: 'verdadera', why: 'Con hipótesis falsa, la implicación es verdadera (vacuamente).'});
+  },
+  sets(seed, D, C) {
+    const m = 2 + seed % 3, n = 2 + seed % 2, v = n ** m;
+    fill(D, {q: `¿Cuántas funciones hay de un conjunto de ${m} elementos a uno de ${n} elementos?`, options: four(v, [m ** n === v ? v + 1 : m ** n, m * n, m + n]), value: v, why: `Cada uno de los ${m} elementos elige entre ${n} imágenes: ${n}^${m}=${v}.`});
+    fill(C, {q: '¿Cuántos elementos tiene el conjunto {∅, {∅}}?', options: ['2', '1', '3', '0'], value: 2, why: 'Tiene dos elementos: ∅ y {∅}. Son objetos distintos.'});
+  },
+  induction(seed, D, C) {
+    const n = 3 + seed % 5, v = n * (n + 1) * (2 * n + 1) / 6;
+    fill(D, {q: `Calcula 1² + 2² + … + ${n}², usando la fórmula que se demuestra por inducción.`, options: four(v, [n * (n + 1) / 2, v + n, v - n]), value: v, why: `n(n+1)(2n+1)/6 con n=${n} da ${v}.`});
+    fill(C, {q: 'n² + n + 41 es primo para n=0,1,2,… ¿Cuál es el primer n para el que no lo es?', options: ['40', '41', '39', '42'], value: 40, why: 'Para n=40 vale 1681=41². Muchos ejemplos no prueban nada sin el paso inductivo.'});
+  },
+  comb(seed, D, C) {
+    const n = 4 + seed % 3, v = [1, 1, 2, 6, 24, 120, 720][n - 1];
+    fill(D, {q: `¿De cuántas maneras se pueden sentar ${n} personas alrededor de una mesa redonda (rotaciones iguales)?`, options: four(v, [v * n, n * n, v + n]), value: v, why: `Se fija a una persona y se ordena al resto: ${n - 1}!=${v}.`});
+    fill(C, {q: '¿Cuántas personas hacen falta para garantizar que dos cumplan años el mismo día (año de 366 días)?', options: ['367', '366', '183', '23'], value: 367, why: '23 basta para más de 50 % de probabilidad, pero la garantía exige 367 por el palomar.'});
+  },
+  divis(seed, D, C) {
+    const P = [[6, 4], [6, 9], [8, 12], [10, 15], [9, 12]][seed % 5], g = (a, b) => b ? g(b, a % b) : a, v = 2 ** g(...P) - 1;
+    fill(D, {q: `Calcula mcd(2^${P[0]} − 1, 2^${P[1]} − 1).`, options: four(v, [2 ** g(...P), v + 2, v * 2 + 1]), value: v, why: `mcd(2^a−1, 2^b−1)=2^mcd(a,b)−1; aquí mcd(${P[0]},${P[1]})=${g(...P)}, así que da ${v}.`});
+    fill(C, {q: '¿Cuánto vale mcd(0, 7)?', options: ['7', '0', '1', 'no existe'], value: 7, why: 'Todo entero divide a 0, así que los divisores comunes son los de 7 y el mayor es 7.'});
+  },
+  modular(seed, D, C) {
+    const e = 100 + seed % 50, v = powmod(3, e, 10);
+    fill(D, {q: `¿Cuál es la última cifra de 3^${e}?`, options: four(v, [(v + 1) % 10, (v + 3) % 10, (v + 7) % 10]), value: v, why: `Las últimas cifras de 3ⁿ se repiten cada 4: 3, 9, 7, 1. Con exponente ${e}, queda ${v}.`});
+    fill(C, {q: '¿Cuántos elementos de ℤ₆ = {0,…,5} tienen inverso multiplicativo?', options: ['2', '5', '3', '6'], value: 2, why: 'Solo 1 y 5 son coprimos con 6.'});
+  },
+  complex(seed, D, C) {
+    const m = 1 + seed % 4, v = 2 ** m, e = 4 * (3 + seed % 20) + 2;
+    fill(D, {q: `Calcula |(1 + i)^${2 * m}|.`, options: four(v, [2 * m, v * 2, v + 2]), value: v, why: `|1+i|=√2 y el módulo de una potencia es la potencia del módulo: (√2)^${2 * m}=${v}.`});
+    fill(C, {q: `¿Cuánto vale i^${e}?`, options: ['-1', '1', 'i', '-i'], value: -1, why: `Las potencias de i se repiten cada 4; ${e} deja resto 2: i²=−1.`});
+  },
+  poly(seed, D, C) {
+    const s = 3 + seed % 4, v = s * s - 4;
+    fill(D, {q: `Las raíces r₁ y r₂ de x² − ${s}x + 2 cumplen r₁ + r₂ = ${s} y r₁r₂ = 2. ¿Cuánto vale r₁² + r₂²?`, options: four(v, [s * s, s * s - 2, s * s + 4]), value: v, why: `r₁²+r₂²=(r₁+r₂)²−2r₁r₂=${s * s}−4=${v}.`});
+    fill(C, {q: '¿Cuántas raíces distintas tiene x² − 2x + 1?', options: ['1', '2', '0', '3'], value: 1, why: '(x−1)²: una raíz doble, que cuenta dos veces como multiplicidad pero es una sola raíz distinta.'});
+  },
+  matrix(seed, D, C) {
+    const k = 2 + seed % 5, v = k * k - 2;
+    fill(D, {q: `Calcula det [[${k}, 1], [2, ${k}]].`, options: four(v, [k * k + 2, 2 * k, k * k]), value: v, why: `${k}·${k}−1·2=${v}.`});
+    fill(C, {q: 'Sean A=[[1,1],[0,1]] y B=[[1,0],[1,1]]. ¿Cuánto vale la entrada (1,1) de BA?', options: ['1', '2', '0', '3'], value: 1, why: 'BA=[[1,1],[1,2]] mientras AB=[[2,1],[1,1]]. El producto no conmuta.'});
+  }
+};
+
+// Geometría Analítica (Unidad 4).
+Object.assign(PREREQUISITES, { analytic: ['pitagoras', 'ecuaciones-lineales'] });
+Object.assign(MISCONCEPTIONS, { analytic: 'leer una ecuación como si siempre viviera en el plano' });
+Object.assign(EXTRA, {
+  analytic(seed, D, C) {
+    const k = 1 + seed % 5;
+    fill(D, {q: `¿Cuál es la magnitud del vector (${3 * k}, ${4 * k})?`, options: four(5 * k, [7 * k, k, 25 * k]), value: 5 * k, why: `√(${9 * k * k} + ${16 * k * k}) = ${5 * k}.`});
+    fill(C, {q: `En el espacio, ¿qué es la ecuación y = ${k}?`, options: ['Plano', 'Recta', 'Punto', 'Esfera'], value: 'Plano', why: 'x y z quedan libres, así que es un plano.'});
+  }
+});
+// Física (Unidad 5).
+Object.assign(PREREQUISITES, { physics: ['despejes', 'vectores'] });
+Object.assign(MISCONCEPTIONS, { physics: 'creer que todo movimiento requiere una fuerza neta' });
+Object.assign(EXTRA, {
+  physics(seed, D, C) {
+    const k = 2 + seed % 5;
+    fill(D, {q: `¿Qué energía cinética (J) tiene un cuerpo de 2 kg a ${k} m/s?`, options: four(k * k, [2 * k, 4 * k * k, k * k + 1]), value: k * k, why: `½·2·${k}² = ${k * k}.`});
+    fill(C, {q: 'En el punto más alto de un tiro vertical, ¿la aceleración (sin aire) es…?', options: ['La de la gravedad', 'Cero', 'Hacia arriba', 'Indefinida'], value: 'La de la gravedad', why: 'La velocidad es cero un instante, pero la gravedad sigue actuando.'});
+  }
+});
+// Programación I (Unidad 6).
+Object.assign(PREREQUISITES, { programming: ['aritmetica', 'logica'] });
+Object.assign(MISCONCEPTIONS, { programming: 'leer el código como intención y no instrucción por instrucción' });
+Object.assign(EXTRA, {
+  programming(seed, D, C) {
+    const k = 3 + seed % 5, v = k * (k - 1) / 2;
+    fill(D, {q: `s = 0; para i de 0 a ${k - 1}: s += i. ¿Cuánto vale s?`, options: four(v, [v + k, v + 1, k]), value: v, why: `Se suman los enteros de 0 a ${k - 1}.`});
+    fill(C, {q: 'Un ciclo «mientras x > 0» nunca cambia x = 5. ¿Termina?', options: ['No', 'Sí', 'Solo una vez', 'Depende del nombre'], value: 'No', why: 'La condición sigue siendo verdadera siempre.'});
+  }
+});
+// Familias de la Unidad 3. Los valores de los retos contraintuitivos son palabras cortas para poder escribirse en los jefes.
+Object.assign(PREREQUISITES, {
+  profession: ['factor-de-seguridad', 'razones'], ethics: ['probabilidad-basica', 'codigos-de-etica'], market: ['ecuaciones-lineales', 'oferta-y-demanda'],
+  macro: ['porcentajes', 'pib'], finance: ['porcentajes', 'potencias', 'interes-compuesto'], accounting: ['ecuacion-contable', 'porcentajes'],
+  production: ['razones', 'grafos-de-tareas'], sustain: ['energia-y-potencia', 'porcentajes'], innovation: ['potencias', 'exponenciales'], law: ['porcentajes', 'jornada-y-salario']
+});
+Object.assign(MISCONCEPTIONS, {
+  profession: 'creer que un factor de seguridad más alto siempre es mejor o que una solución técnica basta',
+  ethics: 'confundir ausencia de fallas pasadas con baja probabilidad de falla', market: 'confundir movimientos a lo largo de la curva con desplazamientos de la curva',
+  macro: 'confundir menor inflación con bajada de precios o sumar porcentajes sin componerlos', finance: 'comparar cantidades de dinero de fechas distintas sin descontar',
+  accounting: 'confundir utilidad contable con flujo de efectivo', production: 'optimizar una etapa que no es el cuello de botella',
+  sustain: 'creer que lo digital no tiene huella ambiental o ignorar el efecto rebote', law: 'confundir el nombre de un contrato con la realidad de la relación o el doble de la hora con el doble del día', innovation: 'confundir usuarios con clientes que pagan o invención con innovación'
+});
+Object.assign(EXTRA, {
+  profession(seed, D, C) {
+    const k = 2 + seed % 4, U = 10 * (1 + seed % 3), m = 1 + seed % 3;
+    fill(D, {q: `Una pieza falla a ${k * U} kN y se usa con ${U} kN. ¿Cuál es su factor de seguridad?`, options: four(k, [k + 1, 2 * k, U]), value: k, why: `Factor = carga de falla / carga de uso = ${k * U}/${U} = ${k}.`});
+    fill(C, {q: `Un diseño tiene factor de seguridad ${2 * m}. Si la carga real resulta el doble de la prevista, ¿cuál es el nuevo factor de seguridad?`, options: four(m, [2 * m, 4 * m, m + 5]), value: m, why: `La resistencia no cambia y la carga se duplica, así que el factor se reduce a la mitad: ${m}.`});
+  },
+  ethics(seed, D, C) {
+    const p = 2 + seed % 4, v = p * 10;
+    fill(D, {q: `Un sistema falla en ${p} % de las operaciones. En 1000 operaciones independientes, ¿cuántas fallas se esperan en promedio?`, options: four(v, [v / 2, 2 * v, p]), value: v, why: `Valor esperado = 1000 × ${p}/100 = ${v}.`});
+    fill(C, {q: `Un sistema funcionó ${1000 * (1 + seed % 4)} veces sin fallar. ¿Eso demuestra que su probabilidad de falla es exactamente 0? Escribe sí o no.`, options: ['No', 'Sí', 'Solo si hubo más de 10 000 pruebas', 'Depende del lenguaje'], value: 'No', why: 'Sin fallas observadas solo se acota la probabilidad; no se demuestra que sea cero.'});
+  },
+  market(seed, D, C) {
+    const p = 5 + seed % 6;
+    fill(D, {q: `Qd = ${3 * p + 10} − 2P y Qs = 10 + P. ¿Cuál es el precio de equilibrio?`, options: four(p, [p + 3, p + 6, p + 9]), value: p, why: `${3 * p + 10} − 2P = 10 + P → 3P = ${3 * p} → P = ${p}.`});
+    fill(C, {q: 'La demanda de un bien es inelástica. Si el vendedor sube el precio, su ingreso total, ¿aumenta o disminuye?', options: ['Aumenta', 'Disminuye', 'No cambia', 'Se anula'], value: 'Aumenta', why: 'Con |E| < 1 la cantidad cae proporcionalmente menos de lo que sube el precio.'});
+  },
+  macro(seed, D, C) {
+    const k = 1 + seed % 5, C0 = 400 + 50 * k, X = 60 + k, v = C0 + 100 + 150 + X - 50;
+    fill(D, {q: `Con C = ${C0}, I = 100, G = 150, X = ${X} y M = 50, ¿cuánto vale el PIB?`, options: four(v, [v + 50, C0 + 100 + 150, v - 100]), value: v, why: `${C0} + 100 + 150 + (${X} − 50) = ${v}.`});
+    const w = 3 + seed % 5;
+    fill(C, {q: `El salario sube ${w} % y los precios también ${w} %. El poder adquisitivo, ¿sube, baja o queda igual?`, options: ['Igual', 'Sube', 'Baja', 'Se duplica'], value: 'Igual', why: 'Salario y precios crecen en la misma proporción, así que la relación entre ambos no cambia.'});
+  },
+  finance(seed, D, C) {
+    const r = 10 * (1 + seed % 3), v = 1000 * (1 + r / 100) ** 2, t = 8 + seed % 3;
+    fill(D, {q: `Inviertes 1000 al ${r} % anual compuesto durante 2 años. ¿Cuánto tendrás?`, options: four(v, [1000 + 2 * 10 * r, v + 100, 1000 * (1 + 2 * r / 100) + 50]), value: v, why: `1000 × ${(1 + r / 100).toFixed(2).replace('.', ',')}² = ${v}.`});
+    fill(C, {q: `Si puedes invertir al ${t} % anual, ¿qué conviene más: recibir 1000 hoy o 1050 dentro de un año? Escribe hoy o un año.`, options: ['Hoy', 'Un año', 'Es indiferente', 'Depende del banco'], value: 'Hoy', why: `El valor presente de 1050 al ${t} % es menor que 1000.`});
+  },
+  accounting(seed, D, C) {
+    const p = 40 + 10 * (seed % 3), v = 6000 / (p - 20);
+    fill(D, {q: `Costos fijos de 6000, precio de ${p} y costo variable de 20. ¿Cuál es el punto de equilibrio en unidades?`, options: four(v, [6000 / p, v + 100, v * 2]), value: v, why: `6000 / (${p} − 20) = ${v}.`});
+    fill(C, {q: 'Una empresa vendió a crédito y todavía no cobra. ¿Puede tener utilidad contable positiva y efectivo cero por esa venta? Escribe sí o no.', options: ['Sí', 'No', 'Solo si paga impuestos', 'Nunca'], value: 'Sí', why: 'La utilidad contable registra la venta al realizarse; el efectivo entra cuando se cobra.'});
+  },
+  production(seed, D, C) {
+    const v = 10 + 5 * (seed % 4);
+    fill(D, {q: `Tres etapas procesan ${v + 10}, ${v} y ${v + 20} piezas por hora. ¿Cuántas piezas por hora produce el sistema?`, options: four(v, [v + 10, v + 20, 3 * v]), value: v, why: `Lo fija la etapa más lenta: ${v}.`});
+    fill(C, {q: 'Aceleras 50 % una etapa que no es el cuello de botella. ¿Cambia la producción del sistema? Escribe sí o no.', options: ['No', 'Sí', 'Se duplica', 'Se reduce'], value: 'No', why: 'La producción está limitada por la etapa más lenta, que no cambió.'});
+  },
+  sustain(seed, D, C) {
+    const w = 200 + 100 * (seed % 4), v = w / 100;
+    fill(D, {q: `Un equipo de ${w} W funciona 10 horas. ¿Cuántos kWh consume?`, options: four(v, [w * 10, v * 10, v + 5]), value: v, why: `${w / 1000} kW × 10 h = ${v} kWh.`});
+    fill(C, {q: 'Un equipo reduce su consumo 50 % pero se usa 4 veces más. ¿Cuántas veces el consumo total original queda?', options: ['2', '1', '4', '0'], value: 2, why: 'Efecto rebote: 0,5 × 4 = 2 veces el consumo original.'});
+  },
+  law(seed, D, C) {
+    const s = 300 + 100 * (seed % 5), v = 15 * s;
+    fill(D, {q: `Con salario diario de ${s}, ¿cuánto es el aguinaldo mínimo de 15 días?`, options: four(v, [10 * s, 30 * s, v + s]), value: v, why: `15 × ${s} = ${v}.`});
+    fill(C, {q: 'Una persona factura honorarios, pero tiene horario fijo y jefe directo. ¿Puede existir relación laboral? Escribe sí o no.', options: ['Sí', 'No', 'Solo si hay contrato escrito', 'Nunca'], value: 'Sí', why: 'Con subordinación y salario, importa la realidad de la relación y no el nombre del contrato.'});
+  },
+  innovation(seed, D, C) {
+    const y = 2 * (2 + seed % 4), v = 2 ** (y / 2), n = 100000 * (1 + seed % 4);
+    fill(D, {q: `Si algo se duplica cada 2 años, ¿cuántas veces su valor original tendrá después de ${y} años?`, options: four(v, [y, 2 * y, v / 2]), value: v, why: `${y / 2} duplicaciones: 2^${y / 2} = ${v}.`});
+    fill(C, {q: `Una app tiene ${n} usuarios y solo el 2 % paga 5 dólares al mes. ¿Cuál es su ingreso mensual en dólares?`, options: four(n / 10, [n * 5, n / 100, n / 2]), value: n / 10, why: `${n} × 0,02 × 5 = ${n / 10}. Usuarios no equivale a ingresos.`});
+  }
+});
 
 function questionsFor(id, family) {
   const seed = seedOf(id);
@@ -261,6 +503,8 @@ function questionsFor(id, family) {
     counter.why = `La integral con signo es cero por simetría, pero el área geométrica suma los dos lóbulos: 2∫₀^${radius}x³dx=${geometric}.`;
   }
 
+  if (EXTRA[family]) EXTRA[family](seed, depth, counter);
+
   if (id.startsWith('boss-')) {
     // Los jefes ya usan respuesta abierta; reciben la misma solución correcta.
     return [
@@ -273,6 +517,14 @@ function questionsFor(id, family) {
     makeMC(id, 'counterintuitive', family, counter.q, counter.options, counter.answer, counter.why)
   ];
 }
+
+Object.assign(PREREQUISITES, { linear: ['ecuaciones-lineales', 'vectores'] });
+Object.assign(MISCONCEPTIONS, { linear: 'creer que las matrices siempre conmutan o que (A+B)² se expande como con números' });
+EXTRA.linear = (seed, D, C) => {
+  const k = seed % 5 + 2;
+  Object.assign(D, { q: `A es 3×3 y det A = ${k}. ¿Cuánto vale det(2A)?`, options: [`${8 * k}`, `${2 * k}`, `${6 * k}`, `${4 * k}`], answer: `${8 * k}`, value: `${8 * k}`, why: 'Cada una de las 3 filas aporta un factor 2.' });
+  Object.assign(C, { q: `Una matriz 2×2 no nula N cumple N² = 0. ¿Cuál es la traza de N + ${k}I?`, options: [`${2 * k}`, `${k}`, '0', `${k * k}`], answer: `${2 * k}`, value: `${2 * k}`, why: 'N no es cero, pero su traza sí: sus valores propios son 0.' });
+};
 
 const keys = Object.keys(lessons);
 for (const id of keys) {

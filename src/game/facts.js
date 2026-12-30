@@ -53,3 +53,7 @@ export const FACTS={
     'Leibniz llegó a París en 1672 como diplomático, con un plan para que Luis XIV conquistara Egipto. No funcionó, pero él se quedó.',
     'Aquí estudió matemáticas con Christiaan Huygens. El 29 de octubre de 1675 escribió por primera vez el signo ∫, una «S» larga de summa.']}
 };
+import {FACTS_EXT} from './facts-ext.js';
+Object.assign(FACTS,FACTS_EXT);
+import {FACTS_SOCIETY} from './facts-society.js';
+Object.assign(FACTS,FACTS_SOCIETY);

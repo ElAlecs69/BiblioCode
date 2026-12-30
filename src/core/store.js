@@ -8,7 +8,7 @@ export const monthKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1)
 const daysIn=d=>new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
 const weekId=()=>new Date().getFullYear()+'-'+Math.floor((Date.now()-new Date(new Date().getFullYear(),0,1))/6048e5);
 export const st={wk:0,wid:'',hp:5,xp:0,s:0,bs:0,g:0,ls:0,ai:0,xt:0,pf:0,dt:'',last:'',cmb:0,la:0,
-  c:{},dc:{},dq:{done:{},got:{}},ach:{},wr:{},seen:{},medals:{},mc:null,aseen:0,cw:'',cm:'',me:null,since:0,fol:null,own:{},prot:0,mult:0,bp:null,pref:null,pl:{},cr:'preescolar',
+  c:{},dc:{},dq:{done:{},got:{}},ach:{},wr:{},seen:{},medals:{},mc:null,aseen:0,cw:'',cm:'',me:null,since:0,fol:null,own:{},prot:0,mult:0,bp:null,pref:null,pl:{},eggs:{},cr:'preescolar',
   xh:{},sc:{},learning:{version:4,events:[],lessonStats:{},programs:{},updatedAt:null},fr:[],bl:[],rp:[],cl:null,myclan:null};   // social: xh=EXP por día, sc=score por curso, fr=amigos, bl=bloqueados, rp=reportes, cl=clan actual, myclan=clan creado por mí
 try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch{}
 if(!st.since)st.since=Date.now();

@@ -3,6 +3,7 @@ import {standing} from '../leagues/standing.js';
 const c=k=>s=>s.c[k]||0;
 const weeks=f=>s=>Object.values(s.wr||{}).filter(f).length;
 export const STATS={
+  egg:s=>Object.keys(s.eggs||{}).length,
   les:c('les'),path:c('path'),prac:c('prac'),perf:c('perf'),sprint:c('sprint'),bps:c('bps'),
   ok:c('ok'),ft:c('ft'),retry:c('retry'),fast:c('fast'),
   xp:s=>s.xp,bonus:c('bonus'),mxc:c('mxc'),bd:c('bd'),bl:c('bl'),bw:c('bw'),

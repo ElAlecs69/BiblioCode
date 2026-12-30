@@ -50,7 +50,7 @@ export function openLesson(id,o={}){
     advance(){},
     skip,
     grade,
-    hurt(){if(!inf()){st.hp=Math.max(0,st.hp-1);save()}return st.hp},
+    hurt(){if(S.practice)return null;if(!inf()){st.hp=Math.max(0,st.hp-1);save()}return st.hp},
     win:fin,
     dead(){tick();track.quit();unmount();$('lesson').classList.add('hide');close(false)}};
   view=(boss?mountBoss:mountRun)($('run'),ctl);
@@ -86,8 +86,8 @@ function grade(i,val){
     S.gain+=g;S.bonus+=r.bonus;if(!S.tries){S.first++;if(ms<6000)S.fast++}addGems(2);sfx.ok();
     return {good:1,g,bonus:r.bonus,combo:r.combo,why:e.why};
   }
-  S.tries++;S.bad.add(i);S.te=Date.now();if(!inf()){st.hp=Math.max(0,st.hp-1);save()}track.wrong({hp:st.hp});sfx.no();
-  return {good:0,hp:st.hp,tries:S.tries,hint:nonRevealingHint(e,S.tries)};
+  S.tries++;S.bad.add(i);S.te=Date.now();if(!inf()&&!S.practice){st.hp=Math.max(0,st.hp-1);save()}track.wrong({hp:st.hp});sfx.no();
+  return {good:0,hp:S.practice?Math.max(1,st.hp):st.hp,tries:S.tries,hint:nonRevealingHint(e,S.tries)};
 }
 function fin(){
   const n=S.ex.length,perfect=!S.bad.size,hpBefore=st.hp,s0=st.s;let sc=null;

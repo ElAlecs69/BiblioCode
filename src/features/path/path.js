@@ -65,15 +65,35 @@ function paintProgress(root){
   closePop(root);
 }
 
+// Cada etapa es una pantalla aparte. Se abre al terminar (o saltar) lo anterior, o si ya se empezó.
+const stageView=(units,picked)=>{
+  const stages=[...new Set(units.map(u=>u.etapa))];
+  const started=u=>u.nodes.some(n=>ids(n).some(x=>st.pl[x]));
+  const open=stages.filter((e,i)=>!i||units.slice(0,units.findIndex(u=>u.etapa===e)).every(u=>u.nodes.every(doneN))||units.some(u=>u.etapa===e&&started(u)));
+  const etapa=open.includes(picked)?picked:open.at(-1),i=stages.indexOf(etapa);
+  const next=units.find(u=>u.etapa===stages[i+1])||null;
+  return {shown:units.filter(u=>u.etapa===etapa),etapa,prev:i>0?stages[i-1]:null,next,nextOpen:!!next&&open.includes(next.etapa)};
+};
+function nextCard(root,u,isOpen,onClick){
+  const c=document.createElement('section');c.className='nextstage';
+  c.innerHTML='<span>¿Qué sigue después?</span><h3></h3><p></p><button></button>';
+  c.querySelector('h3').textContent=(isOpen?'':'🔒 ')+u.etapaName;c.querySelector('p').textContent=u.etapaAbout||u.subjectName;
+  const b=c.querySelector('button');b.textContent=isOpen?'IR A LA '+u.etapaName.toUpperCase():'¿SALTAR AQUÍ?';b.onclick=onClick;root.appendChild(c);
+}
+
 // Refresca clases, contadores y progreso sin destruir el canvas ni reinstalar
 // observadores. Esto se usa después de completar una lección.
 export function updatePath(root,units,callbacks){
-  if(root._pathModel?.units!==units){renderPath(root,units,callbacks);return}
+  const v=stageView(units,root._stage),m=root._pathModel;
+  if(m?.all!==units||m.etapa!==v.etapa||m.nextOpen!==v.nextOpen){renderPath(root,units,callbacks);return}
   root._pathModel.callbacks=callbacks;
   paintProgress(root);
 }
 
-export function renderPath(root,units,{onStart,onUnit,onIntro,onSkip}){
+export function renderPath(root,allUnits,{onStart,onUnit,onIntro,onSkip}){
+  const {shown:units,etapa,prev,next,nextOpen}=stageView(allUnits,root._stage);
+  // Cambiar de etapa reconstruye la pantalla y vuelve arriba.
+  const go=e=>{root._stage=e;renderPath(root,allUnits,root._pathModel.callbacks);root.scrollIntoView({block:'start'})};
   root._worldCleanup?.();root._worldCleanup=null;
   root._unitObserver?.disconnect();root._unitObserver=null;
   closeTalk(root);root.innerHTML='';
@@ -82,6 +102,7 @@ export function renderPath(root,units,{onStart,onUnit,onIntro,onSkip}){
   const all=units.flatMap(u=>u.nodes),curId=(all.find(n=>!doneN(n))||{}).id;   // la primera lección sin completar
   const unitObserver=new IntersectionObserver(([e])=>{if(e.isIntersecting)onUnit(e.target._unitData)} ,{rootMargin:'-10% 0px -75% 0px'});
   root._unitObserver=unitObserver;
+  if(prev!==null){const b=document.createElement('button');b.className='prevstage';b.textContent='← Etapa '+prev;b.onclick=()=>go(prev);root.appendChild(b)}
   const sections=[];
   units.forEach((u,ui)=>{
     const mk=document.createElement('div'),mb=document.createElement('b'),ms=document.createElement('small');mk.className='mark';mb.textContent=u.place+' · '+u.hero;ms.textContent=u.note;mk.append(mb,ms);root.appendChild(mk);
@@ -99,7 +120,8 @@ export function renderPath(root,units,{onStart,onUnit,onIntro,onSkip}){
     });
     mk._unitData=u;unitObserver.observe(mk);
   });
-  root._pathModel={units,sections,callbacks:{onStart,onUnit,onIntro,onSkip}};
+  if(next)nextCard(root,next,nextOpen,()=>{if(nextOpen)go(next.etapa);else{root._stage=null;root._pathModel.callbacks.onSkip?.(next)}});
+  root._pathModel={all:allUnits,units,etapa,nextOpen,sections,callbacks:{onStart,onUnit,onIntro,onSkip}};
   paintProgress(root);
   // marcas = progreso vertical donde empieza cada unidad (se calcula al medir el lienzo)
   root._worldCleanup=mountWorld(cv,units,()=>[...root.querySelectorAll('.mark')].map(m=>(m.offsetTop+m.offsetHeight/2)/root.offsetHeight));

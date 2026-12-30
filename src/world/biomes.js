@@ -3,4 +3,6 @@ import {woolsthorpe} from './woolsthorpe.js';
 import {paris} from './paris.js';
 import {ishango} from './ishango.js';
 import {uruk} from './uruk.js';
-export const BIOMES={woolsthorpe,paris,ishango,uruk};
+import {basilea,alejandria,bagdad,gottingen,pascal,instituto} from './ext-biomes.js';
+import {coalbrookdale,kennedy,soho,brettonwoods,pisa,venecia,highland,londres,paloalto,queretaro} from './society-biomes.js';
+export const BIOMES={woolsthorpe,paris,ishango,uruk,basilea,alejandria,bagdad,gottingen,pascal,instituto,coalbrookdale,kennedy,soho,brettonwoods,pisa,venecia,highland,londres,paloalto,queretaro};

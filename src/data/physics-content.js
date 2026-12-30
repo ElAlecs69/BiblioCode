@@ -1,0 +1,35 @@
+// Física (Mecánica): contenido por sección. Los diálogos en primera persona son recreaciones didácticas.
+// Fila: id, base, icono, color, título, lugar, jefe, personajes, acertijo, idea, ejercicios [pregunta,respuesta,explicación], jefe [...]
+const S=(id,base,icon,color,title,place,boss,people,egg,idea,ex,bx)=>({id,base,icon,color,title,place,boss,people,egg,idea,ex,bx});
+export const PHYS=[
+ S('fi-cine','pisa','🏃','#2a9d8f','Cinemática','Pisa · el movimiento','Centinela de la Caída',
+  [['Galileo Galilei',['Estudié la caída con planos inclinados: así el movimiento es lento y se puede medir.','Con aceleración constante, desde el reposo, la distancia crece con el cuadrado del tiempo.']],['Nicolás de Oresme',['En el siglo XIV representé con figuras cómo cambia una cualidad.','En una gráfica de velocidad, el área bajo la línea es la distancia recorrida.']]],
+  'En el vacío, una pluma y un martillo caen juntos.','La posición, la velocidad y la aceleración describen cómo cambia el movimiento.',
+  [['Rapidez media (m/s) al recorrer 100 m en 20 s.','5','100 / 20 = 5.'],['Aceleración (m/s²) al pasar de 0 a 30 m/s en 6 s.','5','30 / 6 = 5.'],['Metros que cae en 2 s desde el reposo (g = 10 m/s²).','20','½·10·2² = 20.']],
+  [['Velocidad final (m/s) con v₀ = 4, a = 2 y t = 3.','10','4 + 2·3 = 10.'],['Distancia (m) desde el reposo con a = 4 y t = 3.','18','½·4·9 = 18.'],['Componente horizontal (m/s) tras 2 s de un tiro que sale con vₓ = 15, sin aire.','15','vₓ no cambia sin fuerzas horizontales.']]),
+ S('fi-newton','woolsthorpe','🍎','#e07a2f','Leyes de Newton','Woolsthorpe · fuerzas','Titán de la Inercia',
+  [['Isaac Newton',['Sin fuerza neta, un cuerpo conserva su reposo o su movimiento rectilíneo uniforme.','Si empujas una pared, ella te empuja con igual magnitud y sentido contrario.']],['Edmond Halley',['Animé a Newton a publicar los Principia, que aparecieron en 1687.','Dibuja primero el diagrama de cuerpo libre: cada fuerza con su dirección.']]],
+  'El par de acción y reacción actúa sobre cuerpos distintos, por eso no se anula.','La fuerza neta sobre una partícula de masa constante es su masa por su aceleración.',
+  [['Fuerza neta (N) para acelerar 4 kg a 3 m/s².','12','F = 4·3 = 12.'],['Peso (N) de 5 kg con g = 10 m/s².','50','5·10 = 50.'],['Fuerza neta (N) sobre un auto a velocidad constante en línea recta.','0','Sin aceleración no hay fuerza neta.']],
+  [['Aceleración (m/s²) de 2 kg con fuerzas opuestas de 10 N y 4 N.','3','(10 − 4) / 2 = 3.'],['Masa (kg) que con 24 N acelera a 6 m/s².','4','24 / 6 = 4.'],['Fricción (N) con coeficiente 0.5 y normal de 40 N.','20','0.5·40 = 20.']]),
+ S('fi-energia','paris','⚡','#4c8bf5','Trabajo y energía','París · energía','Devorador de Joules',
+  [['Émilie du Châtelet',['Defendí que la «fuerza viva» de un cuerpo crece con el cuadrado de su velocidad.','Traduje los Principia al francés y comenté sus ideas.']],['James Prescott Joule',['Con paletas que agitan agua medí que el trabajo mecánico se convierte en calor.','La energía no desaparece: cambia de forma.']]],
+  'Duplicar la rapidez cuadruplica la energía cinética.','El trabajo transfiere energía; sin fuerzas disipativas, la energía mecánica se conserva.',
+  [['Trabajo (J) de 10 N a lo largo de 5 m en la misma dirección.','50','10·5 = 50.'],['Energía cinética (J) de 2 kg a 3 m/s.','9','½·2·9 = 9.'],['Energía potencial (J) de 2 kg a 5 m (g = 10).','100','2·10·5 = 100.']],
+  [['Rapidez (m/s) al caer 5 m desde el reposo (g = 10, sin aire).','10','√(2·10·5) = 10.'],['Potencia (W) al hacer 600 J en 20 s.','30','600 / 20 = 30.'],['Trabajo (J) de una fuerza perpendicular al desplazamiento.','0','cos 90° = 0.']]),
+ S('fi-momento','paris','💥','#8e6bd8','Momento e impulso','París · colisiones','Gólem del Choque',
+  [['Christiaan Huygens',['Estudié choques observándolos también desde una barca en movimiento.','En un choque elástico entre dos esferas se conserva además la energía cinética.']],['John Wallis',['En 1668 presenté a la Royal Society reglas para choques inelásticos.','La cantidad de movimiento total se conserva si no hay fuerza externa neta.']]],
+  'Una bolsa de aire alarga el choque y reduce la fuerza media.','El impulso cambia la cantidad de movimiento p = m·v.',
+  [['Cantidad de movimiento (kg·m/s) de 3 kg a 4 m/s.','12','3·4 = 12.'],['Impulso (N·s) de 10 N durante 3 s.','30','10·3 = 30.'],['2 kg a 6 m/s se pegan a 4 kg en reposo. Rapidez final (m/s).','2','12 / 6 = 2.']],
+  [['Fuerza media (N) para un impulso de 40 N·s en 8 s.','5','40 / 8 = 5.'],['Cambio de momento (kg·m/s) de 1 kg que rebota de +3 a −3 m/s. Escribe la magnitud.','6','|−3 − 3| = 6.'],['Momento total de dos cuerpos iguales con velocidades opuestas.','0','Se cancelan los vectores.']]),
+ S('fi-rotacion','basilea','🌀','#d64550','Rotación y torque','Basilea · cuerpo rígido','Molino Colosal',
+  [['Leonhard Euler',['Para un cuerpo rígido, el torque se relaciona con la aceleración angular.','El momento de inercia depende de cómo se reparte la masa respecto al eje.']],['Arquímedes',['Estudié la palanca: se equilibra cuando peso por distancia coincide a cada lado.','Lejos del apoyo, una fuerza pequeña puede equilibrar una grande.']]],
+  'Abre una puerta cerca de la bisagra y notarás por qué importa el brazo.','El torque es a la rotación lo que la fuerza es a la traslación.',
+  [['Torque (N·m) de 20 N perpendicular a 0.5 m del eje.','10','20·0.5 = 10.'],['Rapidez angular (rad/s) al girar 12 rad en 3 s.','4','12 / 3 = 4.'],['Rapidez (m/s) a 2 m del eje con ω = 4 rad/s.','8','v = ω·r = 8.']],
+  [['Momento de inercia (kg·m²) de una masa puntual de 2 kg a 3 m.','18','2·3² = 18.'],['Aceleración angular (rad/s²) con torque 12 N·m e I = 4 kg·m².','3','12 / 4 = 3.'],['Distancia (m) para equilibrar 10 N contra 30 N puestos a 1 m.','3','10·d = 30·1.']]),
+ S('fi-oscila','alejandria','〰️','#5a8f3c','Oscilaciones','Taller de relojes','Péndulo Eterno',
+  [['Robert Hooke',['La fuerza de un resorte es proporcional a su deformación, dentro de su límite elástico.','El signo menos indica que la fuerza busca regresar al equilibrio.']],['Christiaan Huygens',['Patenté un reloj de péndulo en 1657 para medir mejor el tiempo.','Con oscilaciones pequeñas, el periodo de un péndulo no depende de su masa.']]],
+  'Empuja un columpio a su ritmo: eso es resonancia.','Una fuerza restauradora proporcional al desplazamiento produce movimiento armónico simple.',
+  [['Fuerza (N) de un resorte con k = 200 N/m estirado 0.1 m. Escribe la magnitud.','20','200·0.1 = 20.'],['Frecuencia (Hz) si el periodo es 0.5 s.','2','1 / 0.5 = 2.'],['Si la masa de un resorte se cuadruplica, ¿por cuánto se multiplica el periodo?','2','T es proporcional a √m.']],
+  [['Constante (N/m) si 30 N estiran 3 m.','10','30 / 3 = 10.'],['Periodo (s) si hay 20 oscilaciones en 40 s.','2','40 / 20 = 2.'],['Energía (J) de un resorte con k = 100 N/m estirado 0.2 m.','2','½·100·0.04 = 2.']])
+];

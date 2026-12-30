@@ -27,3 +27,11 @@
 .pop.closed::before{border-bottom-color:var(--line)}
 .pop.closed .cl{margin:0 0 6px;font-weight:900;letter-spacing:.08em;color:var(--y)}
 .pop.closed .ds{margin:0;font-weight:700;line-height:1.45;opacity:.95}
+
+/* Tarjeta de la etapa siguiente (bloqueada) */
+.nextstage{position:relative;z-index:1;box-sizing:border-box;width:min(590px,92%);margin:48px auto 24px;padding:28px 30px;border:2px solid var(--line);border-radius:18px;background:var(--bg);text-align:center}
+.nextstage span{display:inline-block;padding:4px 10px;border-radius:6px;background:var(--line);font-weight:900;font-size:.8rem;text-transform:uppercase;opacity:.75}
+.nextstage h3{margin:14px 0 8px;font-size:1.5rem}
+.nextstage p{margin:0 auto 24px;max-width:340px;line-height:1.6;opacity:.7}
+.nextstage button{width:100%;padding:14px;border:2px solid var(--line);border-bottom-width:4px;border-radius:14px;background:none;color:var(--b);font:inherit;font-weight:900;cursor:pointer}
+.prevstage{position:relative;z-index:1;display:block;margin:16px auto;padding:10px 18px;border:2px solid var(--line);border-bottom-width:4px;border-radius:14px;background:var(--bg);color:var(--b);font:inherit;font-weight:900;cursor:pointer}

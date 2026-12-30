@@ -156,3 +156,13 @@ Object.assign(GUIDE,{
     facts:['Leibniz escribió por primera vez ∫ el 29 de octubre de 1675.','Arquímedes calculó áreas bajo parábolas hacia el 250 a. C. con el método de exhaución.','Isaac Barrow, maestro de Newton, preparó geométricamente el teorema fundamental.'],
     time:[['~250 a. C.','Arquímedes calcula el área de un segmento de parábola.'],['1670','Barrow publica sus «Lectiones geometricae».'],['1675','Leibniz introduce el signo ∫.'],['1854','Riemann formaliza la integral.']]}
 });
+import {GUIDE_SOCIETY} from './guide-society.js';
+Object.assign(GUIDE,GUIDE_SOCIETY);
+
+import {GA} from './geometry-content.js';
+const GA_TERMS={'ga-intro':[['Lugar geométrico','Conjunto de puntos que cumplen una condición.']],'ga-polar':[['Coordenadas polares','Distancia al polo y ángulo con el eje polar.']],'ga-vectores':[['Producto cruz','Vector perpendicular a otros dos.']],'ga-rectas':[['Vector normal','Vector perpendicular a un plano.']],'ga-curvas':[['Parámetro','Variable que recorre la curva.']],'ga-superficies':[['Traza','Intersección de una superficie con un plano.']]};
+for(const s of GA)GUIDE[s.id]={hero:{name:s.people[0][0],hair:'#4a4a4a',style:2,shirt:'#2f3f5a',skin:'#e4b18b'},intro:s.people[0][1][0],terms:GA_TERMS[s.id].map(([t,d])=>({t,d})),facts:[...s.people[1][1],s.egg],time:[]};
+import {PHYS} from './physics-content.js';
+for(const s of PHYS)GUIDE[s.id]={hero:{name:s.people[0][0],hair:'#4a4a4a',style:2,shirt:'#2f3f5a',skin:'#e4b18b'},intro:s.idea,terms:[{t:s.title,d:s.idea}],facts:[...s.people.flatMap(p=>p[1]),s.egg],time:[]};
+import {PROG} from './programming-content.js';
+for(const s of PROG)GUIDE[s.id]={hero:{name:s.people[0][0],hair:'#4a4a4a',style:2,shirt:'#2f3f5a',skin:'#e4b18b'},intro:s.idea,terms:[{t:s.title,d:s.idea}],facts:[...s.people.flatMap(p=>p[1]),s.egg],time:[]};

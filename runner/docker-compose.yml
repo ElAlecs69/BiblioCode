@@ -1,0 +1,13 @@
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston
+    privileged: true   # Piston lo necesita para aislar cada ejecución.
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2000:2000"
+    tmpfs:
+      - /piston/jobs:exec
+    volumes:
+      - piston_packages:/piston/packages
+volumes:
+  piston_packages:

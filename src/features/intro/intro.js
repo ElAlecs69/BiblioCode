@@ -6,8 +6,11 @@ import {translateTexts} from '../../i18n/i18n.js';
 import {conteoIntro} from './conteo.js';
 import {urukIntro} from './uruk.js';
 import {calculusIntros} from './calculus.js';
+import {extIntros} from './ext.js';
+import {societyIntros} from './society.js';
+import {geometryIntros} from './geometry.js';
 import {confetti} from '../../ui/effects.js';
-const INTROS={conteo:conteoIntro,uruk:urukIntro,...calculusIntros};
+const INTROS={conteo:conteoIntro,uruk:urukIntro,...calculusIntros,...extIntros,...societyIntros,...geometryIntros};
 const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 export function playIntro(u,n,done){
   const D=INTROS[u.id];if(!D){done?.();return;}
@@ -26,7 +29,10 @@ export function playIntro(u,n,done){
     lg.setTransform(dp,0,0,dp,0,0);lg.clearRect(0,0,cw,ch);const r=cw/D.w;lg.shadowColor='rgba(0,0,0,.3)';lg.shadowBlur=3;
     (g.L||[]).forEach(([s,x,y,c,f,al])=>{lg.font=`900 ${f*r*.62}px Nunito,"Segoe UI",sans-serif`;lg.textAlign=al;lg.fillStyle=c;lg.fillText(s,x*r,y*r)})};
   const close=ok=>{cancelAnimationFrame(raf);clearInterval(tw);hush();el.remove();document.removeEventListener('keydown',key);window.removeEventListener('i18n:languagechange',languageChanged);if(ok)done?.()};
-  const type=s=>{clearInterval(tw);const p=$('.ibox p');if(still){p.textContent=s;return}p.textContent='';let k=0;tw=setInterval(()=>{p.textContent=s.slice(0,++k);if(k>=s.length)clearInterval(tw)},18)};
+  let pending=null;
+  // Un clic (o Siguiente) mientras se escribe muestra el texto completo.
+  const reveal=()=>{if(pending===null)return false;clearInterval(tw);$('.ibox p').textContent=pending;pending=null;return true};
+  const type=s=>{clearInterval(tw);const p=$('.ibox p');pending=null;if(still){p.textContent=s;return}p.textContent='';pending=s;let k=0;tw=setInterval(()=>{k+=2;p.textContent=s.slice(0,k);if(k>=s.length){clearInterval(tw);pending=null}},14)};
   const show=async()=>{const sceneIndex=i,token=++showToken,s=D.scenes[sceneIndex];
     const [tag,title,text]=await translateTexts([s.tag,s.title,s.text]);
     if(!el.isConnected||token!==showToken||sceneIndex!==i)return;
@@ -35,9 +41,9 @@ export function playIntro(u,n,done){
     $('.inext').textContent=i===D.scenes.length-1?'¡Empezar!':'Siguiente ▶'};
   const languageChanged=()=>show();
   const finish=()=>{if(!st.pl[n.lessonId]){st.pl[n.lessonId]=1;addXp(D.xp);addGems(5);sfx.win();confetti()}save();close(true)};
-  const next=()=>{if(i>=D.scenes.length-1)return finish();i++;show()};
+  const next=()=>{if(reveal())return;if(i>=D.scenes.length-1)return finish();i++;show()};
   const key=e=>{if(e.key==='Escape')close(false);else if(e.key==='ArrowRight'||e.key==='Enter')next();else if(e.key==='ArrowLeft'&&i){i--;show()}};
-  $('.inext').onclick=next;$('.iback').onclick=()=>{if(i){i--;show()}};$('.x').onclick=()=>close(false);$('.ispk').onclick=()=>speak($('.ibox h2').textContent+'. '+$('.ibox p').textContent);
+  el.addEventListener('click',e=>{if(!e.target.closest('button'))reveal()});$('.inext').onclick=next;$('.iback').onclick=()=>{if(i){i--;show()}};$('.x').onclick=()=>close(false);$('.ispk').onclick=()=>speak($('.ibox h2').textContent+'. '+$('.ibox p').textContent);
   document.addEventListener('keydown',key);window.addEventListener('i18n:languagechange',languageChanged);
   const loop=now=>{raf=requestAnimationFrame(loop);g.L=[];D.scenes[i].paint(g,still?0:(now-t0)/1000);labels()};loop(t0);show();$('.inext').focus();
 }

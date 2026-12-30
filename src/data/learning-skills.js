@@ -117,5 +117,68 @@ export const exerciseSkillMap={
   'boss-integral':['calc.definite-integral','calc.antiderivative','calc.fundamental-theorem','calc.definite-integral','calc.area']
 };
 
+
+// ── Habilidades de las secciones nuevas (Cálculo 8–14 y Álgebra Superior) ──
+const EXT=[
+ ['calc.quotient-rule','Regla del cociente','Derivación','Cálculo','cociente',['cq1','cq2']],['calc.implicit','Derivación implícita','Derivación','Cálculo','cociente',['ei1','ei2']],['calc.related-rates','Razones relacionadas','Aplicaciones','Cálculo','cociente',['rr1','rr2','real-escalera','boss-cociente']],
+ ['calc.exp-log','Exponencial y logaritmo','Funciones trascendentes','Cálculo','trascendentes',['te1','te2','te3','real-interes','boss-trascendentes']],['calc.trig-derivative','Derivadas trigonométricas','Funciones trascendentes','Cálculo','trascendentes',['tg1','tg2']],
+ ['calc.concavity','Concavidad y valor medio','Forma de la gráfica','Cálculo','forma',['cv1','cv2']],['calc.lhopital','L’Hôpital y crecimiento','Límites','Cálculo','forma',['lh1','lh2','real-complejidad','boss-forma']],
+ ['calc.linearization','Linealización','Aproximación','Cálculo','linealizacion',['la1','la2']],['calc.newton-method','Método de Newton','Aproximación','Cálculo','linealizacion',['nw1','nw2','real-raiz','boss-linealizacion']],
+ ['calc.substitution','Integración por sustitución','Técnicas de integración','Cálculo','tecnicas',['su1','su2']],['calc.by-parts','Integración por partes','Técnicas de integración','Cálculo','tecnicas',['ip1','ip2']],['calc.applications-integral','Áreas, volúmenes y valor medio','Técnicas de integración','Cálculo','tecnicas',['ap1','ap2','boss-tecnicas']],
+ ['calc.sequences','Sucesiones','Series','Cálculo','series',['se1','se2']],['calc.series','Series y convergencia','Series','Cálculo','series',['sr1','sr2','real-pelota','boss-series']],['calc.taylor','Series de Taylor','Series','Cálculo','series',['ty1','ty2']],
+ ['calc.partials','Derivadas parciales','Varias variables','Cálculo','multivariable',['pa1','pa2']],['calc.gradient','Gradiente','Varias variables','Cálculo','multivariable',['gr1','gr2']],['calc.gradient-descent','Descenso de gradiente','Varias variables','Cálculo','multivariable',['dg1','dg2','real-colina','boss-multivariable']],['calc.double-integral','Integrales dobles','Varias variables','Cálculo','multivariable',['ii1']],
+ ['alg.logic','Lógica proposicional','Lógica','Álgebra Superior','logica',['lp1','lp2','real-circuito']],['alg.quantifiers','Cuantificadores','Lógica','Álgebra Superior','logica',['cu1','cu2']],['alg.proof','Métodos de demostración','Lógica','Álgebra Superior','logica',['dm1','dm2','boss-logica']],
+ ['alg.sets','Conjuntos','Conjuntos y funciones','Álgebra Superior','conjuntos',['cj1','cj2']],['alg.relations','Relaciones de equivalencia','Conjuntos y funciones','Álgebra Superior','conjuntos',['rl1','rl2']],['alg.functions','Funciones y cardinalidad','Conjuntos y funciones','Álgebra Superior','conjuntos',['fn1','fn2','cd1','real-hash','boss-conjuntos']],
+ ['alg.induction','Inducción','Inducción y recursión','Álgebra Superior','induccion',['ind1','ind2','ind3','real-hanoi','boss-induccion']],
+ ['alg.counting','Reglas de conteo','Combinatoria','Álgebra Superior','combinatoria',['ct1','ct2','real-password']],['alg.binomial','Combinaciones y binomio','Combinatoria','Álgebra Superior','combinatoria',['bn1','bn2']],['alg.pigeonhole','Inclusión–exclusión y palomar','Combinatoria','Álgebra Superior','combinatoria',['pg1','boss-combinatoria']],
+ ['alg.divisibility','Divisibilidad y mcd','Teoría de números','Álgebra Superior','divisibilidad',['dz1','dz2']],['alg.euclid','Algoritmo de Euclides y Bézout','Teoría de números','Álgebra Superior','divisibilidad',['eu1']],['alg.primes','Primos y factorización','Teoría de números','Álgebra Superior','divisibilidad',['pm1','boss-divisibilidad']],
+ ['alg.congruences','Congruencias','Aritmética modular','Álgebra Superior','modular',['cg1','cg2','real-cifrado']],['alg.inverse','Inversos modulares','Aritmética modular','Álgebra Superior','modular',['iv1']],['alg.rsa','Fermat y RSA','Aritmética modular','Álgebra Superior','modular',['rs1','boss-modular']],
+ ['alg.complex','Números complejos','Complejos','Álgebra Superior','complejos',['cx1','cx2','cx3','boss-complejos']],
+ ['alg.polynomials','Polinomios y raíces','Polinomios','Álgebra Superior','polinomios',['pl1','pl2','pl3','real-cuadrado','boss-polinomios']],
+ ['alg.linear-systems','Sistemas lineales','Matrices','Álgebra Superior','matrices',['mx1','mx2']],['alg.matrices','Matrices y determinantes','Matrices','Álgebra Superior','matrices',['mx3','boss-matrices']]
+];
+for(const [k,label,area,subject,unit,banks] of EXT){skillCatalog[k]={label,area,subject,unit};for(const b of banks)exerciseSkillMap[b]=Array(5).fill(k)}
+
+// ── Habilidades de la Unidad 3 (El ingeniero y su entorno socioeconómico) ──
+const SOC=[
+ ['soc.profession','La profesión y el diseño con restricciones','Profesión','El ingeniero y su entorno','profesion',['ps1','ps2','ps3','real-puente','boss-profesion']],
+ ['soc.ethics','Ética y códigos profesionales','Ética','El ingeniero y su entorno','etica',['et1','et2']],
+ ['soc.responsibility','Responsabilidad, riesgo y tecnología','Ética','El ingeniero y su entorno','etica',['et3','real-lanzamiento','boss-etica']],
+ ['soc.markets','Oferta, demanda y elasticidad','Microeconomía','El ingeniero y su entorno','mercados',['me1','me2','real-precio']],
+ ['soc.market-structures','Costos y estructuras de mercado','Microeconomía','El ingeniero y su entorno','mercados',['me3','boss-mercados']],
+ ['soc.macro','PIB, inflación y comercio','Macroeconomía','El ingeniero y su entorno','macro',['ma1','ma2','ma3','real-inflacion','boss-macro']],
+ ['soc.time-value','Valor del dinero en el tiempo','Ingeniería económica','El ingeniero y su entorno','ingeco',['ie1','ie2','real-prestamo']],
+ ['soc.project-evaluation','VPN, TIR y evaluación de proyectos','Ingeniería económica','El ingeniero y su entorno','ingeco',['ie3','boss-ingeco']],
+ ['soc.accounting','Contabilidad y estados financieros','Contabilidad','El ingeniero y su entorno','contabilidad',['co1','co2','real-balance']],
+ ['soc.break-even','Costos, equilibrio y depreciación','Contabilidad','El ingeniero y su entorno','contabilidad',['co3','boss-contabilidad']],
+ ['soc.production','Productividad y calidad','Producción','El ingeniero y su entorno','produccion',['pc1','pc2','real-ruta']],
+ ['soc.projects','Gestión de proyectos','Producción','El ingeniero y su entorno','produccion',['pc3','boss-produccion']],
+ ['soc.sustainability','Desarrollo sostenible y ciclo de vida','Sostenibilidad','El ingeniero y su entorno','sostenible',['sx1','sx2','sx3','real-huella','boss-sostenible']],
+ ['soc.innovation','Innovación y tecnología','Innovación','El ingeniero y su entorno','innovacion',['ino1','ino2']],
+ ['soc.ip-startups','Propiedad intelectual y emprendimiento','Innovación','El ingeniero y su entorno','innovacion',['ino3','real-runway','boss-innovacion']]
+];
+SOC.push(['soc.law','Trabajo, contratos y propiedad intelectual','Derecho','El ingeniero y su entorno','derecho',['dr1','dr2','real-nomina']],
+ ['soc.standards-admin','Normas, calidad y administración','Derecho','El ingeniero y su entorno','derecho',['dr3','dr4','boss-derecho']]);
+for(const [k,label,area,subject,unit,banks] of SOC){skillCatalog[k]={label,area,subject,unit};for(const b of banks)exerciseSkillMap[b]=Array(5).fill(k)}
+
+// Habilidades de Geometría Analítica (Unidad 4).
+['Coordenadas y lugares geométricos','Curvas polares','Álgebra vectorial','Rectas y planos','Curvas en el espacio','Superficies'].forEach((label,i)=>{
+  const k=`ga.${i+1}`;skillCatalog[k]={label,area:'Geometría analítica',subject:'Geometría Analítica',unit:'geometria'};exerciseSkillMap[`ga${i+1}`]=exerciseSkillMap[`boss-ga${i+1}`]=Array(8).fill(k);
+});
+
+// Habilidades de Física (Unidad 5).
+['Cinemática','Leyes de Newton','Trabajo y energía','Momento e impulso','Rotación y torque','Oscilaciones'].forEach((label,i)=>{
+  const k=`fi.${i+1}`;skillCatalog[k]={label,area:'Mecánica',subject:'Física',unit:'fisica'};exerciseSkillMap[`fi${i+1}`]=exerciseSkillMap[`boss-fi${i+1}`]=Array(8).fill(k);
+});
+
+// Habilidades de Programación I (Unidad 6).
+['Algoritmos','Variables y tipos','Condicionales','Ciclos','Funciones','Arreglos y cadenas'].forEach((label,i)=>{
+  const k=`pr.${i+1}`;skillCatalog[k]={label,area:'Programación',subject:'Programación I',unit:'programacion'};exerciseSkillMap[`prog${i+1}`]=exerciseSkillMap[`boss-pr${i+1}`]=exerciseSkillMap[`code-pr${i+1}`]=Array(8).fill(k);
+});
+
 export const skillForExercise=(lessonId,index)=>exerciseSkillMap[lessonId]?.[index]||`lesson.${lessonId}`;
 export const skillDefinition=id=>skillCatalog[id]||{label:`Tema ${String(id).replace(/^lesson\./,'').replace(/[-_]/g,' ')}`,area:'Tema por clasificar',subject:'Programa actual',unit:null};
+
+['Sistemas lineales','Espacios vectoriales','Valores propios'].forEach((label,i)=>{
+  const k=`al.${i+1}`;skillCatalog[k]={label,area:'Matemáticas',subject:'Álgebra Lineal',unit:'algebra-lineal'};exerciseSkillMap[`al${i+1}`]=exerciseSkillMap[`boss-al${i+1}`]=k;
+});

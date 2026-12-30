@@ -2,11 +2,11 @@
 import {tone} from '../core/audio.js';
 import {translateTexts} from '../i18n/i18n.js';
 export const closeTalk=root=>root.querySelectorAll('.ut').forEach(n=>{clearInterval(n._tw);n._languageChanged&&window.removeEventListener('i18n:languagechange',n._languageChanged);n.remove()});
-export function bindTalk(cv,hits,dims){
+export function bindTalk(cv,hits,dims,onFind){
   const find=e=>{const r=cv.getBoundingClientRect(),[W,H]=dims(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
     return {r,W,H,h:hits.find(h=>Math.abs(x-h.x)<=(h.l.bld?16:9)&&y<=h.y+3&&y>=h.y-(h.l.bld?(h.l.mk||27)+4:30))}};
   const move=e=>{cv.style.cursor=find(e).h?'pointer':''};
-  const click=e=>{const {h,r,W,H}=find(e),root=cv.parentElement;if(!h)return closeTalk(root);openTalk(root,h.tk||h.l.talk,h.x/W*r.width,(h.y-(h.l.bld?(h.l.mk||27)+4:31))/H*r.height)};
+  const click=e=>{const {h,r,W,H}=find(e),root=cv.parentElement;if(!h)return closeTalk(root);onFind?.(h.l);openTalk(root,h.tk||h.l.talk,h.x/W*r.width,(h.y-(h.l.bld?(h.l.mk||27)+4:31))/H*r.height)};
   cv.addEventListener('mousemove',move);cv.addEventListener('click',click);
   return ()=>{cv.removeEventListener('mousemove',move);cv.removeEventListener('click',click);cv.style.cursor=''};
 }

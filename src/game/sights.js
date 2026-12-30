@@ -31,5 +31,30 @@ const S={
   louvre(g,x,by){R(g,x,by,0,0,60,6,'#c9c0a8');for(let i=0;i<15;i++)R(g,x,by,i*4,6,2,11,'#e8e0c8');R(g,x,by,0,17,60,3,'#b8ae94');
     for(let i=0;i<4;i++)R(g,x,by,22+i*2,20+i,16-i*4,1,'#b8ae94')}
 };
+import {SIGHTS_EXT} from './sights-ext.js';
+Object.assign(S,SIGHTS_EXT);
+import {SIGHTS_SOCIETY} from './sights-society.js';
+Object.assign(S,SIGHTS_SOCIETY);
+// Monumentos de Geometría Analítica: ejes, rosa, vectores, plano, hélice y paraboloide.
+const gaDraw=pts=>(g,x,by)=>{g.fillStyle='#7a6a55';g.fillRect(x,by-4,26,4);g.fillStyle='#ffd23f';for(let i=0;i<=60;i++){const [a,b]=pts(i/60);g.fillRect(Math.round(x+13+a),Math.round(by-18+b),1,1)}};
+const T2=Math.PI*2;
+Object.assign(S,{'ga-intro':gaDraw(t=>t<.5?[t*48-12,0]:[0,(t-.75)*48]),
+  'ga-polar':gaDraw(t=>{const r=12*Math.cos(2*t*T2);return [r*Math.cos(t*T2),r*Math.sin(t*T2)]}),
+  'ga-vectores':gaDraw(t=>t<.5?[-12+t*48,12-t*40]:[-12+(t-.5)*30,12-(t-.5)*48]),
+  'ga-rectas':gaDraw(t=>{const k=(t*4)%1,e=[[-12,4],[0,-8],[12,-2],[0,10]],i=Math.floor(t*4)%4,a=e[i],b=e[(i+1)%4];return [a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]}),
+  'ga-curvas':gaDraw(t=>[10*Math.cos(t*T2*3),12-t*24+3*Math.sin(t*T2*3)]),
+  'ga-superficies':gaDraw(t=>t<.6?[t*40-12,12-((t*40-12)**2)/6]:[12*Math.cos((t-.6)*T2*2.5),-12+3*Math.sin((t-.6)*T2*2.5)])});
+// Monumentos de Física: caída, fuerza, energía, choque, giro y onda.
+Object.assign(S,{'fi-cine':gaDraw(t=>[t*24-12,t*t*24-12]),'fi-newton':gaDraw(t=>t<.6?[t*40-12,0]:[12-(t-.6)*20,(t<.8?-1:1)*Math.abs(t-.8)*30-(t<.8?0:0)]),
+  'fi-energia':gaDraw(t=>[t*24-12,10-((t*24-12)**2)/7]),'fi-momento':gaDraw(t=>[(t<.5?-6:6)+6*Math.cos(t*T2*2),6*Math.sin(t*T2*2)]),
+  'fi-rotacion':gaDraw(t=>t<.7?[11*Math.cos(t/.7*T2),11*Math.sin(t/.7*T2)]:[(t-.7)*36,0]),'fi-oscila':gaDraw(t=>[t*24-12,9*Math.sin(t*T2*2)])});
+// Monumentos de Programación I: pasos, caja, bifurcación, ciclo, módulo e índices.
+const path=p=>gaDraw(t=>{const n=p.length-1,i=Math.min(n-1,Math.floor(t*n)),k=t*n-i;return [p[i][0]+(p[i+1][0]-p[i][0])*k,p[i][1]+(p[i+1][1]-p[i][1])*k]});
+Object.assign(S,{'pr-algoritmos':path([[-12,12],[-4,12],[-4,2],[4,2],[4,-8],[12,-8]]),'pr-variables':path([[-10,-8],[10,-8],[10,10],[-10,10],[-10,-8]]),
+  'pr-condicionales':path([[0,12],[0,0],[-11,-11],[0,0],[11,-11]]),'pr-ciclos':gaDraw(t=>[11*Math.cos(t*T2*.85),11*Math.sin(t*T2*.85)]),
+  'pr-funciones':path([[-12,0],[-6,0],[-6,-8],[6,-8],[6,8],[-6,8],[-6,0],[12,0]]),'pr-arreglos':path([[-12,-5],[12,-5],[12,5],[-12,5],[-12,-5],[-4,-5],[-4,5],[4,5],[4,-5]])});
+Object.assign(S,{'al-sistemas':gaDraw(t=>[t*24-12,(Math.floor(t*12)%3-1)*7]),
+  'al-espacios':gaDraw(t=>t<.5?[-12+t*48,12-t*32]:[-12+(t-.5)*16,12-(t-.5)*48]),
+  'al-propios':gaDraw(t=>[12*Math.cos(t*T2),6*Math.sin(t*T2)])});
 export const SIGHTS=Object.keys(S);
 export const drawSight=(g,kind,x,by)=>S[kind]?.(g,x,by);

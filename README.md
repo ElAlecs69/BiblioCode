@@ -224,6 +224,14 @@ Referencias consultadas el 30-11-2026. Son puntos de partida para revisar planes
 ## Ingeniería en Computación · contenido disponible y plan de expansión
 `data/curriculum.js` compone actualmente el programa **solo con el módulo `calculo`**. Las unidades de Newton y Leibniz están en `data/calculus.js → calculusModule`. Conteo pertenece a Preescolar y Sistemas de numeración queda reservado para Primaria. El futuro plan universitario de Computación se construirá principalmente contrastando los requisitos y temarios de MIT (Course 6-3), Stanford, Carnegie Mellon, ETH Zürich, Berkeley y otras instituciones de referencia; las áreas previstas están registradas en `plannedModules`, pero no se consideran contenido terminado hasta desarrollar las unidades y evaluaciones.
 
+## Ingeniería en Computación · Unidades 1 y 2 (actualización 12-12-2026)
+Unidad 1 (Cálculo) tiene ahora 14 secciones y la Unidad 2 (**Álgebra Superior**, `data/algebra.js`) 9. Detalle, fuentes y limitaciones en `docs/curriculo-unidades-1-y-2.md`. Archivos nuevos: `data/exercises-calc2.js`, `data/exercises-algebra.js`, `data/bosses-ext.js`, `world/ext-biomes.js` (Basilea, Alejandría, Bagdad, Gotinga, París de Pascal, Instituto de Francia), `game/facts-ext.js`, `game/sights-ext.js`, `features/intro/ext.js`, `tests-units-1-2.test.js`.
+
+## Ingeniería en Computación · Etapa 1 y Unidad 3 (actualización 19-12-2026)
+La **Etapa 1** (`stages` en `data/curriculum.js`) agrupa Cálculo (Unidad 1), Álgebra Superior (Unidad 2) y **El ingeniero y su entorno socioeconómico** (Unidad 3, `data/society.js`, 10 secciones). Detalle, fuentes (ABET 2027–2028, UNAM plan 2016, Stanford) y limitaciones en `docs/curriculo-unidad-3.md`.
+Actualización 28-12-2026: sección 10 (Derecho, normas y organización), recompensa de secretos (`world/secrets.js`), guías (`data/guide-society.js`), catálogo en inglés, `docs/revision-unidad-3.md` y `scripts-revision-unidad-3.mjs`.
+Archivos nuevos: `data/society.js`, `data/exercises-society.js` (bancos y jefes), `world/society-biomes.js` (9 biomas), `game/facts-society.js`, `game/sights-society.js`, `features/intro/society.js` y `tests-unit-3.test.js`. Se tocaron `curriculum.js` (módulo, `stages`, `etapa` por unidad), `world/biomes.js`, `game/themes.js`, `game/facts.js`, `game/sights.js`, `features/intro/intro.js`, `data/nodeInfo.js`, `data/learning-skills.js` y `data/advanced-challenges.js` (9 familias de retos nuevas).
+
 ## Reglas para las futuras unidades (obligatorio)
 **Toda unidad de aprendizaje nueva, de cualquier curso, debe tener su propio mundo, igual que en Cálculo:**
 - **Paisaje, personajes y edificios ligados al tema**, al lugar y a la época donde nació lo que se enseña (ver «Reglas de los paisajes»). Un bioma por unidad en `src/world/`, con edificios y estructuras históricas reales y, si hay una figura asociada, su personaje.
@@ -509,5 +517,3 @@ Cada ejercicio con explicación (`why`) se vuelve una tarjeta: **frente** = preg
 * Pruebas sin base de datos: `tests-duel-problems.test.js` (analizador y generadores), `tests-practice-model.test.js` (BKT, olvido, compositor, teoría, entrenador), `tests-practice-ui.test.js`.
 * Pruebas de integración (requieren `TEST_DATABASE_URL`): `server/test/clan-features.test.js` controla el tiempo reemplazando `db.clock`, así prueba una guerra de 24 h y rondas de duelo sin esperar.
 * Cuatro pruebas de traducción local (`tests-local-translation-stack`, «pila local… MADLAD…») ya fallaban antes de estos cambios; no están relacionadas.
-#   B i b l i o C o d e  
- 

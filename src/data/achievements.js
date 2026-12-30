@@ -143,6 +143,7 @@ one('explore','v_lg','Vistazo a las ligas','Visita la sección Ligas',0,seen('le
 one('explore','v_ch','Cazador de desafíos','Visita la sección Desafíos',0,seen('challenges'));
 one('explore','v_ach','Mirando trofeos','Visita la sección Logros',0,seen('achievements'));
 one('explore','v_all','Turista','Visita todas las secciones de la app',0,s=>['learn','practice','leagues','challenges','achievements'].every(k=>s.seen[k]));
+fam('explore','egg',n=>'Descubre '+P(n,'secreto escondido','secretos escondidos')+' en los mundos',[[1,'Ojo de halcón',0],[5,'Cazador de secretos',1],[10,'Arqueólogo curioso',2],[20,'Guardián de los misterios',3]]);
 fam('explore','mute',n=>'Cambia el sonido '+P(n,'vez','veces'),[[1,'Silencio, por favor',0],[5,'Ni un sonido',0],[10,'Interruptor loco',1]]);
 
 /* ───────── Colección ───────── */

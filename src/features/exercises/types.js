@@ -2,9 +2,11 @@
 // api.set(valor, listo=true) guarda la respuesta y habilita "Comprobar"; api.submit() comprueba.
 import {tone} from '../../core/audio.js';
 import {norm} from '../../services/validate.js';
+import {codeType} from './code.js';
 const el=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n};
 
 export const types={
+  code:codeType,
   mc:{
     render(e,box,api){e.o.forEach((o,k)=>{const b=el('button','opt',o);if(e._i18n?.o?.[k])b.dataset.noTranslate='true';b.onclick=()=>{box.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');api.set(k)};box.appendChild(b)})},
     ok:(e,v)=>v===e.a},
