@@ -248,12 +248,72 @@ async fn xp_series(State(app): State<App>, ConnectInfo(peer): Peer, headers: Hea
     Ok(Json(out).into_response())
 }
 
+async fn put_stats(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    guard(&app, &headers, peer, "stats-ip", app.cfg.rate_ip)?;
+    let (user, _, _) = session(&app, &headers).await?;
+    limit(&app, format!("stats:{user}"), 30)?;
+    let bad = |code: &str, message: &str| error(StatusCode::BAD_REQUEST, code, message);
+    let Json(b) = body.map_err(|_| bad("invalid_body", "Petición no válida."))?;
+    let int = |v: &Value, k: &str, max: i64| v.as_f64()
+        .filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= max as f64)
+        .map(|n| n as i64)
+        .ok_or_else(|| bad(&format!("invalid_{k}"), &format!("«{k}» debe ser un entero entre 0 y {max}.")));
+    let mut courses = serde_json::Map::new();
+    if let Some(v) = b.get("courses") {
+        let map = v.as_object().ok_or_else(|| bad("invalid_courses", "«courses» debe ser un objeto."))?;
+        for (k, v) in map.iter().take(20) {
+            let key: String = k.chars().take(40).collect();
+            let score = int(v, "courses", 10_000_000)?;
+            if app.cfg.courses.contains(&key) { courses.insert(key, score.into()); }
+        }
+    }
+    let or = |k: &str, d: i64| if b[k].is_null() { Value::from(d) } else { b[k].clone() };
+    let streak = int(&b["streak"], "streak", 20_000)?;
+    let best = int(&or("best", streak), "best", 20_000)?;
+    let stats = json!({
+        "streak": streak, "best": best.max(streak),
+        "top3": int(&or("top3", 0), "top3", 1_000_000)?,
+        "lessons": int(&or("lessons", 0), "lessons", 1_000_000)?,
+        "courses": courses,
+    });
+    if !profile::put_stats(&app.pool, user, &stats).await.map_err(internal)? {
+        return Err(error(StatusCode::FORBIDDEN, "profile_required", "Primero crea tu perfil."));
+    }
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+async fn import_xp(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    guard(&app, &headers, peer, "xp-import-ip", app.cfg.rate_ip)?;
+    let (user, _, _) = session(&app, &headers).await?;
+    app.limiter.hit(format!("xp-import:{user}"), 5, Duration::from_secs(3600))
+        .map_err(|_| error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Demasiadas peticiones. Espera un momento e inténtalo de nuevo."))?;
+    let bad = |message: &str| error(StatusCode::BAD_REQUEST, "invalid_history", message);
+    let Json(b) = body.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_body", "Petición no válida."))?;
+    let entries = b["history"].as_object().ok_or_else(|| bad("Falta «history»."))?;
+    if entries.len() > 1105 { return Err(bad("El historial es demasiado largo.")); }
+    let mut history = std::collections::BTreeMap::new();
+    for (day, n) in entries {
+        let shape = day.len() == 10 && day.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() });
+        if !shape { return Err(bad("Fecha no válida en el historial.")); }
+        let xp = n.as_f64().filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= app.cfg.xp_max_day as f64)
+            .ok_or_else(|| bad("El historial tiene una cantidad de EXP no válida."))?;
+        history.insert(day.clone(), xp as i64);
+    }
+    let out = xp::import(&app.pool, user, &history, app.cfg.xp_max_day).await.map_err(|e| match e {
+        profile::CreateError::Http(e) => error(StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST), &e.code, &e.message),
+        profile::CreateError::Db(e) => internal(e),
+    })?;
+    Ok(Json(out).into_response())
+}
+
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/username-available", get(username_available))
         .route("/api/league", get(my_league))
         .route("/api/xp", post(add_xp).layer(DefaultBodyLimit::max(1024)))
         .route("/api/xp/series", get(xp_series))
+        .route("/api/xp/import", post(import_xp).layer(DefaultBodyLimit::max(128 * 1024)))
+        .route("/api/profile/stats", axum::routing::put(put_stats).layer(DefaultBodyLimit::max(4096)))
         .route("/api/me", get(me))
         .route("/api/profile", post(create_profile).patch(patch_profile))
         .route("/api/auth/config", get(config))

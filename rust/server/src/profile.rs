@@ -133,3 +133,10 @@ pub async fn patch(pool: &PgPool, user: Uuid, p: Patch) -> Result<(), CreateErro
         Ok(_) => Ok(tx.commit().await?),
     }
 }
+
+/// Estadísticas cosméticas: las informa el cliente y NO afectan a ligas ni clanes. `false` si no hay perfil.
+pub async fn put_stats(pool: &PgPool, user: Uuid, stats: &Value) -> sqlx::Result<bool> {
+    let done = sqlx::query("UPDATE profiles SET stats = $2::jsonb WHERE user_id = $1")
+        .bind(user).bind(stats.to_string()).execute(pool).await?;
+    Ok(done.rows_affected() > 0)
+}

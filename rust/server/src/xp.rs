@@ -1,7 +1,8 @@
 //! EXP (port parcial de `services/xp.js`): ganar EXP y series para las gráficas.
-use crate::league::{ensure_current, CYCLE_DAYS};
-use bibliocode_server_lib::time::cycle_of;
+use crate::{league::{ensure_current, CYCLE_DAYS}, profile::CreateError as Error};
+use bibliocode_server_lib::{errors::HttpError, time::{add_days, cycle_of, cycle_start, is_ymd, ymd, DAY_MS}};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -107,4 +108,87 @@ SELECT jsonb_build_object(
 pub async fn series(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<Value>> {
     let row: Option<String> = sqlx::query_scalar(SERIES).bind(user).fetch_optional(pool).await?;
     Ok(row.and_then(|s| serde_json::from_str(&s).ok()))
+}
+
+const HISTORY_DAYS: i64 = 1100;
+const MAX_IMPORT: i64 = 200_000;
+
+fn fail(status: u16, code: &str, message: &str) -> Error { Error::Http(HttpError::new(status, code, message)) }
+fn out_of_range() -> Error { fail(400, "invalid_history", "El historial tiene fechas fuera de rango.") }
+
+// Las particiones de los meses importados deben existir antes de insertar.
+async fn history_partitions(pool: &PgPool, history: &BTreeMap<String, i64>) -> Result<(), Error> {
+    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint").fetch_one(pool).await?;
+    let (low, high) = (ymd(now - (HISTORY_DAYS + 62) * DAY_MS), ymd(now + 62 * DAY_MS));
+    if history.keys().any(|d| !is_ymd(d)) { return Err(out_of_range()); }
+    let months: BTreeSet<String> = history.keys().map(|d| format!("{}-01", &d[..7])).collect();
+    for month in months {
+        if month < low || month > high { return Err(out_of_range()); }
+        let done = sqlx::query("SELECT bc_ensure_xp_partition($1::date)").bind(&month).execute(pool).await;
+        match done {
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("42P07") => {} // otro proceso la creó
+            Err(e) => return Err(e.into()),
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
+async fn import_once(pool: &PgPool, user: Uuid, history: &BTreeMap<String, i64>, max_day: i64) -> Result<Value, Error> {
+    let no_profile = || fail(403, "profile_required", "Primero crea tu perfil.");
+    let mut tx = pool.begin().await?;
+    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint").fetch_one(&mut *tx).await?;
+    let p = ensure_current(&mut tx, user, cycle_of(now, CYCLE_DAYS)).await?.ok_or_else(no_profile)?;
+    let (imported, today): (bool, String) = sqlx::query_as(
+        "SELECT imported_at IS NOT NULL, to_char(to_timestamp($2::bigint / 1000.0) AT TIME ZONE tz, 'YYYY-MM-DD')
+           FROM profiles WHERE user_id = $1")
+        .bind(user).bind(now).fetch_one(&mut *tx).await?;
+    if imported { return Err(fail(409, "already_imported", "Tu progreso anterior ya se importó.")); }
+    let oldest = add_days(&today, -HISTORY_DAYS).ok_or_else(out_of_range)?;
+    if history.keys().any(|d| *d > today || *d < oldest) { return Err(out_of_range()); }
+
+    let dates: Vec<String> = history.keys().cloned().collect();
+    let have: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
+        "SELECT to_char(day, 'YYYY-MM-DD'), xp::bigint FROM xp_daily WHERE user_id = $1 AND day = ANY($2::text[]::date[])")
+        .bind(user).bind(&dates).fetch_all(&mut *tx).await?.into_iter().collect();
+
+    let cycle_from = ymd(cycle_start(p.cycle, CYCLE_DAYS));
+    let (mut days, mut amounts) = (Vec::new(), Vec::new());
+    let (mut total, mut in_cycle) = (0i64, 0i64);
+    for (day, &xp) in history {
+        let give = xp.min(max_day - have.get(day).copied().unwrap_or(0)).max(0);
+        if give == 0 { continue; }
+        days.push(day.clone());
+        amounts.push(give as i32);
+        total += give;
+        if *day >= cycle_from { in_cycle += give; }
+    }
+    if total > MAX_IMPORT { return Err(fail(400, "history_too_large", "El historial supera el máximo permitido.")); }
+    if !days.is_empty() {
+        sqlx::query("INSERT INTO xp_daily (user_id, day, xp) SELECT $1, unnest($2::text[])::date, unnest($3::int[])
+                     ON CONFLICT (user_id, day) DO UPDATE SET xp = xp_daily.xp + EXCLUDED.xp")
+            .bind(user).bind(&days).bind(&amounts).execute(&mut *tx).await?;
+    }
+    let (xp_total, cycle_xp): (i64, i64) = sqlx::query_as(
+        "UPDATE profiles SET xp_total = xp_total + $2::int, cycle_xp = cycle_xp + $3::int, imported_at = now()
+          WHERE user_id = $1 RETURNING xp_total::bigint, cycle_xp::bigint")
+        .bind(user).bind(total).bind(in_cycle).fetch_one(&mut *tx).await?;
+    if in_cycle > 0 { credit_clan(&mut tx, user, in_cycle, p.cycle).await?; }
+    tx.commit().await?;
+    Ok(json!({ "xpTotal": xp_total, "cycleXp": cycle_xp, "credited": total }))
+}
+
+/// Una sola vez por perfil: convierte el progreso de invitado en EXP, con los mismos topes diarios.
+pub async fn import(pool: &PgPool, user: Uuid, history: &BTreeMap<String, i64>, max_day: i64) -> Result<Value, Error> {
+    history_partitions(pool, history).await?;
+    let mut attempt = 0;
+    loop {
+        match import_once(pool, user, history, max_day).await {
+            Err(Error::Db(sqlx::Error::Database(e))) if attempt < 3 && matches!(e.code().as_deref(), Some("40001" | "40P01")) => {
+                tokio::time::sleep(std::time::Duration::from_millis(15 << attempt)).await;
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
 }
