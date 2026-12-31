@@ -8,7 +8,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use bibliocode_server::{config::Config, db, google::Google, limiter::Limiter, xp};
+use bibliocode_server::{config::Config, db, google::Google, limiter::Limiter, war, xp};
 use serde_json::json;
 use sqlx::PgPool;
 use std::{
@@ -87,6 +87,14 @@ async fn main() -> Result<(), db::Error> {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             xp::ensure_partitions(&background).await;
+        }
+    });
+
+    let wars = pool.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            if let Err(e) = war::settle_due(&wars).await { eprintln!("[guerras] {e}"); }
         }
     });
 

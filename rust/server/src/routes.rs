@@ -8,7 +8,7 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use bibliocode_server::{chat, clans, google, league, profile, sessions, xp};
+use bibliocode_server::{chat, clans, google, league, profile, sessions, war, xp};
 use bibliocode_server_lib::{errors::HttpError, validate};
 use std::collections::HashMap;
 use rand::{rngs::OsRng, RngCore};
@@ -463,6 +463,43 @@ async fn chat_delete(State(app): State<App>, ConnectInfo(peer): Peer, headers: H
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
+fn war_rules(app: &App) -> war::Rules {
+    war::Rules { hours: app.cfg.war_hours, max_lessons: app.cfg.war_max_lessons, min_gap_sec: app.cfg.war_min_gap_sec }
+}
+
+async fn war_current(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    let user = clan_user(&app, &headers, peer, "war-get", 120).await?;
+    Ok(Json(war::current(&app.pool, user, war_rules(&app)).await.map_err(internal)?).into_response())
+}
+
+async fn war_search(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "war-search", 20).await?;
+    let Json(b) = body.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_body", "Petición no válida."))?;
+    let size = b["size"].as_i64().ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_size", "«size» debe ser un entero."))?;
+    Ok(Json(war::search(&app.pool, user, size, war_rules(&app)).await.map_err(clan_error)?).into_response())
+}
+
+async fn war_cancel(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    let user = clan_user(&app, &headers, peer, "war-cancel", 20).await?;
+    Ok(Json(war::cancel_search(&app.pool, user).await.map_err(clan_error)?).into_response())
+}
+
+async fn war_lesson(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "war-lesson", 40).await?;
+    let Json(b) = body.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_body", "Petición no válida."))?;
+    let session_id = b["sessionId"].as_str().map(str::trim)
+        .filter(|s| (8..=80).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.:-".contains(&c)))
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_sessionId", "«sessionId» no tiene un formato válido."))?;
+    let lesson_id = b["lessonId"].as_str().map(str::trim).filter(|s| (1..=120).contains(&s.encode_utf16().count()))
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_lessonId", "«lessonId» debe tener entre 1 y 120 caracteres."))?;
+    Ok(Json(war::lesson(&app.pool, user, session_id, lesson_id, war_rules(&app)).await.map_err(clan_error)?).into_response())
+}
+
+async fn war_history(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    clan_user(&app, &headers, peer, "war-history", 120).await?;
+    Ok(Json(war::history(&app.pool, clan_id(&id)?).await.map_err(internal)?).into_response())
+}
+
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/username-available", get(username_available))
@@ -478,6 +515,10 @@ pub fn router() -> Router<App> {
         .route("/api/clans/candidates", get(candidates))
         .route("/api/clans/members/:id", axum::routing::delete(kick_member))
         .route("/api/clans/members/:id/role", axum::routing::put(member_role).layer(DefaultBodyLimit::max(512)))
+        .route("/api/clans/war", get(war_current))
+        .route("/api/clans/war/search", post(war_search).delete(war_cancel).layer(DefaultBodyLimit::max(512)))
+        .route("/api/clans/war/lesson", post(war_lesson).layer(DefaultBodyLimit::max(1024)))
+        .route("/api/clans/:id/wars", get(war_history))
         .route("/api/clans/:id", get(clan_detail))
         .route("/api/clans/:id/join", post(join_clan))
         .route("/api/clans/:id/messages", get(chat_list).post(chat_send).layer(DefaultBodyLimit::max(4096)))
