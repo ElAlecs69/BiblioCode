@@ -22,6 +22,7 @@ pub struct Config {
     pub xp_max_day: i64,
     pub courses: Vec<String>,
     pub clan_coleaders: i64,
+    pub chat_min_gap_ms: i64,
 }
 
 fn var(k: &str) -> Option<String> { env::var(k).ok().filter(|v| !v.is_empty()) }
@@ -50,6 +51,7 @@ impl Config {
             xp_max_batch: num("XP_MAX_PER_BATCH", 600),
             xp_max_day: num("XP_MAX_PER_DAY", 4000),
             clan_coleaders: num("CLAN_MAX_COLEADERS", 5),
+            chat_min_gap_ms: num("CHAT_MIN_GAP_MS", 800),
             courses: var("COURSES").unwrap_or_else(|| "preescolar,primaria,secundaria,preparatoria,ingenieria-computacion,derecho,fisica,economia".into())
                 .split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
         }

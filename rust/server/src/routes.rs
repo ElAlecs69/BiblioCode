@@ -8,7 +8,7 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use bibliocode_server::{clans, google, league, profile, sessions, xp};
+use bibliocode_server::{chat, clans, google, league, profile, sessions, xp};
 use bibliocode_server_lib::{errors::HttpError, validate};
 use std::collections::HashMap;
 use rand::{rngs::OsRng, RngCore};
@@ -316,7 +316,11 @@ async fn clan_user(app: &App, headers: &HeaderMap, peer: SocketAddr, name: &str,
 
 fn clan_error(e: profile::CreateError) -> Response {
     match e {
-        profile::CreateError::Http(e) => error(StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST), &e.code, &e.message),
+        profile::CreateError::Http(e) => {
+            let mut res = error(StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST), &e.code, &e.message);
+            if let Some(wait) = e.retry_after_sec { res.headers_mut().insert(header::RETRY_AFTER, wait.into()); }
+            res
+        }
         profile::CreateError::Db(e) => internal(e),
     }
 }
@@ -431,6 +435,34 @@ async fn member_role(State(app): State<App>, ConnectInfo(peer): Peer, headers: H
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
+async fn chat_list(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "chat-read", 240).await?;
+    let number = |k: &str| match q.get(k).map(String::as_str) {
+        None | Some("") => Ok(None),
+        Some(v) => v.parse::<i64>().ok().filter(|n| (0..=1i64 << 52).contains(n)).map(Some)
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, &format!("invalid_{k}"), &format!("«{k}» no es válido."))),
+    };
+    let out = chat::list(&app.pool, user, clan_id(&id)?, number("after")?, number("before")?, number("limit")?).await.map_err(clan_error)?;
+    Ok(Json(out).into_response())
+}
+
+async fn chat_send(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "chat-send", 40).await?;
+    let Json(b) = body.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_body", "Petición no válida."))?;
+    let text = b["text"].as_str().filter(|t| (1..=2000).contains(&t.encode_utf16().count()))
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_text", "«text» debe tener entre 1 y 2000 caracteres."))?;
+    let out = chat::send(&app.pool, user, clan_id(&id)?, text, app.cfg.chat_min_gap_ms).await.map_err(clan_error)?;
+    Ok(Json(out).into_response())
+}
+
+async fn chat_delete(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path((id, mid)): Path<(String, String)>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "chat-del", 60).await?;
+    let message = mid.parse::<i64>().ok().filter(|n| *n >= 1)
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_mid", "«mid» no es válido."))?;
+    chat::remove(&app.pool, user, clan_id(&id)?, message).await.map_err(clan_error)?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/username-available", get(username_available))
@@ -448,6 +480,8 @@ pub fn router() -> Router<App> {
         .route("/api/clans/members/:id/role", axum::routing::put(member_role).layer(DefaultBodyLimit::max(512)))
         .route("/api/clans/:id", get(clan_detail))
         .route("/api/clans/:id/join", post(join_clan))
+        .route("/api/clans/:id/messages", get(chat_list).post(chat_send).layer(DefaultBodyLimit::max(4096)))
+        .route("/api/clans/:id/messages/:mid", axum::routing::delete(chat_delete))
         .route("/api/xp/import", post(import_xp).layer(DefaultBodyLimit::max(128 * 1024)))
         .route("/api/profile/stats", axum::routing::put(put_stats).layer(DefaultBodyLimit::max(4096)))
         .route("/api/me", get(me))
