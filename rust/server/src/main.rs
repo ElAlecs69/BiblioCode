@@ -1,3 +1,5 @@
+mod routes;
+
 use axum::{
     extract::{Request, State},
     http::{header, HeaderValue, Method, StatusCode},
@@ -6,14 +8,27 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use bibliocode_server::{config::Config, db};
+use bibliocode_server::{config::Config, db, google::Google, limiter::Limiter, xp};
 use serde_json::json;
 use sqlx::PgPool;
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+use uuid::Uuid;
 use tower_http::services::{ServeDir, ServeFile};
 
 #[derive(Clone)]
-struct App { cfg: Arc<Config>, pool: PgPool }
+struct App {
+    cfg: Arc<Config>,
+    pool: PgPool,
+    google: Arc<Google>,
+    limiter: Arc<Limiter>,
+    cache: Arc<Mutex<HashMap<String, (Uuid, Instant)>>>,
+}
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
@@ -66,10 +81,26 @@ async fn main() -> Result<(), db::Error> {
     let pool = db::connect(&cfg).await?;
     if cfg.auto_migrate { db::migrate(&pool, Path::new("server/migrations")).await?; }
 
-    let state = App { cfg: cfg.clone(), pool };
+    xp::ensure_partitions(&pool).await;
+    let background = pool.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            xp::ensure_partitions(&background).await;
+        }
+    });
+
+    let state = App {
+        cfg: cfg.clone(),
+        pool,
+        google: Default::default(),
+        limiter: Default::default(),
+        cache: Default::default(),
+    };
     let mut router = Router::new()
         .route("/healthz", get(|| async { Json(json!({ "ok": true })) }))
         .route("/readyz", get(ready))
+        .merge(routes::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), security))
         .with_state(state);
     if cfg.serve_static {
@@ -80,7 +111,7 @@ async fn main() -> Result<(), db::Error> {
     }
     let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;
     println!("BiblioCode (Rust) en http://{}:{}", cfg.host, cfg.port);
-    axum::serve(listener, router)
+    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async { tokio::signal::ctrl_c().await.ok(); })
         .await?;
     Ok(())

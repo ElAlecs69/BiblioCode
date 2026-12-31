@@ -1,4 +1,4 @@
-//! Sesiones opacas (port de `auth/sessions.js`, aún sin caché en memoria).
+//! Sesiones opacas (port de `auth/sessions.js`; la caché está en `routes.rs`).
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::{rngs::OsRng, RngCore};
 use sha2::{Digest, Sha256};
@@ -27,7 +27,7 @@ pub async fn create(pool: &PgPool, user: Uuid, agent: &str, idle_days: i32, abso
 }
 
 /// Usuario de una sesión vigente; renueva la sesión si lleva más de 6 horas sin tocarse.
-pub async fn resolve(pool: &PgPool, token: &str, idle_days: i32) -> sqlx::Result<Option<Uuid>> {
+pub async fn resolve(pool: &PgPool, token: &str, idle_days: i32) -> sqlx::Result<Option<(Uuid, bool)>> {
     if !(20..=100).contains(&token.len()) { return Ok(None); }
     let hash = sha(token);
     let row: Option<(Uuid, bool)> = sqlx::query_as(
@@ -40,7 +40,7 @@ pub async fn resolve(pool: &PgPool, token: &str, idle_days: i32) -> sqlx::Result
         sqlx::query("UPDATE sessions SET last_seen_at = now(), expires_at = LEAST(absolute_expires_at, now() + make_interval(days => $2)) WHERE token_hash = $1")
             .bind(&hash).bind(idle_days).execute(pool).await?;
     }
-    Ok(Some(user))
+    Ok(Some((user, stale)))
 }
 
 pub async fn revoke(pool: &PgPool, token: &str) -> sqlx::Result<()> {

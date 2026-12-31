@@ -13,6 +13,13 @@ pub struct Config {
     pub absolute_days: i32,
     pub serve_static: bool,
     pub auto_migrate: bool,
+    pub google_client_id: String,
+    pub cookie_secure: bool,
+    pub trust_proxy: usize,
+    pub rate_ip: u32,
+    pub rate_user: u32,
+    pub xp_max_batch: i64,
+    pub xp_max_day: i64,
 }
 
 fn var(k: &str) -> Option<String> { env::var(k).ok().filter(|v| !v.is_empty()) }
@@ -33,6 +40,13 @@ impl Config {
             absolute_days: num("SESSION_ABSOLUTE_DAYS", 180),
             serve_static: var("SERVE_STATIC").map_or(!prod, |v| v == "1"),
             auto_migrate: var("AUTO_MIGRATE").as_deref() != Some("0"),
+            google_client_id: var("GOOGLE_CLIENT_ID").unwrap_or_default(),
+            cookie_secure: var("COOKIE_SECURE").map_or(prod, |v| v == "1"),
+            trust_proxy: num("TRUST_PROXY", 0),
+            rate_ip: num("RATE_IP_PER_MIN", 240),
+            rate_user: num("RATE_USER_PER_MIN", 300),
+            xp_max_batch: num("XP_MAX_PER_BATCH", 600),
+            xp_max_day: num("XP_MAX_PER_DAY", 4000),
         }
     }
 }
