@@ -13,22 +13,43 @@ const TOP_LEVEL: i32 = 17 * 3 - 1;
 
 /// (ascensos, descensos) según el tamaño real del grupo.
 pub fn rules(n: usize) -> (usize, usize) {
-    (PROMOTE.min(n * PROMOTE / GROUP_SIZE), DEMOTE.min(n * DEMOTE / GROUP_SIZE))
+    (
+        PROMOTE.min(n * PROMOTE / GROUP_SIZE),
+        DEMOTE.min(n * DEMOTE / GROUP_SIZE),
+    )
 }
 
 /// Nivel nuevo de quien quedó en el puesto `i` (desde 0) de `n`.
 pub fn next_level(level: i32, xp: i64, i: usize, n: usize) -> i32 {
     let (up, down) = rules(n);
     // Sin EXP se baja siempre; con EXP decide el puesto.
-    let step = if xp == 0 { -1 } else if i < up { 1 } else if i + down >= n { -1 } else { 0 };
+    let step = if xp == 0 {
+        -1
+    } else if i < up {
+        1
+    } else if i + down >= n {
+        -1
+    } else {
+        0
+    };
     (level + step).clamp(0, TOP_LEVEL)
 }
 
 fn kind(from: i64, to: i64) -> &'static str {
-    if to > from { "up" } else if to < from { "down" } else { "stay" }
+    if to > from {
+        "up"
+    } else if to < from {
+        "down"
+    } else {
+        "stay"
+    }
 }
 
-pub(crate) async fn place_in_group(c: &mut PgConnection, level: i32, cycle: i64) -> sqlx::Result<i64> {
+pub(crate) async fn place_in_group(
+    c: &mut PgConnection,
+    level: i32,
+    cycle: i64,
+) -> sqlx::Result<i64> {
     let found: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM league_groups WHERE cycle = $1::int AND level = $2::int AND size < capacity AND settled_at IS NULL
          ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
@@ -38,15 +59,26 @@ pub(crate) async fn place_in_group(c: &mut PgConnection, level: i32, cycle: i64)
         None => sqlx::query_scalar("INSERT INTO league_groups (cycle, level, capacity) VALUES ($1::int, $2::int, $3::int) RETURNING id")
             .bind(cycle).bind(level).bind(GROUP_SIZE as i32).fetch_one(&mut *c).await?,
     };
-    sqlx::query("UPDATE league_groups SET size = size + 1 WHERE id = $1").bind(id).execute(&mut *c).await?;
+    sqlx::query("UPDATE league_groups SET size = size + 1 WHERE id = $1")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
     Ok(id)
 }
 
 async fn settle_group(c: &mut PgConnection, group: i64, cur: i64) -> sqlx::Result<()> {
-    let g: Option<(i64, bool)> = sqlx::query_as("SELECT cycle::bigint, settled_at IS NOT NULL FROM league_groups WHERE id = $1 FOR UPDATE")
-        .bind(group).fetch_optional(&mut *c).await?;
-    let Some((cycle, false)) = g else { return Ok(()) };
-    if cycle >= cur { return Ok(()); }
+    let g: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT cycle::bigint, settled_at IS NOT NULL FROM league_groups WHERE id = $1 FOR UPDATE",
+    )
+    .bind(group)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((cycle, false)) = g else {
+        return Ok(());
+    };
+    if cycle >= cur {
+        return Ok(());
+    }
     let mut rows: Vec<(Uuid, i64, i32, i64)> = sqlx::query_as(
         "SELECT user_id, cycle_xp::bigint, league_level::int, (extract(epoch FROM created_at) * 1000000)::bigint
            FROM profiles WHERE league_group = $1 ORDER BY user_id FOR NO KEY UPDATE")
@@ -59,28 +91,61 @@ async fn settle_group(c: &mut PgConnection, group: i64, cur: i64) -> sqlx::Resul
         sqlx::query("UPDATE profiles SET league_level = $2::int, league_settled = true, last_result = $3::jsonb WHERE user_id = $1")
             .bind(user).bind(to).bind(result.to_string()).execute(&mut *c).await?;
     }
-    sqlx::query("UPDATE league_groups SET settled_at = now() WHERE id = $1").bind(group).execute(&mut *c).await?;
+    sqlx::query("UPDATE league_groups SET settled_at = now() WHERE id = $1")
+        .bind(group)
+        .execute(&mut *c)
+        .await?;
     Ok(())
 }
 
 #[derive(sqlx::FromRow)]
-pub(crate) struct Profile { group: i64, pub(crate) cycle: i64, settled: bool, level: i32, xp: i64, result: Option<String> }
+pub(crate) struct Profile {
+    group: i64,
+    pub(crate) cycle: i64,
+    settled: bool,
+    level: i32,
+    xp: i64,
+    result: Option<String>,
+}
 
 const PROFILE: &str = "SELECT league_group AS \"group\", league_cycle::bigint AS cycle, league_settled AS settled,
     league_level::int AS level, cycle_xp::bigint AS xp, last_result::text AS result FROM profiles WHERE user_id = $1";
 
 /// Deja el perfil en un grupo del ciclo actual, liquidando antes el anterior.
-pub(crate) async fn ensure_current(c: &mut PgConnection, user: Uuid, cur: i64) -> sqlx::Result<Option<Profile>> {
-    let Some(peek) = sqlx::query_as::<_, Profile>(PROFILE).bind(user).fetch_optional(&mut *c).await? else { return Ok(None) };
-    if peek.cycle < cur || peek.settled { settle_group(c, peek.group, cur).await?; }
+pub(crate) async fn ensure_current(
+    c: &mut PgConnection,
+    user: Uuid,
+    cur: i64,
+) -> sqlx::Result<Option<Profile>> {
+    let Some(peek) = sqlx::query_as::<_, Profile>(PROFILE)
+        .bind(user)
+        .fetch_optional(&mut *c)
+        .await?
+    else {
+        return Ok(None);
+    };
+    if peek.cycle < cur || peek.settled {
+        settle_group(c, peek.group, cur).await?;
+    }
     let locked = format!("{PROFILE} FOR NO KEY UPDATE");
-    let Some(row) = sqlx::query_as::<_, Profile>(&locked).bind(user).fetch_optional(&mut *c).await? else { return Ok(None) };
-    if row.cycle >= cur && !row.settled { return Ok(Some(row)); }
+    let Some(row) = sqlx::query_as::<_, Profile>(&locked)
+        .bind(user)
+        .fetch_optional(&mut *c)
+        .await?
+    else {
+        return Ok(None);
+    };
+    if row.cycle >= cur && !row.settled {
+        return Ok(Some(row));
+    }
     let target = cur.max(row.cycle + i64::from(row.settled));
     let missed = (target - (row.cycle + 1)).max(0);
     let level = (row.level - missed.min(3) as i32).max(0);
     let group = place_in_group(c, level, target).await?;
-    let mut result: Option<Value> = row.result.as_deref().and_then(|s| serde_json::from_str(s).ok());
+    let mut result: Option<Value> = row
+        .result
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok());
     if let Some(r) = result.as_mut() {
         if missed > 0 && r["cycle"].as_i64() == Some(row.cycle) {
             r["to"] = level.into();
@@ -91,11 +156,26 @@ pub(crate) async fn ensure_current(c: &mut PgConnection, user: Uuid, cur: i64) -
     let result = result.map(|r| r.to_string());
     sqlx::query("UPDATE profiles SET league_level = $2::int, league_cycle = $3::int, league_group = $4, league_settled = false, cycle_xp = 0, last_result = $5::jsonb WHERE user_id = $1")
         .bind(user).bind(level).bind(target).bind(group).bind(&result).execute(&mut *c).await?;
-    Ok(Some(Profile { group, cycle: target, settled: false, level, xp: 0, result }))
+    Ok(Some(Profile {
+        group,
+        cycle: target,
+        settled: false,
+        level,
+        xp: 0,
+        result,
+    }))
 }
 
 #[derive(sqlx::FromRow)]
-struct Member { id: Uuid, name: String, username: String, country: String, avatar: String, xp: i64, blocked: bool }
+struct Member {
+    id: Uuid,
+    name: String,
+    username: String,
+    country: String,
+    avatar: String,
+    xp: i64,
+    blocked: bool,
+}
 
 pub(crate) async fn view(c: &mut PgConnection, user: Uuid, p: Profile) -> sqlx::Result<Value> {
     let members: Vec<Member> = sqlx::query_as(
@@ -105,7 +185,10 @@ pub(crate) async fn view(c: &mut PgConnection, user: Uuid, p: Profile) -> sqlx::
         .bind(p.group).bind(user).fetch_all(&mut *c).await?;
     let n = members.len();
     let (up, down) = rules(n);
-    let rank = members.iter().position(|m| m.id == user).map_or(0, |i| i + 1);
+    let rank = members
+        .iter()
+        .position(|m| m.id == user)
+        .map_or(0, |i| i + 1);
     let list: Vec<Value> = members.into_iter().enumerate().map(|(i, m)| json!({
         "id": m.id.to_string(), "name": m.name, "username": m.username, "country": m.country,
         "avatar": serde_json::from_str::<Value>(&m.avatar).unwrap_or(Value::Null),
@@ -125,7 +208,9 @@ pub(crate) async fn view(c: &mut PgConnection, user: Uuid, p: Profile) -> sqlx::
 /// `None` si la persona aún no tiene perfil. La hora la pone la base de datos.
 pub async fn mine(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<Value>> {
     let mut tx = pool.begin().await?;
-    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint").fetch_one(&mut *tx).await?;
+    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
     let out = match ensure_current(&mut tx, user, cycle_of(now, CYCLE_DAYS)).await? {
         Some(p) => Some(view(&mut tx, user, p).await?),
         None => None,

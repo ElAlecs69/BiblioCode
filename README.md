@@ -1,5 +1,5 @@
 # BiblioCode
-Prototipo modular (ES modules, sin build) con **backend real** (Node + PostgreSQL) para cuentas, perfiles, ligas, clanes y amigos, y traducción automática mediante una **API gratuita en línea** (nada se ejecuta en local). Para desarrollo: `npm install`, define `.env` (ver `.env.example`) y `npm start`; abre http://localhost:8080.
+Prototipo modular (ES modules, sin build de JavaScript; la lógica de dominio, calificación estándar, analítica e informes por lección/materia y selección para práctica usa un módulo Rust/WASM precompilado) con **backend real** (Node + PostgreSQL) para cuentas, perfiles, ligas, clanes y amigos, y traducción automática mediante una **API gratuita en línea** (nada se ejecuta en local). Para desarrollo: `npm install`, define `.env` (ver `.env.example`) y `npm start`; abre http://localhost:8080.
 
 Para una vista previa del frontend sin traducción automática puedes usar `npx serve .` o `python3 -m http.server 8000` y abrir http://localhost:8000; en esos servidores simples, `/api/translation` no existe y la traducción remota/local no estará disponible.
 
@@ -35,6 +35,8 @@ El tutor usa **Gemini 4 Hydrogen** (capa gratuita de Google AI Studio) mediante 
 2. Copia `.env.example` a `.env` y pega la clave en `GEMINI_API_KEY`.
 3. Ejecuta `npm run tutor` y abre la app como siempre. Comprueba en `http://127.0.0.1:8787/api/tutor/health`.
 La capa gratuita tiene límites de peticiones por minuto/día (se ven en AI Studio) y Google puede usar el contenido enviado para mejorar sus productos: no envíes datos personales de los alumnos. Si el modelo cambia, ajusta `TUTOR_MODEL` en `.env` (alternativa estable: `gemini-3.8-flash`). DeepSeek (de pago) sigue disponible con `PROVIDER=deepseek`.
+
+El servidor Rust también incluye este proxy en `127.0.0.1:TUTOR_PORT` (8787 por defecto) y conserva las mismas rutas y configuración. Mientras Node siga siendo el servidor activo, `npm run tutor` continúa usando el proxy Node; evita arrancar ambos proxies a la vez en el mismo puerto.
 
 ## Tutor IA local con Ollama (alternativa)
 En la configuración actual, el tutor también se puede ejecutar localmente con Ollama en el mismo equipo que abre BiblioCode. BiblioCode utiliza un endpoint compatible con OpenAI (`src/services/tutor.js`). La configuración predeterminada es **Ollama + `qwen3.5:9b`**, con pesos publicados bajo Apache 2.0. Los pesos se pueden descargar y ejecutar sin pagar una API; el equipo, la memoria, la electricidad y el alojamiento siguen teniendo coste. Referencias: [ficha oficial de Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) y [etiquetas de Qwen3.5 en Ollama](https://ollama.com/library/qwen3.5).
@@ -82,7 +84,7 @@ La corrección matemática se hace dentro de BiblioCode mediante las funciones d
 ### Datos por cuenta y límites actuales
 El objeto `st.learning` (esquema 4) se guarda en la misma clave local que el progreso (`cq2_<id>` para cada cuenta local; invitado usa `cq2`). Cada perfil local tiene su propio historial en ese navegador. La exportación permite trasladarlo manualmente a otro dispositivo.
 
-La migración `server/migrations/003_lesson_level_analytics.sql` prepara agregados por programa, materia y lección. Sin embargo, el backend aún no está conectado al cliente ni hay autenticación/sincronización de aprendizaje en producción. No se debe confiar en un `user_id` enviado libremente desde el navegador; para habilitar sincronización se requiere autenticar y autorizar en servidor cada operación, deduplicar eventos y ofrecer retención y borrado.
+La migración `server/migrations/003_lesson_level_analytics.sql` prepara agregados por programa, materia y lección. Existe una API autenticada (`/api/state`) para sincronizar el objeto de progreso completo, pero el cliente todavía no la usa y la analítica educativa sigue local. No se debe confiar en un `user_id` enviado libremente desde el navegador; sincronizar eventos de analítica requiere autorizar cada operación en servidor, deduplicar eventos y ofrecer retención y borrado.
 
 Para validar: `npm test` ejecuta las pruebas de analítica, selector de idioma, internacionalización y cliente tutor. Las pruebas del tutor simulan la API compatible; no sustituyen una prueba real con Ollama y un modelo descargado.
 

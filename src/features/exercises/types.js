@@ -1,7 +1,7 @@
 // Registro de tipos de ejercicio. Para añadir uno nuevo: { render(e,box,api), ok(e,valor) }.
 // api.set(valor, listo=true) guarda la respuesta y habilita "Comprobar"; api.submit() comprueba.
 import {tone} from '../../core/audio.js';
-import {norm} from '../../services/validate.js';
+import {gradeExercise} from '../../services/validate.js';
 import {codeType} from './code.js';
 const el=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n};
 
@@ -9,11 +9,11 @@ export const types={
   code:codeType,
   mc:{
     render(e,box,api){e.o.forEach((o,k)=>{const b=el('button','opt',o);if(e._i18n?.o?.[k])b.dataset.noTranslate='true';b.onclick=()=>{box.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');api.set(k)};box.appendChild(b)})},
-    ok:(e,v)=>v===e.a},
+    ok:(e,v)=>gradeExercise(e,v)},
   type:{
     render(e,box,api){const n=el('input','inp');n.placeholder='Clic para escribir · '+e.ph;n.autocomplete='off';n.setAttribute('aria-label','Tu respuesta');
       n.oninput=()=>api.set(n.value,!!n.value.trim());n.onkeydown=ev=>{if(ev.key==='Enter')api.submit()};box.appendChild(n)},   // sin autoenfoque: hay que hacer clic para escribir (así una tecla de movimiento sostenida no se teclea)
-    ok:(e,v)=>e.a.includes(norm(v))},
+    ok:(e,v)=>gradeExercise(e,v)},
   order:{
     render(e,box,api){const sl=el('div','slot'),pl=el('div','chips'),deck=e.deck||[2,0,3,1];let v=[];
       const dr=()=>{
@@ -21,7 +21,7 @@ export const types={
         pl.replaceChildren(...deck.map(k=>{const c=el('button','chip',e.s[k]);if(e._i18n?.s?.[k])c.dataset.noTranslate='true';c.disabled=v.includes(k);c.onclick=()=>{v.push(k);dr()};return c}));
         api.set(v,v.length===e.s.length)};
       box.append(sl,pl);dr()},
-    ok:(e,v)=>v.every((k,j)=>k===j)},
+    ok:(e,v)=>gradeExercise(e,v)},
   slide:{
     render(e,box,api){
       box.insertAdjacentHTML('beforeend','<svg viewBox="0 0 320 200" width="100%" role="img" aria-label="Gráfica de x al cuadrado con recta tangente" style="overflow:hidden;background:var(--card);border-radius:16px"></svg><input type="range" min="-3" max="3" step="0.25" value="-2" aria-label="Posición x"><div class="rd"><span>x = <span class="rx"></span></span><span>pendiente = <span class="rm"></span></span></div>');
@@ -32,5 +32,5 @@ export const types={
         rx.textContent=String(x0).replace('-','−');rm.textContent=String(m).replace('-','−')};
       sl.oninput=ev=>{const v=+ev.target.value;dr(v);api.set(v);tone(300+v*60,0,.04,'triangle',.05)};
       dr(-2);api.set(-2)},
-    ok:(e,v)=>Math.abs(v-(e.target??2))<.01}
+    ok:(e,v)=>gradeExercise(e,v)}
 };

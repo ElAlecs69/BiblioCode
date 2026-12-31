@@ -1,2 +1,8 @@
-// Validación de respuestas (aquí entrará la validación simbólica con Math.js/Nerdamer)
-export const norm=s=>s.toLowerCase().replace(/\s|\*|·|\./g,'').replace(/²/g,'^2').replace(/³/g,'^3').replace(/⁴/g,'^4');
+// Normalización de respuestas implementada en Rust/WASM.
+import {gradeExercise as gradeExerciseWasm, normalizeAnswer} from '../wasm/client-logic.js';
+
+export const norm = normalizeAnswer;
+export function gradeExercise(exercise,value){
+  if(exercise?.t==='type'&&typeof value!=='string')throw new TypeError('Expected a string to normalize');
+  return gradeExerciseWasm({exercise,value});
+}

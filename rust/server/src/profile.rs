@@ -1,6 +1,10 @@
 //! `meView`: todo lo que el cliente necesita al arrancar.
 use crate::league::{ensure_current, place_in_group, view, CYCLE_DAYS};
-use bibliocode_server_lib::{errors::HttpError, text::name_key, time::{cycle_of, DAY_MS}};
+use bibliocode_server_lib::{
+    errors::HttpError,
+    text::name_key,
+    time::{cycle_of, DAY_MS},
+};
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -20,15 +24,28 @@ const OWN: &str = "SELECT jsonb_build_object(
                FROM clan_members m JOIN clans cl ON cl.id = m.clan_id WHERE m.user_id = $1)
   )::text FROM profiles p WHERE p.user_id = $1";
 
-fn parse(s: &str) -> Value { serde_json::from_str(s).unwrap_or(Value::Null) }
+fn parse(s: &str) -> Value {
+    serde_json::from_str(s).unwrap_or(Value::Null)
+}
 
 async fn once(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<Value>> {
     let mut tx = pool.begin().await?;
-    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint").fetch_one(&mut *tx).await?;
-    let Some(u) = sqlx::query_scalar::<_, String>(USER).bind(user).fetch_optional(&mut *tx).await? else { return Ok(None) };
+    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
+    let Some(u) = sqlx::query_scalar::<_, String>(USER)
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await?
+    else {
+        return Ok(None);
+    };
     let mut out = serde_json::json!({ "user": parse(&u), "profile": null, "serverTime": now });
     if let Some(row) = ensure_current(&mut tx, user, cycle_of(now, CYCLE_DAYS)).await? {
-        let own: String = sqlx::query_scalar(OWN).bind(user).fetch_one(&mut *tx).await?;
+        let own: String = sqlx::query_scalar(OWN)
+            .bind(user)
+            .fetch_one(&mut *tx)
+            .await?;
         out["profile"] = parse(&own);
         out["league"] = view(&mut tx, user, row).await?;
     }
@@ -41,7 +58,9 @@ pub async fn me(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<Value>> {
     let mut attempt = 0;
     loop {
         match once(pool, user).await {
-            Err(sqlx::Error::Database(e)) if attempt < 3 && matches!(e.code().as_deref(), Some("40001" | "40P01")) => {
+            Err(sqlx::Error::Database(e))
+                if attempt < 3 && matches!(e.code().as_deref(), Some("40001" | "40P01")) =>
+            {
                 tokio::time::sleep(std::time::Duration::from_millis(15 << attempt)).await;
                 attempt += 1;
             }
@@ -50,32 +69,67 @@ pub async fn me(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<Value>> {
     }
 }
 
-pub struct NewProfile { pub username: String, pub display_name: String, pub country: String, pub tz: Option<String>, pub avatar: Value }
+pub struct NewProfile {
+    pub username: String,
+    pub display_name: String,
+    pub country: String,
+    pub tz: Option<String>,
+    pub avatar: Value,
+}
 
-pub enum CreateError { Http(HttpError), Db(sqlx::Error) }
-impl From<sqlx::Error> for CreateError { fn from(e: sqlx::Error) -> Self { Self::Db(e) } }
+pub enum CreateError {
+    Http(HttpError),
+    Db(sqlx::Error),
+}
+impl From<sqlx::Error> for CreateError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Db(e)
+    }
+}
 
 async fn check_tz(pool: &PgPool, tz: String) -> Result<String, CreateError> {
-    let found: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_timezone_names WHERE name = $1").bind(&tz).fetch_optional(pool).await?;
+    let found: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_timezone_names WHERE name = $1")
+        .bind(&tz)
+        .fetch_optional(pool)
+        .await?;
     match found {
         Some(_) => Ok(tz),
-        None => Err(CreateError::Http(HttpError::new(400, "invalid_tz", "Zona horaria no válida."))),
+        None => Err(CreateError::Http(HttpError::new(
+            400,
+            "invalid_tz",
+            "Zona horaria no válida.",
+        ))),
     }
 }
 
 /// Crear el perfil y entrar a la liga es una sola transacción.
 pub async fn create(pool: &PgPool, user: Uuid, p: NewProfile) -> Result<(), CreateError> {
-    let fail = |status: u16, code: &'static str, message: &'static str| Err(CreateError::Http(HttpError::new(status, code, message)));
+    let fail = |status: u16, code: &'static str, message: &'static str| {
+        Err(CreateError::Http(HttpError::new(status, code, message)))
+    };
     let tz = match p.tz {
         None => "UTC".to_string(),
         Some(tz) => check_tz(pool, tz).await?,
     };
     let mut tx = pool.begin().await?;
-    let status: Option<String> = sqlx::query_scalar("SELECT status FROM users WHERE id = $1 FOR NO KEY UPDATE").bind(user).fetch_optional(&mut *tx).await?;
-    if status.as_deref() != Some("active") { return fail(403, "account_disabled", "Esta cuenta no está disponible."); }
-    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM profiles WHERE user_id = $1").bind(user).fetch_optional(&mut *tx).await?;
-    if exists.is_some() { return fail(409, "profile_exists", "Ya tienes un perfil."); }
-    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint").fetch_one(&mut *tx).await?;
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM users WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if status.as_deref() != Some("active") {
+        return fail(403, "account_disabled", "Esta cuenta no está disponible.");
+    }
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM profiles WHERE user_id = $1")
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_some() {
+        return fail(409, "profile_exists", "Ya tienes un perfil.");
+    }
+    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
     let cur = cycle_of(now, CYCLE_DAYS);
     let group = place_in_group(&mut tx, 0, cur).await?;
     let inserted = sqlx::query("INSERT INTO profiles (user_id, username, display_name, name_key, country, tz, avatar, league_cycle, league_group)
@@ -84,19 +138,29 @@ pub async fn create(pool: &PgPool, user: Uuid, p: NewProfile) -> Result<(), Crea
         .bind(&p.country).bind(&tz).bind(p.avatar.to_string()).bind(cur).bind(group)
         .execute(&mut *tx).await;
     match inserted {
-        Err(sqlx::Error::Database(e)) if e.constraint() == Some("profiles_username_key") => {
-            fail(409, "username_taken", "Ese usuario ya está en uso. Prueba con otro.")
-        }
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("profiles_username_key") => fail(
+            409,
+            "username_taken",
+            "Ese usuario ya está en uso. Prueba con otro.",
+        ),
         Err(e) => Err(e.into()),
         Ok(_) => Ok(tx.commit().await?),
     }
 }
 
 /// Campos a cambiar; `None` deja el valor como está.
-pub struct Patch { pub username: Option<String>, pub display_name: Option<String>, pub country: Option<String>, pub tz: Option<String>, pub avatar: Option<Value> }
+pub struct Patch {
+    pub username: Option<String>,
+    pub display_name: Option<String>,
+    pub country: Option<String>,
+    pub tz: Option<String>,
+    pub avatar: Option<Value>,
+}
 
 pub async fn patch(pool: &PgPool, user: Uuid, p: Patch) -> Result<(), CreateError> {
-    let fail = |status: u16, code: &'static str, message: &'static str| Err(CreateError::Http(HttpError::new(status, code, message)));
+    let fail = |status: u16, code: &'static str, message: &'static str| {
+        Err(CreateError::Http(HttpError::new(status, code, message)))
+    };
     let tz = match p.tz {
         None => None,
         Some(tz) => Some(check_tz(pool, tz).await?),
@@ -106,10 +170,16 @@ pub async fn patch(pool: &PgPool, user: Uuid, p: Patch) -> Result<(), CreateErro
         "SELECT username::text, (extract(epoch FROM username_changed_at) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint
            FROM profiles WHERE user_id = $1 FOR NO KEY UPDATE")
         .bind(user).fetch_optional(&mut *tx).await?;
-    let Some((current, last, now)) = row else { return fail(403, "profile_required", "Primero crea tu perfil.") };
+    let Some((current, last, now)) = row else {
+        return fail(403, "profile_required", "Primero crea tu perfil.");
+    };
     let username = p.username.filter(|u| *u != current);
     if username.is_some() && last.is_some_and(|last| now - last < 7 * DAY_MS) {
-        return fail(409, "username_cooldown", "Solo puedes cambiar tu usuario una vez cada 7 días.");
+        return fail(
+            409,
+            "username_cooldown",
+            "Solo puedes cambiar tu usuario una vez cada 7 días.",
+        );
     }
     let key = p.display_name.as_deref().map(name_key);
     let updated = sqlx::query(
@@ -126,9 +196,11 @@ pub async fn patch(pool: &PgPool, user: Uuid, p: Patch) -> Result<(), CreateErro
         .bind(p.avatar.map(|a| a.to_string()))
         .execute(&mut *tx).await;
     match updated {
-        Err(sqlx::Error::Database(e)) if e.constraint() == Some("profiles_username_key") => {
-            fail(409, "username_taken", "Ese usuario ya está en uso. Prueba con otro.")
-        }
+        Err(sqlx::Error::Database(e)) if e.constraint() == Some("profiles_username_key") => fail(
+            409,
+            "username_taken",
+            "Ese usuario ya está en uso. Prueba con otro.",
+        ),
         Err(e) => Err(e.into()),
         Ok(_) => Ok(tx.commit().await?),
     }
@@ -137,6 +209,9 @@ pub async fn patch(pool: &PgPool, user: Uuid, p: Patch) -> Result<(), CreateErro
 /// Estadísticas cosméticas: las informa el cliente y NO afectan a ligas ni clanes. `false` si no hay perfil.
 pub async fn put_stats(pool: &PgPool, user: Uuid, stats: &Value) -> sqlx::Result<bool> {
     let done = sqlx::query("UPDATE profiles SET stats = $2::jsonb WHERE user_id = $1")
-        .bind(user).bind(stats.to_string()).execute(pool).await?;
+        .bind(user)
+        .bind(stats.to_string())
+        .execute(pool)
+        .await?;
     Ok(done.rows_affected() > 0)
 }

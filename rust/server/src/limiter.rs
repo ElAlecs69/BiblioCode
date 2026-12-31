@@ -1,5 +1,9 @@
 //! Límite de tasa de ventana fija, en memoria del proceso.
-use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub struct Limiter(Mutex<HashMap<String, (u32, Instant)>>);
@@ -11,12 +15,20 @@ impl Limiter {
         let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() >= 100_000 {
             map.retain(|_, v| v.1 > now);
-            if map.len() >= 100_000 { map.clear(); }
+            if map.len() >= 100_000 {
+                map.clear();
+            }
         }
         let b = map.entry(key).or_insert((0, now + window));
-        if b.1 <= now { *b = (0, now + window); }
+        if b.1 <= now {
+            *b = (0, now + window);
+        }
         b.0 = b.0.saturating_add(1);
-        if b.0 > max { Err((b.1 - now).as_secs() + 1) } else { Ok(()) }
+        if b.0 > max {
+            Err((b.1 - now).as_secs() + 1)
+        } else {
+            Ok(())
+        }
     }
 }
 
