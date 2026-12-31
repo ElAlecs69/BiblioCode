@@ -1,3 +1,6 @@
+import {mountNotebook} from './notebook.js';
+let resetNotebook;
+import {adapt,tune} from './adaptive.js';
 // Lecciones en modo aventura. Este archivo conserva TODA la lógica (XP, combo, vidas, desafíos, logros, resumen);
 // el juego en sí (personaje, enemigos, jefe) está en src/game/. Cada vista recibe un `ctl` con lo que necesita.
 import {$} from '../../core/dom.js';
@@ -42,6 +45,8 @@ export function openLesson(id,o={}){
   const prepared=interleaveChallenges(identified);
   const sessionId=globalThis.crypto?.randomUUID?.()||`session-${n}-${Math.random().toString(36).slice(2)}`;
   st.la=0;S={bad:new Set(),lock:0,q0:todaysQuests().map(q=>q.v),id,sessionId,practice:!!o.practice,boss:boss&&!o.practice,ex:prepared,seen:new Set(),lessonResponseTime:new Map(),i:0,gain:0,bonus:0,first:0,fast:0,tries:0,val:null,t0:n,tl:n,te:n};
+  tune(S);
+  (resetNotebook??=mountNotebook($('lesson')))();
   const L=$('lesson');L.classList.remove('hide','fadein');void L.offsetWidth;L.classList.add('fadein');
   $('tutor').classList.remove('open');L.classList.toggle('noai',S.boss);   // en el jefe final no hay tutor IA
   const ctl={ex:S.ex,n:S.ex.length,unit,world:unit.world,sights:unit.sights,boss:unit.boss,me:me(),paused:qOpen,hp:()=>st.hp,
@@ -82,11 +87,12 @@ function grade(i,val){
   recordAttempt({courseId:loc?.course?.id||course.id,unitId:loc?.unit?.id,unitNumber:loc?.unit?.n,sectionId:loc?.unit?.id,sectionNumber:loc?.unit?.section,sectionTitle:loc?.unit?.title,subjectId:loc?.unit?.subjectId,
     lessonId,sessionId:S.sessionId,exerciseId:e._exerciseId||`${lessonId}:${e._exerciseIndex??i}`,correct:good,attemptNo:S.tries+1,responseMs:ms,mode:S.practice?'practice':'lesson',type:e.t});
   if(good){
+    adapt(S,i,true,ms,inf()||S.practice?5:st.hp);
     const r=track.right({type:e.t,tries:S.tries,ms}),g=(S.tries?5:10)+r.bonus;
     S.gain+=g;S.bonus+=r.bonus;if(!S.tries){S.first++;if(ms<6000)S.fast++}addGems(2);sfx.ok();
     return {good:1,g,bonus:r.bonus,combo:r.combo,why:e.why};
   }
-  S.tries++;S.bad.add(i);S.te=Date.now();if(!inf()&&!S.practice){st.hp=Math.max(0,st.hp-1);save()}track.wrong({hp:st.hp});sfx.no();
+  S.tries++;S.bad.add(i);S.te=Date.now();if(!inf()&&!S.practice){st.hp=Math.max(0,st.hp-1);save()}track.wrong({hp:st.hp});adapt(S,i,false,ms,inf()||S.practice?5:st.hp);sfx.no();
   return {good:0,hp:S.practice?Math.max(1,st.hp):st.hp,tries:S.tries,hint:nonRevealingHint(e,S.tries)};
 }
 function fin(){

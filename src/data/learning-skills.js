@@ -179,6 +179,6 @@ for(const [k,label,area,subject,unit,banks] of SOC){skillCatalog[k]={label,area,
 export const skillForExercise=(lessonId,index)=>exerciseSkillMap[lessonId]?.[index]||`lesson.${lessonId}`;
 export const skillDefinition=id=>skillCatalog[id]||{label:`Tema ${String(id).replace(/^lesson\./,'').replace(/[-_]/g,' ')}`,area:'Tema por clasificar',subject:'Programa actual',unit:null};
 
-['Sistemas lineales','Espacios vectoriales','Valores propios'].forEach((label,i)=>{
+['Sistemas lineales','Espacios vectoriales','Valores propios','Matrices e inversas','Ortogonalidad','Determinantes','Valores singulares','Transformaciones lineales'].forEach((label,i)=>{
   const k=`al.${i+1}`;skillCatalog[k]={label,area:'Matemáticas',subject:'Álgebra Lineal',unit:'algebra-lineal'};exerciseSkillMap[`al${i+1}`]=exerciseSkillMap[`boss-al${i+1}`]=k;
 });

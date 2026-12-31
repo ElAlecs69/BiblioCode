@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests-*.test.js server/test/*.test.js",
+    "ia": "cargo run --release --manifest-path ai-rs/Cargo.toml",
     "tutor": "node server/tutor-proxy.js",
     "start": "node server/src/index.js",
     "worker": "node server/src/worker-main.js",

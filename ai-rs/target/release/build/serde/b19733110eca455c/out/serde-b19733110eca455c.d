@@ -1,0 +1,14 @@
+/mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/b19733110eca455c/out/serde-b19733110eca455c.d: /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs /mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/e86cd66dab0eb581/out/private.rs
+
+/mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/b19733110eca455c/out/libserde-b19733110eca455c.rlib: /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs /mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/e86cd66dab0eb581/out/private.rs
+
+/mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/b19733110eca455c/out/libserde-b19733110eca455c.rmeta: /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs /home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs /mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/e86cd66dab0eb581/out/private.rs
+
+/home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs:
+/home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs:
+/home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs:
+/home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs:
+/home/godalecs/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs:
+/mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/e86cd66dab0eb581/out/private.rs:
+
+# env-dep:OUT_DIR=/mnt/juegos/Descargas/BiblioCode/BiblioCode/ai-rs/target/release/build/serde/e86cd66dab0eb581/out

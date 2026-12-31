@@ -1,0 +1,87 @@
+use axum::{
+    extract::{Request, State},
+    http::{header, HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use bibliocode_server::{config::Config, db};
+use serde_json::json;
+use sqlx::PgPool;
+use std::{path::Path, sync::Arc};
+use tower_http::services::{ServeDir, ServeFile};
+
+#[derive(Clone)]
+struct App { cfg: Arc<Config>, pool: PgPool }
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
+}
+
+async fn ready(State(app): State<App>) -> Response {
+    match sqlx::query("SELECT 1").execute(&app.pool).await {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "busy", "El servidor está ocupado. Inténtalo de nuevo en unos segundos."),
+    }
+}
+
+// CORS, protección por Origin y cabeceras de seguridad (solo en la API).
+async fn security(State(app): State<App>, req: Request, next: Next) -> Response {
+    let origin = req.headers().get(header::ORIGIN).cloned();
+    let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+    let allowed = origin.as_ref().and_then(|o| o.to_str().ok()).is_some_and(|o| {
+        app.cfg.origins.iter().any(|x| x == o) || o.split_once("://").map(|p| p.1) == host
+    });
+    let method = req.method().clone();
+    let mutating = [Method::POST, Method::PUT, Method::PATCH, Method::DELETE].contains(&method);
+    let mut res = if origin.is_some() && !allowed && mutating {
+        error(StatusCode::FORBIDDEN, "origin_not_allowed", "Origen no permitido.")
+    } else if method == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(req).await
+    };
+    let h = res.headers_mut();
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert("cache-control", HeaderValue::from_static("no-store"));
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    if let (true, Some(o)) = (allowed, origin) {
+        h.insert("access-control-allow-origin", o);
+        h.insert("vary", HeaderValue::from_static("Origin"));
+        h.insert("access-control-allow-credentials", HeaderValue::from_static("true"));
+        h.insert("access-control-allow-headers", HeaderValue::from_static("Content-Type"));
+        h.insert("access-control-allow-methods", HeaderValue::from_static("GET,POST,PUT,PATCH,DELETE,OPTIONS"));
+        h.insert("access-control-max-age", HeaderValue::from_static("600"));
+    }
+    res
+}
+
+#[tokio::main]
+async fn main() -> Result<(), db::Error> {
+    // Se ejecuta desde la raíz del proyecto.
+    dotenvy::dotenv().ok();
+    let cfg = Arc::new(Config::from_env());
+    if cfg.database_url.is_empty() { return Err("Falta DATABASE_URL.".into()); }
+    let pool = db::connect(&cfg).await?;
+    if cfg.auto_migrate { db::migrate(&pool, Path::new("server/migrations")).await?; }
+
+    let state = App { cfg: cfg.clone(), pool };
+    let mut router = Router::new()
+        .route("/healthz", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/readyz", get(ready))
+        .route_layer(middleware::from_fn_with_state(state.clone(), security))
+        .with_state(state);
+    if cfg.serve_static {
+        router = router
+            .route_service("/", ServeFile::new("index.html"))
+            .route_service("/index.html", ServeFile::new("index.html"))
+            .nest_service("/src", ServeDir::new("src"));
+    }
+    let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;
+    println!("BiblioCode (Rust) en http://{}:{}", cfg.host, cfg.port);
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async { tokio::signal::ctrl_c().await.ok(); })
+        .await?;
+    Ok(())
+}

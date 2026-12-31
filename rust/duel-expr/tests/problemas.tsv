@@ -1,0 +1,864 @@
+ingenieria-computacion	1	a	0	∫₀² 4x dx	8
+ingenieria-computacion	1	a	1	d/dx (2x³ − 2x² + 6x)	6x^2-4x^1+6
+ingenieria-computacion	1	a	2	∫ (9x² + 2x + 5) dx	3x^3+1x^2+5x
+ingenieria-computacion	1	a	3	∫₀³ 4x dx	18
+ingenieria-computacion	1	a	4	d/dx (x⁴ − 2x² + 6x)	4x^3-4x^1+6
+ingenieria-computacion	1	a	5	∫ (5x⁴ + 12x³ + 4) dx	1x^5+3x^4+4x
+ingenieria-computacion	1	b	0	d/dx (3x³ − x² + 5x)	9x^2-2x^1+5
+ingenieria-computacion	1	b	1	∫₀¹ 16x³ dx	4
+ingenieria-computacion	1	b	2	∫ (9x² + 2x + 3) dx	3x^3+1x^2+3x
+ingenieria-computacion	1	b	3	d/dx (4x⁴ − 5x³ + 5x)	16x^3-15x^2+5
+ingenieria-computacion	1	b	4	∫₀² 4x dx	8
+ingenieria-computacion	1	b	5	∫ (9x² + 4x + 5) dx	3x^3+2x^2+5x
+ingenieria-computacion	1	semilla-ñ	0	∫₀³ 6x dx	27
+ingenieria-computacion	1	semilla-ñ	1	d/dx (3x⁵ − 3x² + 5x)	15x^4-6x^1+5
+ingenieria-computacion	1	semilla-ñ	2	∫ (6x² + 2x + 6) dx	2x^3+1x^2+6x
+ingenieria-computacion	1	semilla-ñ	3	∫₀¹ 8x³ dx	2
+ingenieria-computacion	1	semilla-ñ	4	d/dx (4x³ − 5x² + 9x)	12x^2-10x^1+9
+ingenieria-computacion	1	semilla-ñ	5	∫ (9x² + 4x + 2) dx	3x^3+2x^2+2x
+ingenieria-computacion	1	42	0	d/dx (4x³ − 3x² + 4x)	12x^2-6x^1+4
+ingenieria-computacion	1	42	1	∫₀³ 4x³ dx	81
+ingenieria-computacion	1	42	2	∫ (6x² + 2x + 2) dx	2x^3+1x^2+2x
+ingenieria-computacion	1	42	3	d/dx (4x⁴ − 3x³ + 8x)	16x^3-9x^2+8
+ingenieria-computacion	1	42	4	∫₀¹ 9x² dx	3
+ingenieria-computacion	1	42	5	∫ (15x⁴ + 2x + 1) dx	3x^5+1x^2+1x
+ingenieria-computacion	1	x9	0	d/dx (4x⁴ − 5x³ + 8x)	16x^3-15x^2+8
+ingenieria-computacion	1	x9	1	∫₀¹ 6x² dx	2
+ingenieria-computacion	1	x9	2	∫ (10x⁴ + 6x² + 1) dx	2x^5+2x^3+1x
+ingenieria-computacion	1	x9	3	d/dx (x⁴ − x³ + 5x)	4x^3-3x^2+5
+ingenieria-computacion	1	x9	4	∫₀¹ 4x³ dx	1
+ingenieria-computacion	1	x9	5	∫ (3x² + 2x + 6) dx	1x^3+1x^2+6x
+ingenieria-computacion	1	zz	0	∫ (5x⁴ + 9x² + 6) dx	1x^5+3x^3+6x
+ingenieria-computacion	1	zz	1	d/dx (2x⁴ − 4x³ + 2x)	8x^3-12x^2+2
+ingenieria-computacion	1	zz	2	∫₀³ 4x³ dx	81
+ingenieria-computacion	1	zz	3	∫ (15x⁴ + 4x³ + 6) dx	3x^5+1x^4+6x
+ingenieria-computacion	1	zz	4	d/dx (4x³ − 4x² + 5x)	12x^2-8x^1+5
+ingenieria-computacion	1	zz	5	∫₀³ 9x² dx	81
+ingenieria-computacion	2	a	0	d/dx e^(6x)	6e^(6x)
+ingenieria-computacion	2	a	1	∫ (5/x + 7) dx   (x > 0)	5ln(x)+7x
+ingenieria-computacion	2	a	2	∫ (4eˣ + 6x) dx	4e^x+3x^2
+ingenieria-computacion	2	a	3	∫₀^(π/2) 4cos x dx	4
+ingenieria-computacion	2	a	4	d/dx (x³·eˣ)	3x^2e^x+x^3e^x
+ingenieria-computacion	2	a	5	∫ (sen x + 3cos x) dx	-1cos(x)+3sin(x)
+ingenieria-computacion	2	b	0	d/dx (x²·sen x)	2x^1sin(x)+x^2cos(x)
+ingenieria-computacion	2	b	1	∫ (3eˣ + 2x) dx	3e^x+1x^2
+ingenieria-computacion	2	b	2	d/dx sen(5x)	5cos(5x)
+ingenieria-computacion	2	b	3	∫ (4/x + 6) dx   (x > 0)	4ln(x)+6x
+ingenieria-computacion	2	b	4	∫₀^π 3sen x dx	6
+ingenieria-computacion	2	b	5	∫ (sen x + 4cos x) dx	-1cos(x)+4sin(x)
+ingenieria-computacion	2	semilla-ñ	0	∫ (5sen x + 2cos x) dx	-5cos(x)+2sin(x)
+ingenieria-computacion	2	semilla-ñ	1	∫ (3/x + 3) dx   (x > 0)	3ln(x)+3x
+ingenieria-computacion	2	semilla-ñ	2	∫₀^π 5sen x dx	10
+ingenieria-computacion	2	semilla-ñ	3	d/dx (x²·sen x)	2x^1sin(x)+x^2cos(x)
+ingenieria-computacion	2	semilla-ñ	4	d/dx sen(4x)	4cos(4x)
+ingenieria-computacion	2	semilla-ñ	5	∫ (2eˣ + 4x) dx	2e^x+2x^2
+ingenieria-computacion	2	42	0	d/dx e^(4x)	4e^(4x)
+ingenieria-computacion	2	42	1	∫ (3eˣ + 2x) dx	3e^x+1x^2
+ingenieria-computacion	2	42	2	∫ (2/x + 4) dx   (x > 0)	2ln(x)+4x
+ingenieria-computacion	2	42	3	d/dx (x²·sen x)	2x^1sin(x)+x^2cos(x)
+ingenieria-computacion	2	42	4	∫ (3sen x + 4cos x) dx	-3cos(x)+4sin(x)
+ingenieria-computacion	2	42	5	∫₀^(π/2) 5cos x dx	5
+ingenieria-computacion	2	x9	0	d/dx (x³·eˣ)	3x^2e^x+x^3e^x
+ingenieria-computacion	2	x9	1	d/dx sen(2x)	2cos(2x)
+ingenieria-computacion	2	x9	2	∫ (sen x + 4cos x) dx	-1cos(x)+4sin(x)
+ingenieria-computacion	2	x9	3	∫₀^(π/2) 3cos x dx	3
+ingenieria-computacion	2	x9	4	∫ (6/x + 1) dx   (x > 0)	6ln(x)+1x
+ingenieria-computacion	2	x9	5	∫ (3eˣ + 8x) dx	3e^x+4x^2
+ingenieria-computacion	2	zz	0	∫ (sen x + cos x) dx	-1cos(x)+1sin(x)
+ingenieria-computacion	2	zz	1	d/dx sen(2x)	2cos(2x)
+ingenieria-computacion	2	zz	2	∫ (5/x + 7) dx   (x > 0)	5ln(x)+7x
+ingenieria-computacion	2	zz	3	d/dx (x³·sen x)	3x^2sin(x)+x^3cos(x)
+ingenieria-computacion	2	zz	4	∫₁^e 1/x dx	1
+ingenieria-computacion	2	zz	5	∫ (4eˣ + 4x) dx	4e^x+2x^2
+ingenieria-computacion	3	a	0	∫₀¹ 2x·e^(x²) dx	1.718281828459045
+ingenieria-computacion	3	a	1	∫ 2x·cos(x²) dx	1sin(x^2)
+ingenieria-computacion	3	a	2	∫ 2x·sen x dx	2(sin(x)-x cos(x))
+ingenieria-computacion	3	a	3	∫ 8x/(x² + 1) dx	4ln(x^2+1)
+ingenieria-computacion	3	a	4	∫₀¹ 2x·e^(x²) dx	1.718281828459045
+ingenieria-computacion	3	a	5	∫ 12x²·e^(x³) dx	4e^(x^3)
+ingenieria-computacion	3	b	0	∫ 4x·cos(x²) dx	2sin(x^2)
+ingenieria-computacion	3	b	1	∫₀¹ 2x·(x² + 1)⁴ dx	6.2
+ingenieria-computacion	3	b	2	∫ x·cos x dx	1(cos(x)+x sin(x))
+ingenieria-computacion	3	b	3	∫ 4x/(x² + 2) dx	2ln(x^2+2)
+ingenieria-computacion	3	b	4	∫ 6x·cos(x²) dx	3sin(x^2)
+ingenieria-computacion	3	b	5	∫₀¹ 2x·(x² + 1)² dx	2.3333333333333335
+ingenieria-computacion	3	semilla-ñ	0	∫ 6x·cos(x²) dx	3sin(x^2)
+ingenieria-computacion	3	semilla-ñ	1	∫ x·sen x dx	1(sin(x)-x cos(x))
+ingenieria-computacion	3	semilla-ñ	2	∫ 8x/(x² + 4) dx	4ln(x^2+4)
+ingenieria-computacion	3	semilla-ñ	3	∫₀¹ 2x·(x² + 1)² dx	2.3333333333333335
+ingenieria-computacion	3	semilla-ñ	4	∫ 9x²·e^(x³) dx	3e^(x^3)
+ingenieria-computacion	3	semilla-ñ	5	∫ 3x·sen x dx	3(sin(x)-x cos(x))
+ingenieria-computacion	3	42	0	∫ 3x²·e^(x³) dx	1e^(x^3)
+ingenieria-computacion	3	42	1	∫ x·sen x dx	1(sin(x)-x cos(x))
+ingenieria-computacion	3	42	2	∫₀¹ 2x·e^(x²) dx	1.718281828459045
+ingenieria-computacion	3	42	3	∫ 6x/(x² + 3) dx	3ln(x^2+3)
+ingenieria-computacion	3	42	4	∫ 3x²·e^(x³) dx	1e^(x^3)
+ingenieria-computacion	3	42	5	∫ 3x·eˣ dx	3(x-1)e^x
+ingenieria-computacion	3	x9	0	∫ 8x·cos(x²) dx	4sin(x^2)
+ingenieria-computacion	3	x9	1	∫ 2x/(x² + 2) dx	1ln(x^2+2)
+ingenieria-computacion	3	x9	2	∫₀¹ 2x·e^(x²) dx	1.718281828459045
+ingenieria-computacion	3	x9	3	∫ 2x·eˣ dx	2(x-1)e^x
+ingenieria-computacion	3	x9	4	∫ 12x²·e^(x³) dx	4e^(x^3)
+ingenieria-computacion	3	x9	5	∫ 6x/(x² + 2) dx	3ln(x^2+2)
+ingenieria-computacion	3	zz	0	∫₀¹ 2x·e^(x²) dx	1.718281828459045
+ingenieria-computacion	3	zz	1	∫ 12x²·e^(x³) dx	4e^(x^3)
+ingenieria-computacion	3	zz	2	∫ 3x·eˣ dx	3(x-1)e^x
+ingenieria-computacion	3	zz	3	∫ 2x/(x² + 3) dx	1ln(x^2+3)
+ingenieria-computacion	3	zz	4	∫₀¹ 2x·(x² + 1)² dx	2.3333333333333335
+ingenieria-computacion	3	zz	5	∫ 6x·cos(x²) dx	3sin(x^2)
+preescolar	1	a	0	¿Cuántos hay?  🐟🐟🐟	3
+preescolar	1	a	1	3 + 1 = ?	4
+preescolar	1	a	2	¿Cuántos hay?  🐟🐟🐟🐟🐟🐟🐟🐟	8
+preescolar	1	a	3	4 + 1 = ?	5
+preescolar	1	a	4	¿Cuántos hay?  🐞🐞🐞🐞🐞🐞🐞🐞	8
+preescolar	1	a	5	3 + 4 = ?	7
+preescolar	1	b	0	¿Cuántos hay?  🎈🎈🎈🎈🎈	5
+preescolar	1	b	1	3 + 1 = ?	4
+preescolar	1	b	2	¿Cuántos hay?  🍪🍪🍪	3
+preescolar	1	b	3	1 + 1 = ?	2
+preescolar	1	b	4	¿Cuántos hay?  🍎🍎🍎🍎🍎	5
+preescolar	1	b	5	1 + 1 = ?	2
+preescolar	1	semilla-ñ	0	¿Cuántos hay?  🍎🍎🍎🍎🍎🍎🍎	7
+preescolar	1	semilla-ñ	1	5 + 4 = ?	9
+preescolar	1	semilla-ñ	2	¿Cuántos hay?  ⭐⭐⭐⭐	4
+preescolar	1	semilla-ñ	3	2 + 4 = ?	6
+preescolar	1	semilla-ñ	4	¿Cuántos hay?  🐞🐞🐞🐞🐞🐞🐞🐞🐞	9
+preescolar	1	semilla-ñ	5	1 + 5 = ?	6
+preescolar	1	42	0	¿Cuántos hay?  🐞🐞🐞🐞	4
+preescolar	1	42	1	1 + 1 = ?	2
+preescolar	1	42	2	¿Cuántos hay?  🐟🐟🐟🐟🐟🐟🐟🐟🐟	9
+preescolar	1	42	3	4 + 4 = ?	8
+preescolar	1	42	4	¿Cuántos hay?  🍪🍪🍪🍪🍪🍪🍪	7
+preescolar	1	42	5	4 + 2 = ?	6
+preescolar	1	x9	0	¿Cuántos hay?  🐞🐞🐞	3
+preescolar	1	x9	1	3 + 2 = ?	5
+preescolar	1	x9	2	¿Cuántos hay?  🐟🐟🐟🐟	4
+preescolar	1	x9	3	1 + 3 = ?	4
+preescolar	1	x9	4	¿Cuántos hay?  ⭐⭐⭐⭐⭐⭐⭐	7
+preescolar	1	x9	5	3 + 2 = ?	5
+preescolar	1	zz	0	¿Cuántos hay?  ⭐⭐⭐⭐⭐⭐⭐⭐⭐	9
+preescolar	1	zz	1	3 + 5 = ?	8
+preescolar	1	zz	2	¿Cuántos hay?  🐟🐟🐟🐟🐟🐟	6
+preescolar	1	zz	3	4 + 3 = ?	7
+preescolar	1	zz	4	¿Cuántos hay?  🍎🍎🍎🍎	4
+preescolar	1	zz	5	2 + 1 = ?	3
+preescolar	2	a	0	3 + 5 + 5 = ?	13
+preescolar	2	a	1	10 + 9 = ?	19
+preescolar	2	a	2	10 − 3 = ?	7
+preescolar	2	a	3	4 + 3 + 3 = ?	10
+preescolar	2	a	4	7 + 7 = ?	14
+preescolar	2	a	5	14 − 2 = ?	12
+preescolar	2	b	0	8 + 9 = ?	17
+preescolar	2	b	1	11 − 9 = ?	2
+preescolar	2	b	2	6 + 5 + 3 = ?	14
+preescolar	2	b	3	9 + 8 = ?	17
+preescolar	2	b	4	18 − 5 = ?	13
+preescolar	2	b	5	4 + 1 + 2 = ?	7
+preescolar	2	semilla-ñ	0	6 + 4 + 3 = ?	13
+preescolar	2	semilla-ñ	1	9 + 6 = ?	15
+preescolar	2	semilla-ñ	2	15 − 6 = ?	9
+preescolar	2	semilla-ñ	3	6 + 2 + 3 = ?	11
+preescolar	2	semilla-ñ	4	11 + 6 = ?	17
+preescolar	2	semilla-ñ	5	8 − 6 = ?	2
+preescolar	2	42	0	9 − 5 = ?	4
+preescolar	2	42	1	12 + 6 = ?	18
+preescolar	2	42	2	3 + 3 + 2 = ?	8
+preescolar	2	42	3	11 − 1 = ?	10
+preescolar	2	42	4	11 + 7 = ?	18
+preescolar	2	42	5	3 + 1 + 2 = ?	6
+preescolar	2	x9	0	10 + 5 = ?	15
+preescolar	2	x9	1	6 + 1 + 3 = ?	10
+preescolar	2	x9	2	17 − 6 = ?	11
+preescolar	2	x9	3	10 + 6 = ?	16
+preescolar	2	x9	4	3 + 1 + 1 = ?	5
+preescolar	2	x9	5	18 − 7 = ?	11
+preescolar	2	zz	0	6 + 8 = ?	14
+preescolar	2	zz	1	9 − 7 = ?	2
+preescolar	2	zz	2	5 + 3 + 5 = ?	13
+preescolar	2	zz	3	11 + 6 = ?	17
+preescolar	2	zz	4	13 − 8 = ?	5
+preescolar	2	zz	5	5 + 4 + 4 = ?	13
+preescolar	3	a	0	3 grupos de 6  (3 × 6 = ?)	18
+preescolar	3	a	1	¿Cuál es mayor, 17 o 36?	36
+preescolar	3	a	2	5 + ? = 11	6
+preescolar	3	a	3	4 grupos de 9  (4 × 9 = ?)	36
+preescolar	3	a	4	¿Cuál es mayor, 24 o 40?	40
+preescolar	3	a	5	3 + ? = 15	12
+preescolar	3	b	0	¿Cuál es mayor, 33 o 31?	33
+preescolar	3	b	1	5 grupos de 5  (5 × 5 = ?)	25
+preescolar	3	b	2	5 + ? = 12	7
+preescolar	3	b	3	¿Cuál es mayor, 27 o 12?	27
+preescolar	3	b	4	3 grupos de 7  (3 × 7 = ?)	21
+preescolar	3	b	5	5 + ? = 14	9
+preescolar	3	semilla-ñ	0	3 + ? = 10	7
+preescolar	3	semilla-ñ	1	¿Cuál es mayor, 20 o 22?	22
+preescolar	3	semilla-ñ	2	6 grupos de 3  (6 × 3 = ?)	18
+preescolar	3	semilla-ñ	3	5 + ? = 7	2
+preescolar	3	semilla-ñ	4	¿Cuál es mayor, 20 o 31?	31
+preescolar	3	semilla-ñ	5	5 grupos de 3  (5 × 3 = ?)	15
+preescolar	3	42	0	7 + ? = 16	9
+preescolar	3	42	1	¿Cuál es mayor, 39 o 35?	39
+preescolar	3	42	2	9 grupos de 6  (9 × 6 = ?)	54
+preescolar	3	42	3	4 + ? = 19	15
+preescolar	3	42	4	¿Cuál es mayor, 36 o 32?	36
+preescolar	3	42	5	6 grupos de 8  (6 × 8 = ?)	48
+preescolar	3	x9	0	6 grupos de 4  (6 × 4 = ?)	24
+preescolar	3	x9	1	4 + ? = 20	16
+preescolar	3	x9	2	¿Cuál es mayor, 35 o 33?	35
+preescolar	3	x9	3	2 grupos de 4  (2 × 4 = ?)	8
+preescolar	3	x9	4	7 + ? = 10	3
+preescolar	3	x9	5	¿Cuál es mayor, 22 o 11?	22
+preescolar	3	zz	0	¿Cuál es mayor, 27 o 38?	38
+preescolar	3	zz	1	8 grupos de 2  (8 × 2 = ?)	16
+preescolar	3	zz	2	8 + ? = 18	10
+preescolar	3	zz	3	¿Cuál es mayor, 40 o 32?	40
+preescolar	3	zz	4	4 grupos de 7  (4 × 7 = ?)	28
+preescolar	3	zz	5	4 + ? = 15	11
+ic-algebra	1	a	0	Resuelve: 4x = 20	5
+ic-algebra	1	a	1	Resuelve: x + 4 = 9	5
+ic-algebra	1	a	2	Resuelve: 3x = 12	4
+ic-algebra	1	a	3	Resuelve: x + 4 = 12	8
+ic-algebra	1	a	4	Resuelve: 9x = 18	2
+ic-algebra	1	a	5	Resuelve: x + 6 = 14	8
+ic-algebra	1	b	0	Resuelve: 2x = 8	4
+ic-algebra	1	b	1	Resuelve: x + 6 = 14	8
+ic-algebra	1	b	2	Resuelve: 6x = 36	6
+ic-algebra	1	b	3	Resuelve: x + 5 = 8	3
+ic-algebra	1	b	4	Resuelve: 5x = 20	4
+ic-algebra	1	b	5	Resuelve: x + 3 = 9	6
+ic-algebra	1	semilla-ñ	0	Resuelve: 6x = 48	8
+ic-algebra	1	semilla-ñ	1	Resuelve: x + 8 = 17	9
+ic-algebra	1	semilla-ñ	2	Resuelve: 6x = 48	8
+ic-algebra	1	semilla-ñ	3	Resuelve: x + 7 = 15	8
+ic-algebra	1	semilla-ñ	4	Resuelve: 2x = 8	4
+ic-algebra	1	semilla-ñ	5	Resuelve: x + 4 = 10	6
+ic-algebra	1	42	0	Resuelve: 9x = 63	7
+ic-algebra	1	42	1	Resuelve: x + 3 = 9	6
+ic-algebra	1	42	2	Resuelve: 9x = 18	2
+ic-algebra	1	42	3	Resuelve: x + 6 = 14	8
+ic-algebra	1	42	4	Resuelve: 3x = 18	6
+ic-algebra	1	42	5	Resuelve: x + 4 = 6	2
+ic-algebra	1	x9	0	Resuelve: x + 7 = 12	5
+ic-algebra	1	x9	1	Resuelve: 4x = 32	8
+ic-algebra	1	x9	2	Resuelve: x + 5 = 9	4
+ic-algebra	1	x9	3	Resuelve: 9x = 36	4
+ic-algebra	1	x9	4	Resuelve: x + 9 = 17	8
+ic-algebra	1	x9	5	Resuelve: 8x = 48	6
+ic-algebra	1	zz	0	Resuelve: x + 8 = 16	8
+ic-algebra	1	zz	1	Resuelve: 5x = 15	3
+ic-algebra	1	zz	2	Resuelve: x + 3 = 6	3
+ic-algebra	1	zz	3	Resuelve: 6x = 18	3
+ic-algebra	1	zz	4	Resuelve: x + 8 = 13	5
+ic-algebra	1	zz	5	Resuelve: 4x = 36	9
+ic-algebra	2	a	0	Resuelve: 5x + 17 = 42	5
+ic-algebra	2	a	1	Raíz mayor de x² − 7x + 6 = 0	6
+ic-algebra	2	a	2	Resuelve: 3x + 2 = 20	6
+ic-algebra	2	a	3	Raíz mayor de x² − 7x + 12 = 0	4
+ic-algebra	2	a	4	Resuelve: 3x + 17 = 41	8
+ic-algebra	2	a	5	Raíz mayor de x² − 6x + 8 = 0	4
+ic-algebra	2	b	0	Resuelve: 5x + 18 = 43	5
+ic-algebra	2	b	1	Raíz mayor de x² − 11x + 24 = 0	8
+ic-algebra	2	b	2	Resuelve: 7x + 9 = 23	2
+ic-algebra	2	b	3	Raíz mayor de x² − 21x + 110 = 0	11
+ic-algebra	2	b	4	Resuelve: 3x + 6 = 30	8
+ic-algebra	2	b	5	Raíz mayor de x² − 11x + 10 = 0	10
+ic-algebra	2	semilla-ñ	0	Resuelve: 4x + 1 = 25	6
+ic-algebra	2	semilla-ñ	1	Raíz mayor de x² − 9x + 14 = 0	7
+ic-algebra	2	semilla-ñ	2	Resuelve: 6x + 9 = 21	2
+ic-algebra	2	semilla-ñ	3	Raíz mayor de x² − 15x + 44 = 0	11
+ic-algebra	2	semilla-ñ	4	Resuelve: 8x + 7 = 63	7
+ic-algebra	2	semilla-ñ	5	Raíz mayor de x² − 16x + 64 = 0	8
+ic-algebra	2	42	0	Resuelve: 7x + 17 = 73	8
+ic-algebra	2	42	1	Raíz mayor de x² − 16x + 63 = 0	9
+ic-algebra	2	42	2	Resuelve: 8x + 17 = 81	8
+ic-algebra	2	42	3	Raíz mayor de x² − 22x + 120 = 0	12
+ic-algebra	2	42	4	Resuelve: 3x + 7 = 22	5
+ic-algebra	2	42	5	Raíz mayor de x² − 18x + 80 = 0	10
+ic-algebra	2	x9	0	Raíz mayor de x² − 16x + 48 = 0	12
+ic-algebra	2	x9	1	Resuelve: 8x + 20 = 92	9
+ic-algebra	2	x9	2	Raíz mayor de x² − 13x + 36 = 0	9
+ic-algebra	2	x9	3	Resuelve: 8x + 13 = 45	4
+ic-algebra	2	x9	4	Raíz mayor de x² − 14x + 48 = 0	8
+ic-algebra	2	x9	5	Resuelve: 6x + 2 = 50	8
+ic-algebra	2	zz	0	Raíz mayor de x² − 16x + 63 = 0	9
+ic-algebra	2	zz	1	Resuelve: 5x + 1 = 41	8
+ic-algebra	2	zz	2	Raíz mayor de x² − 18x + 77 = 0	11
+ic-algebra	2	zz	3	Resuelve: 8x + 5 = 37	4
+ic-algebra	2	zz	4	Raíz mayor de x² − 16x + 60 = 0	10
+ic-algebra	2	zz	5	Resuelve: 2x + 5 = 17	6
+ic-algebra	3	a	0	Coeficiente de x² en (x + 1)^4	6
+ic-algebra	3	a	1	Resto de dividir x³ + 2x + 1 entre (x − 5)	136
+ic-algebra	3	a	2	Coeficiente de x² en (x + 1)^15	105
+ic-algebra	3	a	3	Resto de dividir x³ + 2x + 1 entre (x − 3)	34
+ic-algebra	3	a	4	Coeficiente de x² en (x + 1)^10	45
+ic-algebra	3	a	5	Resto de dividir x³ + 2x + 1 entre (x − 5)	136
+ic-algebra	3	b	0	Coeficiente de x² en (x + 1)^12	66
+ic-algebra	3	b	1	Resto de dividir x³ + 2x + 1 entre (x − 4)	73
+ic-algebra	3	b	2	Coeficiente de x² en (x + 1)^10	45
+ic-algebra	3	b	3	Resto de dividir x³ + 2x + 1 entre (x − 4)	73
+ic-algebra	3	b	4	Coeficiente de x² en (x + 1)^12	66
+ic-algebra	3	b	5	Resto de dividir x³ + 2x + 1 entre (x − 6)	229
+ic-algebra	3	semilla-ñ	0	Coeficiente de x² en (x + 1)^13	78
+ic-algebra	3	semilla-ñ	1	Resto de dividir x³ + 2x + 1 entre (x − 7)	358
+ic-algebra	3	semilla-ñ	2	Coeficiente de x² en (x + 1)^7	21
+ic-algebra	3	semilla-ñ	3	Resto de dividir x³ + 2x + 1 entre (x − 2)	13
+ic-algebra	3	semilla-ñ	4	Coeficiente de x² en (x + 1)^13	78
+ic-algebra	3	semilla-ñ	5	Resto de dividir x³ + 2x + 1 entre (x − 6)	229
+ic-algebra	3	42	0	Resto de dividir x³ + 2x + 1 entre (x − 6)	229
+ic-algebra	3	42	1	Coeficiente de x² en (x + 1)^4	6
+ic-algebra	3	42	2	Resto de dividir x³ + 2x + 1 entre (x − 3)	34
+ic-algebra	3	42	3	Coeficiente de x² en (x + 1)^4	6
+ic-algebra	3	42	4	Resto de dividir x³ + 2x + 1 entre (x − 2)	13
+ic-algebra	3	42	5	Coeficiente de x² en (x + 1)^7	21
+ic-algebra	3	x9	0	Resto de dividir x³ + 2x + 1 entre (x − 6)	229
+ic-algebra	3	x9	1	Coeficiente de x² en (x + 1)^4	6
+ic-algebra	3	x9	2	Resto de dividir x³ + 2x + 1 entre (x − 6)	229
+ic-algebra	3	x9	3	Coeficiente de x² en (x + 1)^7	21
+ic-algebra	3	x9	4	Resto de dividir x³ + 2x + 1 entre (x − 3)	34
+ic-algebra	3	x9	5	Coeficiente de x² en (x + 1)^9	36
+ic-algebra	3	zz	0	Coeficiente de x² en (x + 1)^4	6
+ic-algebra	3	zz	1	Resto de dividir x³ + 2x + 1 entre (x − 6)	229
+ic-algebra	3	zz	2	Coeficiente de x² en (x + 1)^8	28
+ic-algebra	3	zz	3	Resto de dividir x³ + 2x + 1 entre (x − 5)	136
+ic-algebra	3	zz	4	Coeficiente de x² en (x + 1)^10	45
+ic-algebra	3	zz	5	Resto de dividir x³ + 2x + 1 entre (x − 4)	73
+ic-sociedad	1	a	0	Pasa a decimal el binario 1110	14
+ic-sociedad	1	a	1	¿Cuántos bits hay en 9 bytes?	72
+ic-sociedad	1	a	2	Pasa a decimal el binario 10110	22
+ic-sociedad	1	a	3	¿Cuántos bits hay en 59 bytes?	472
+ic-sociedad	1	a	4	Pasa a decimal el binario 11111	31
+ic-sociedad	1	a	5	¿Cuántos bits hay en 19 bytes?	152
+ic-sociedad	1	b	0	Pasa a decimal el binario 1100	12
+ic-sociedad	1	b	1	¿Cuántos bits hay en 38 bytes?	304
+ic-sociedad	1	b	2	Pasa a decimal el binario 110	6
+ic-sociedad	1	b	3	¿Cuántos bits hay en 43 bytes?	344
+ic-sociedad	1	b	4	Pasa a decimal el binario 10100	20
+ic-sociedad	1	b	5	¿Cuántos bits hay en 53 bytes?	424
+ic-sociedad	1	semilla-ñ	0	¿Cuántos bits hay en 32 bytes?	256
+ic-sociedad	1	semilla-ñ	1	Pasa a decimal el binario 11	3
+ic-sociedad	1	semilla-ñ	2	¿Cuántos bits hay en 17 bytes?	136
+ic-sociedad	1	semilla-ñ	3	Pasa a decimal el binario 110	6
+ic-sociedad	1	semilla-ñ	4	¿Cuántos bits hay en 26 bytes?	208
+ic-sociedad	1	semilla-ñ	5	Pasa a decimal el binario 11	3
+ic-sociedad	1	42	0	Pasa a decimal el binario 11101	29
+ic-sociedad	1	42	1	¿Cuántos bits hay en 16 bytes?	128
+ic-sociedad	1	42	2	Pasa a decimal el binario 1110	14
+ic-sociedad	1	42	3	¿Cuántos bits hay en 48 bytes?	384
+ic-sociedad	1	42	4	Pasa a decimal el binario 110	6
+ic-sociedad	1	42	5	¿Cuántos bits hay en 37 bytes?	296
+ic-sociedad	1	x9	0	Pasa a decimal el binario 11101	29
+ic-sociedad	1	x9	1	¿Cuántos bits hay en 17 bytes?	136
+ic-sociedad	1	x9	2	Pasa a decimal el binario 11100	28
+ic-sociedad	1	x9	3	¿Cuántos bits hay en 7 bytes?	56
+ic-sociedad	1	x9	4	Pasa a decimal el binario 11101	29
+ic-sociedad	1	x9	5	¿Cuántos bits hay en 22 bytes?	176
+ic-sociedad	1	zz	0	Pasa a decimal el binario 1100	12
+ic-sociedad	1	zz	1	¿Cuántos bits hay en 22 bytes?	176
+ic-sociedad	1	zz	2	Pasa a decimal el binario 11000	24
+ic-sociedad	1	zz	3	¿Cuántos bits hay en 8 bytes?	64
+ic-sociedad	1	zz	4	Pasa a decimal el binario 1101	13
+ic-sociedad	1	zz	5	¿Cuántos bits hay en 15 bytes?	120
+ic-sociedad	2	a	0	¿Cuántos bytes son 47 KiB?	48128
+ic-sociedad	2	a	1	Pasa a decimal el hexadecimal CC	204
+ic-sociedad	2	a	2	¿Cuántos bytes son 13 KiB?	13312
+ic-sociedad	2	a	3	Pasa a decimal el hexadecimal F6	246
+ic-sociedad	2	a	4	¿Cuántos bytes son 29 KiB?	29696
+ic-sociedad	2	a	5	Pasa a decimal el hexadecimal 99	153
+ic-sociedad	2	b	0	Pasa a decimal el hexadecimal 57	87
+ic-sociedad	2	b	1	¿Cuántos bytes son 54 KiB?	55296
+ic-sociedad	2	b	2	Pasa a decimal el hexadecimal CC	204
+ic-sociedad	2	b	3	¿Cuántos bytes son 14 KiB?	14336
+ic-sociedad	2	b	4	Pasa a decimal el hexadecimal 21	33
+ic-sociedad	2	b	5	¿Cuántos bytes son 45 KiB?	46080
+ic-sociedad	2	semilla-ñ	0	¿Cuántos bytes son 43 KiB?	44032
+ic-sociedad	2	semilla-ñ	1	Pasa a decimal el hexadecimal 58	88
+ic-sociedad	2	semilla-ñ	2	¿Cuántos bytes son 56 KiB?	57344
+ic-sociedad	2	semilla-ñ	3	Pasa a decimal el hexadecimal 9C	156
+ic-sociedad	2	semilla-ñ	4	¿Cuántos bytes son 59 KiB?	60416
+ic-sociedad	2	semilla-ñ	5	Pasa a decimal el hexadecimal BF	191
+ic-sociedad	2	42	0	¿Cuántos bytes son 55 KiB?	56320
+ic-sociedad	2	42	1	Pasa a decimal el hexadecimal 89	137
+ic-sociedad	2	42	2	¿Cuántos bytes son 6 KiB?	6144
+ic-sociedad	2	42	3	Pasa a decimal el hexadecimal 7E	126
+ic-sociedad	2	42	4	¿Cuántos bytes son 42 KiB?	43008
+ic-sociedad	2	42	5	Pasa a decimal el hexadecimal E6	230
+ic-sociedad	2	x9	0	Pasa a decimal el hexadecimal AA	170
+ic-sociedad	2	x9	1	¿Cuántos bytes son 30 KiB?	30720
+ic-sociedad	2	x9	2	Pasa a decimal el hexadecimal F3	243
+ic-sociedad	2	x9	3	¿Cuántos bytes son 46 KiB?	47104
+ic-sociedad	2	x9	4	Pasa a decimal el hexadecimal B9	185
+ic-sociedad	2	x9	5	¿Cuántos bytes son 57 KiB?	58368
+ic-sociedad	2	zz	0	¿Cuántos bytes son 57 KiB?	58368
+ic-sociedad	2	zz	1	Pasa a decimal el hexadecimal DF	223
+ic-sociedad	2	zz	2	¿Cuántos bytes son 13 KiB?	13312
+ic-sociedad	2	zz	3	Pasa a decimal el hexadecimal 6A	106
+ic-sociedad	2	zz	4	¿Cuántos bytes son 64 KiB?	65536
+ic-sociedad	2	zz	5	Pasa a decimal el hexadecimal 9F	159
+ic-sociedad	3	a	0	¿Cuántos valores distintos caben en 15 bits?	32768
+ic-sociedad	3	a	1	Segundos para enviar 253 MB a 11 Mbit/s	184
+ic-sociedad	3	a	2	¿Cuántos valores distintos caben en 16 bits?	65536
+ic-sociedad	3	a	3	Segundos para enviar 192 MB a 6 Mbit/s	256
+ic-sociedad	3	a	4	¿Cuántos valores distintos caben en 9 bits?	512
+ic-sociedad	3	a	5	Segundos para enviar 30 MB a 10 Mbit/s	24
+ic-sociedad	3	b	0	Segundos para enviar 228 MB a 12 Mbit/s	152
+ic-sociedad	3	b	1	¿Cuántos valores distintos caben en 9 bits?	512
+ic-sociedad	3	b	2	Segundos para enviar 324 MB a 18 Mbit/s	144
+ic-sociedad	3	b	3	¿Cuántos valores distintos caben en 10 bits?	1024
+ic-sociedad	3	b	4	Segundos para enviar 48 MB a 2 Mbit/s	192
+ic-sociedad	3	b	5	¿Cuántos valores distintos caben en 6 bits?	64
+ic-sociedad	3	semilla-ñ	0	Segundos para enviar 156 MB a 12 Mbit/s	104
+ic-sociedad	3	semilla-ñ	1	¿Cuántos valores distintos caben en 13 bits?	8192
+ic-sociedad	3	semilla-ñ	2	Segundos para enviar 399 MB a 19 Mbit/s	168
+ic-sociedad	3	semilla-ñ	3	¿Cuántos valores distintos caben en 13 bits?	8192
+ic-sociedad	3	semilla-ñ	4	Segundos para enviar 70 MB a 2 Mbit/s	280
+ic-sociedad	3	semilla-ñ	5	¿Cuántos valores distintos caben en 16 bits?	65536
+ic-sociedad	3	42	0	Segundos para enviar 342 MB a 18 Mbit/s	152
+ic-sociedad	3	42	1	¿Cuántos valores distintos caben en 15 bits?	32768
+ic-sociedad	3	42	2	Segundos para enviar 800 MB a 20 Mbit/s	320
+ic-sociedad	3	42	3	¿Cuántos valores distintos caben en 8 bits?	256
+ic-sociedad	3	42	4	Segundos para enviar 104 MB a 8 Mbit/s	104
+ic-sociedad	3	42	5	¿Cuántos valores distintos caben en 10 bits?	1024
+ic-sociedad	3	x9	0	¿Cuántos valores distintos caben en 7 bits?	128
+ic-sociedad	3	x9	1	Segundos para enviar 80 MB a 10 Mbit/s	64
+ic-sociedad	3	x9	2	¿Cuántos valores distintos caben en 12 bits?	4096
+ic-sociedad	3	x9	3	Segundos para enviar 35 MB a 5 Mbit/s	56
+ic-sociedad	3	x9	4	¿Cuántos valores distintos caben en 8 bits?	256
+ic-sociedad	3	x9	5	Segundos para enviar 306 MB a 18 Mbit/s	136
+ic-sociedad	3	zz	0	Segundos para enviar 255 MB a 17 Mbit/s	120
+ic-sociedad	3	zz	1	¿Cuántos valores distintos caben en 8 bits?	256
+ic-sociedad	3	zz	2	Segundos para enviar 448 MB a 16 Mbit/s	224
+ic-sociedad	3	zz	3	¿Cuántos valores distintos caben en 8 bits?	256
+ic-sociedad	3	zz	4	Segundos para enviar 348 MB a 12 Mbit/s	232
+ic-sociedad	3	zz	5	¿Cuántos valores distintos caben en 6 bits?	64
+ic-geometria	1	a	0	Pendiente de la recta por (0, 0) y (5, 45)	9
+ic-geometria	1	a	1	Coordenada x del punto medio entre (36, 0) y (40, 0)	38
+ic-geometria	1	a	2	Pendiente de la recta por (0, 0) y (6, 12)	2
+ic-geometria	1	a	3	Coordenada x del punto medio entre (20, 0) y (12, 0)	16
+ic-geometria	1	a	4	Pendiente de la recta por (0, 0) y (8, 72)	9
+ic-geometria	1	a	5	Coordenada x del punto medio entre (12, 0) y (16, 0)	14
+ic-geometria	1	b	0	Coordenada x del punto medio entre (10, 0) y (6, 0)	8
+ic-geometria	1	b	1	Pendiente de la recta por (0, 0) y (2, 12)	6
+ic-geometria	1	b	2	Coordenada x del punto medio entre (2, 0) y (10, 0)	6
+ic-geometria	1	b	3	Pendiente de la recta por (0, 0) y (7, 56)	8
+ic-geometria	1	b	4	Coordenada x del punto medio entre (24, 0) y (20, 0)	22
+ic-geometria	1	b	5	Pendiente de la recta por (0, 0) y (3, 27)	9
+ic-geometria	1	semilla-ñ	0	Coordenada x del punto medio entre (28, 0) y (26, 0)	27
+ic-geometria	1	semilla-ñ	1	Pendiente de la recta por (0, 0) y (9, 72)	8
+ic-geometria	1	semilla-ñ	2	Coordenada x del punto medio entre (36, 0) y (14, 0)	25
+ic-geometria	1	semilla-ñ	3	Pendiente de la recta por (0, 0) y (6, 42)	7
+ic-geometria	1	semilla-ñ	4	Coordenada x del punto medio entre (28, 0) y (34, 0)	31
+ic-geometria	1	semilla-ñ	5	Pendiente de la recta por (0, 0) y (8, 40)	5
+ic-geometria	1	42	0	Pendiente de la recta por (0, 0) y (3, 15)	5
+ic-geometria	1	42	1	Coordenada x del punto medio entre (30, 0) y (36, 0)	33
+ic-geometria	1	42	2	Pendiente de la recta por (0, 0) y (4, 20)	5
+ic-geometria	1	42	3	Coordenada x del punto medio entre (38, 0) y (30, 0)	34
+ic-geometria	1	42	4	Pendiente de la recta por (0, 0) y (9, 72)	8
+ic-geometria	1	42	5	Coordenada x del punto medio entre (22, 0) y (8, 0)	15
+ic-geometria	1	x9	0	Pendiente de la recta por (0, 0) y (9, 54)	6
+ic-geometria	1	x9	1	Coordenada x del punto medio entre (40, 0) y (16, 0)	28
+ic-geometria	1	x9	2	Pendiente de la recta por (0, 0) y (8, 24)	3
+ic-geometria	1	x9	3	Coordenada x del punto medio entre (20, 0) y (6, 0)	13
+ic-geometria	1	x9	4	Pendiente de la recta por (0, 0) y (5, 10)	2
+ic-geometria	1	x9	5	Coordenada x del punto medio entre (40, 0) y (34, 0)	37
+ic-geometria	1	zz	0	Pendiente de la recta por (0, 0) y (6, 54)	9
+ic-geometria	1	zz	1	Coordenada x del punto medio entre (28, 0) y (20, 0)	24
+ic-geometria	1	zz	2	Pendiente de la recta por (0, 0) y (4, 32)	8
+ic-geometria	1	zz	3	Coordenada x del punto medio entre (26, 0) y (32, 0)	29
+ic-geometria	1	zz	4	Pendiente de la recta por (0, 0) y (3, 18)	6
+ic-geometria	1	zz	5	Coordenada x del punto medio entre (40, 0) y (26, 0)	33
+ic-geometria	2	a	0	Distancia entre (0, 0) y (12, 16)	20
+ic-geometria	2	a	1	Radio del círculo x² + y² = 25	5
+ic-geometria	2	a	2	Distancia entre (0, 0) y (12, 16)	20
+ic-geometria	2	a	3	Radio del círculo x² + y² = 4	2
+ic-geometria	2	a	4	Distancia entre (0, 0) y (27, 36)	45
+ic-geometria	2	a	5	Radio del círculo x² + y² = 81	9
+ic-geometria	2	b	0	Distancia entre (0, 0) y (18, 24)	30
+ic-geometria	2	b	1	Radio del círculo x² + y² = 81	9
+ic-geometria	2	b	2	Distancia entre (0, 0) y (3, 4)	5
+ic-geometria	2	b	3	Radio del círculo x² + y² = 121	11
+ic-geometria	2	b	4	Distancia entre (0, 0) y (18, 24)	30
+ic-geometria	2	b	5	Radio del círculo x² + y² = 100	10
+ic-geometria	2	semilla-ñ	0	Distancia entre (0, 0) y (9, 12)	15
+ic-geometria	2	semilla-ñ	1	Radio del círculo x² + y² = 49	7
+ic-geometria	2	semilla-ñ	2	Distancia entre (0, 0) y (15, 20)	25
+ic-geometria	2	semilla-ñ	3	Radio del círculo x² + y² = 81	9
+ic-geometria	2	semilla-ñ	4	Distancia entre (0, 0) y (12, 16)	20
+ic-geometria	2	semilla-ñ	5	Radio del círculo x² + y² = 49	7
+ic-geometria	2	42	0	Distancia entre (0, 0) y (21, 28)	35
+ic-geometria	2	42	1	Radio del círculo x² + y² = 25	5
+ic-geometria	2	42	2	Distancia entre (0, 0) y (9, 12)	15
+ic-geometria	2	42	3	Radio del círculo x² + y² = 25	5
+ic-geometria	2	42	4	Distancia entre (0, 0) y (15, 20)	25
+ic-geometria	2	42	5	Radio del círculo x² + y² = 25	5
+ic-geometria	2	x9	0	Radio del círculo x² + y² = 144	12
+ic-geometria	2	x9	1	Distancia entre (0, 0) y (15, 20)	25
+ic-geometria	2	x9	2	Radio del círculo x² + y² = 36	6
+ic-geometria	2	x9	3	Distancia entre (0, 0) y (9, 12)	15
+ic-geometria	2	x9	4	Radio del círculo x² + y² = 121	11
+ic-geometria	2	x9	5	Distancia entre (0, 0) y (18, 24)	30
+ic-geometria	2	zz	0	Radio del círculo x² + y² = 64	8
+ic-geometria	2	zz	1	Distancia entre (0, 0) y (6, 8)	10
+ic-geometria	2	zz	2	Radio del círculo x² + y² = 25	5
+ic-geometria	2	zz	3	Distancia entre (0, 0) y (15, 20)	25
+ic-geometria	2	zz	4	Radio del círculo x² + y² = 196	14
+ic-geometria	2	zz	5	Distancia entre (0, 0) y (24, 32)	40
+ic-geometria	3	a	0	Semieje mayor de x²/49 + y²/25 = 1	7
+ic-geometria	3	a	1	Ordenada del vértice de y = x² − 6x + 20	11
+ic-geometria	3	a	2	Semieje mayor de x²/100 + y²/16 = 1	10
+ic-geometria	3	a	3	Ordenada del vértice de y = x² − 8x + 11	-5
+ic-geometria	3	a	4	Semieje mayor de x²/81 + y²/4 = 1	9
+ic-geometria	3	a	5	Ordenada del vértice de y = x² − 8x + 13	-3
+ic-geometria	3	b	0	Semieje mayor de x²/64 + y²/9 = 1	8
+ic-geometria	3	b	1	Ordenada del vértice de y = x² − 6x + 6	-3
+ic-geometria	3	b	2	Semieje mayor de x²/49 + y²/9 = 1	7
+ic-geometria	3	b	3	Ordenada del vértice de y = x² − 6x + 5	-4
+ic-geometria	3	b	4	Semieje mayor de x²/36 + y²/9 = 1	6
+ic-geometria	3	b	5	Ordenada del vértice de y = x² − 4x + 14	10
+ic-geometria	3	semilla-ñ	0	Ordenada del vértice de y = x² − 2x + 13	12
+ic-geometria	3	semilla-ñ	1	Semieje mayor de x²/121 + y²/9 = 1	11
+ic-geometria	3	semilla-ñ	2	Ordenada del vértice de y = x² − 8x + 10	-6
+ic-geometria	3	semilla-ñ	3	Semieje mayor de x²/144 + y²/4 = 1	12
+ic-geometria	3	semilla-ñ	4	Ordenada del vértice de y = x² − 4x + 12	8
+ic-geometria	3	semilla-ñ	5	Semieje mayor de x²/81 + y²/4 = 1	9
+ic-geometria	3	42	0	Semieje mayor de x²/64 + y²/25 = 1	8
+ic-geometria	3	42	1	Ordenada del vértice de y = x² − 8x + 13	-3
+ic-geometria	3	42	2	Semieje mayor de x²/100 + y²/9 = 1	10
+ic-geometria	3	42	3	Ordenada del vértice de y = x² − 6x + 11	2
+ic-geometria	3	42	4	Semieje mayor de x²/64 + y²/4 = 1	8
+ic-geometria	3	42	5	Ordenada del vértice de y = x² − 6x + 2	-7
+ic-geometria	3	x9	0	Ordenada del vértice de y = x² − 12x + 7	-29
+ic-geometria	3	x9	1	Semieje mayor de x²/36 + y²/4 = 1	6
+ic-geometria	3	x9	2	Ordenada del vértice de y = x² − 12x + 20	-16
+ic-geometria	3	x9	3	Semieje mayor de x²/49 + y²/16 = 1	7
+ic-geometria	3	x9	4	Ordenada del vértice de y = x² − 2x + 12	11
+ic-geometria	3	x9	5	Semieje mayor de x²/100 + y²/9 = 1	10
+ic-geometria	3	zz	0	Ordenada del vértice de y = x² − 6x + 11	2
+ic-geometria	3	zz	1	Semieje mayor de x²/121 + y²/4 = 1	11
+ic-geometria	3	zz	2	Ordenada del vértice de y = x² − 10x + 11	-14
+ic-geometria	3	zz	3	Semieje mayor de x²/144 + y²/25 = 1	12
+ic-geometria	3	zz	4	Ordenada del vértice de y = x² − 10x + 20	-5
+ic-geometria	3	zz	5	Semieje mayor de x²/64 + y²/4 = 1	8
+ic-fisica	1	a	0	Fuerza (N) para acelerar 3 kg a 3 m/s²	9
+ic-fisica	1	a	1	Recorres 16 m en 8 s. Velocidad en m/s	2
+ic-fisica	1	a	2	Fuerza (N) para acelerar 3 kg a 4 m/s²	12
+ic-fisica	1	a	3	Recorres 42 m en 6 s. Velocidad en m/s	7
+ic-fisica	1	a	4	Fuerza (N) para acelerar 8 kg a 6 m/s²	48
+ic-fisica	1	a	5	Recorres 40 m en 5 s. Velocidad en m/s	8
+ic-fisica	1	b	0	Fuerza (N) para acelerar 9 kg a 8 m/s²	72
+ic-fisica	1	b	1	Recorres 20 m en 4 s. Velocidad en m/s	5
+ic-fisica	1	b	2	Fuerza (N) para acelerar 4 kg a 2 m/s²	8
+ic-fisica	1	b	3	Recorres 35 m en 7 s. Velocidad en m/s	5
+ic-fisica	1	b	4	Fuerza (N) para acelerar 4 kg a 7 m/s²	28
+ic-fisica	1	b	5	Recorres 16 m en 2 s. Velocidad en m/s	8
+ic-fisica	1	semilla-ñ	0	Recorres 8 m en 4 s. Velocidad en m/s	2
+ic-fisica	1	semilla-ñ	1	Fuerza (N) para acelerar 8 kg a 9 m/s²	72
+ic-fisica	1	semilla-ñ	2	Recorres 6 m en 3 s. Velocidad en m/s	2
+ic-fisica	1	semilla-ñ	3	Fuerza (N) para acelerar 9 kg a 4 m/s²	36
+ic-fisica	1	semilla-ñ	4	Recorres 42 m en 7 s. Velocidad en m/s	6
+ic-fisica	1	semilla-ñ	5	Fuerza (N) para acelerar 4 kg a 4 m/s²	16
+ic-fisica	1	42	0	Fuerza (N) para acelerar 3 kg a 6 m/s²	18
+ic-fisica	1	42	1	Recorres 45 m en 5 s. Velocidad en m/s	9
+ic-fisica	1	42	2	Fuerza (N) para acelerar 7 kg a 4 m/s²	28
+ic-fisica	1	42	3	Recorres 56 m en 8 s. Velocidad en m/s	7
+ic-fisica	1	42	4	Fuerza (N) para acelerar 9 kg a 4 m/s²	36
+ic-fisica	1	42	5	Recorres 48 m en 6 s. Velocidad en m/s	8
+ic-fisica	1	x9	0	Fuerza (N) para acelerar 6 kg a 3 m/s²	18
+ic-fisica	1	x9	1	Recorres 25 m en 5 s. Velocidad en m/s	5
+ic-fisica	1	x9	2	Fuerza (N) para acelerar 6 kg a 4 m/s²	24
+ic-fisica	1	x9	3	Recorres 30 m en 5 s. Velocidad en m/s	6
+ic-fisica	1	x9	4	Fuerza (N) para acelerar 5 kg a 7 m/s²	35
+ic-fisica	1	x9	5	Recorres 35 m en 7 s. Velocidad en m/s	5
+ic-fisica	1	zz	0	Recorres 28 m en 4 s. Velocidad en m/s	7
+ic-fisica	1	zz	1	Fuerza (N) para acelerar 5 kg a 3 m/s²	15
+ic-fisica	1	zz	2	Recorres 16 m en 8 s. Velocidad en m/s	2
+ic-fisica	1	zz	3	Fuerza (N) para acelerar 8 kg a 2 m/s²	16
+ic-fisica	1	zz	4	Recorres 54 m en 9 s. Velocidad en m/s	6
+ic-fisica	1	zz	5	Fuerza (N) para acelerar 9 kg a 3 m/s²	27
+ic-fisica	2	a	0	Desde el reposo con 12 m/s², distancia en 4 s (m)	96
+ic-fisica	2	a	1	Trabajo (J) de 25 N a lo largo de 5 m	125
+ic-fisica	2	a	2	Desde el reposo con 12 m/s², distancia en 3 s (m)	54
+ic-fisica	2	a	3	Trabajo (J) de 15 N a lo largo de 25 m	375
+ic-fisica	2	a	4	Desde el reposo con 10 m/s², distancia en 3 s (m)	45
+ic-fisica	2	a	5	Trabajo (J) de 29 N a lo largo de 25 m	725
+ic-fisica	2	b	0	Trabajo (J) de 24 N a lo largo de 9 m	216
+ic-fisica	2	b	1	Desde el reposo con 6 m/s², distancia en 8 s (m)	192
+ic-fisica	2	b	2	Trabajo (J) de 9 N a lo largo de 21 m	189
+ic-fisica	2	b	3	Desde el reposo con 8 m/s², distancia en 4 s (m)	64
+ic-fisica	2	b	4	Trabajo (J) de 20 N a lo largo de 14 m	280
+ic-fisica	2	b	5	Desde el reposo con 10 m/s², distancia en 7 s (m)	245
+ic-fisica	2	semilla-ñ	0	Desde el reposo con 6 m/s², distancia en 2 s (m)	12
+ic-fisica	2	semilla-ñ	1	Trabajo (J) de 29 N a lo largo de 28 m	812
+ic-fisica	2	semilla-ñ	2	Desde el reposo con 2 m/s², distancia en 3 s (m)	9
+ic-fisica	2	semilla-ñ	3	Trabajo (J) de 4 N a lo largo de 20 m	80
+ic-fisica	2	semilla-ñ	4	Desde el reposo con 10 m/s², distancia en 2 s (m)	20
+ic-fisica	2	semilla-ñ	5	Trabajo (J) de 11 N a lo largo de 24 m	264
+ic-fisica	2	42	0	Desde el reposo con 8 m/s², distancia en 2 s (m)	16
+ic-fisica	2	42	1	Trabajo (J) de 8 N a lo largo de 5 m	40
+ic-fisica	2	42	2	Desde el reposo con 12 m/s², distancia en 2 s (m)	24
+ic-fisica	2	42	3	Trabajo (J) de 22 N a lo largo de 17 m	374
+ic-fisica	2	42	4	Desde el reposo con 2 m/s², distancia en 8 s (m)	64
+ic-fisica	2	42	5	Trabajo (J) de 24 N a lo largo de 6 m	144
+ic-fisica	2	x9	0	Trabajo (J) de 25 N a lo largo de 7 m	175
+ic-fisica	2	x9	1	Desde el reposo con 6 m/s², distancia en 8 s (m)	192
+ic-fisica	2	x9	2	Trabajo (J) de 20 N a lo largo de 26 m	520
+ic-fisica	2	x9	3	Desde el reposo con 10 m/s², distancia en 9 s (m)	405
+ic-fisica	2	x9	4	Trabajo (J) de 25 N a lo largo de 27 m	675
+ic-fisica	2	x9	5	Desde el reposo con 2 m/s², distancia en 2 s (m)	4
+ic-fisica	2	zz	0	Trabajo (J) de 13 N a lo largo de 20 m	260
+ic-fisica	2	zz	1	Desde el reposo con 8 m/s², distancia en 5 s (m)	100
+ic-fisica	2	zz	2	Trabajo (J) de 17 N a lo largo de 23 m	391
+ic-fisica	2	zz	3	Desde el reposo con 4 m/s², distancia en 2 s (m)	8
+ic-fisica	2	zz	4	Trabajo (J) de 17 N a lo largo de 4 m	68
+ic-fisica	2	zz	5	Desde el reposo con 2 m/s², distancia en 9 s (m)	81
+ic-fisica	3	a	0	Voltaje (V) con 13 A en 10 Ω	130
+ic-fisica	3	a	1	Energía cinética (J) de 2 kg a 8 m/s	64
+ic-fisica	3	a	2	Voltaje (V) con 22 A en 10 Ω	220
+ic-fisica	3	a	3	Energía cinética (J) de 4 kg a 2 m/s	8
+ic-fisica	3	a	4	Voltaje (V) con 16 A en 9 Ω	144
+ic-fisica	3	a	5	Energía cinética (J) de 12 kg a 3 m/s	54
+ic-fisica	3	b	0	Energía cinética (J) de 8 kg a 8 m/s	256
+ic-fisica	3	b	1	Voltaje (V) con 8 A en 21 Ω	168
+ic-fisica	3	b	2	Energía cinética (J) de 14 kg a 8 m/s	448
+ic-fisica	3	b	3	Voltaje (V) con 6 A en 23 Ω	138
+ic-fisica	3	b	4	Energía cinética (J) de 4 kg a 9 m/s	162
+ic-fisica	3	b	5	Voltaje (V) con 16 A en 6 Ω	96
+ic-fisica	3	semilla-ñ	0	Energía cinética (J) de 18 kg a 11 m/s	1089
+ic-fisica	3	semilla-ñ	1	Voltaje (V) con 3 A en 2 Ω	6
+ic-fisica	3	semilla-ñ	2	Energía cinética (J) de 12 kg a 6 m/s	216
+ic-fisica	3	semilla-ñ	3	Voltaje (V) con 4 A en 21 Ω	84
+ic-fisica	3	semilla-ñ	4	Energía cinética (J) de 18 kg a 4 m/s	144
+ic-fisica	3	semilla-ñ	5	Voltaje (V) con 6 A en 12 Ω	72
+ic-fisica	3	42	0	Voltaje (V) con 6 A en 3 Ω	18
+ic-fisica	3	42	1	Energía cinética (J) de 8 kg a 9 m/s	324
+ic-fisica	3	42	2	Voltaje (V) con 18 A en 7 Ω	126
+ic-fisica	3	42	3	Energía cinética (J) de 16 kg a 10 m/s	800
+ic-fisica	3	42	4	Voltaje (V) con 13 A en 18 Ω	234
+ic-fisica	3	42	5	Energía cinética (J) de 2 kg a 5 m/s	25
+ic-fisica	3	x9	0	Energía cinética (J) de 18 kg a 4 m/s	144
+ic-fisica	3	x9	1	Voltaje (V) con 22 A en 18 Ω	396
+ic-fisica	3	x9	2	Energía cinética (J) de 14 kg a 2 m/s	28
+ic-fisica	3	x9	3	Voltaje (V) con 4 A en 4 Ω	16
+ic-fisica	3	x9	4	Energía cinética (J) de 14 kg a 2 m/s	28
+ic-fisica	3	x9	5	Voltaje (V) con 25 A en 14 Ω	350
+ic-fisica	3	zz	0	Energía cinética (J) de 6 kg a 4 m/s	48
+ic-fisica	3	zz	1	Voltaje (V) con 20 A en 20 Ω	400
+ic-fisica	3	zz	2	Energía cinética (J) de 12 kg a 5 m/s	150
+ic-fisica	3	zz	3	Voltaje (V) con 4 A en 20 Ω	80
+ic-fisica	3	zz	4	Energía cinética (J) de 6 kg a 4 m/s	48
+ic-fisica	3	zz	5	Voltaje (V) con 24 A en 9 Ω	216
+ic-programacion	1	a	0	x = 29; x += 23. ¿Cuánto vale x?	52
+ic-programacion	1	a	1	¿Cuánto es 76 % 2? (residuo)	0
+ic-programacion	1	a	2	x = 12; x += 31. ¿Cuánto vale x?	43
+ic-programacion	1	a	3	¿Cuánto es 57 % 4? (residuo)	1
+ic-programacion	1	a	4	x = 18; x += 13. ¿Cuánto vale x?	31
+ic-programacion	1	a	5	¿Cuánto es 23 % 7? (residuo)	2
+ic-programacion	1	b	0	¿Cuánto es 40 % 7? (residuo)	5
+ic-programacion	1	b	1	x = 7; x += 34. ¿Cuánto vale x?	41
+ic-programacion	1	b	2	¿Cuánto es 81 % 4? (residuo)	1
+ic-programacion	1	b	3	x = 31; x += 38. ¿Cuánto vale x?	69
+ic-programacion	1	b	4	¿Cuánto es 69 % 8? (residuo)	5
+ic-programacion	1	b	5	x = 31; x += 6. ¿Cuánto vale x?	37
+ic-programacion	1	semilla-ñ	0	x = 23; x += 21. ¿Cuánto vale x?	44
+ic-programacion	1	semilla-ñ	1	¿Cuánto es 67 % 7? (residuo)	4
+ic-programacion	1	semilla-ñ	2	x = 5; x += 35. ¿Cuánto vale x?	40
+ic-programacion	1	semilla-ñ	3	¿Cuánto es 72 % 2? (residuo)	0
+ic-programacion	1	semilla-ñ	4	x = 33; x += 25. ¿Cuánto vale x?	58
+ic-programacion	1	semilla-ñ	5	¿Cuánto es 43 % 9? (residuo)	7
+ic-programacion	1	42	0	x = 27; x += 39. ¿Cuánto vale x?	66
+ic-programacion	1	42	1	¿Cuánto es 21 % 6? (residuo)	3
+ic-programacion	1	42	2	x = 29; x += 20. ¿Cuánto vale x?	49
+ic-programacion	1	42	3	¿Cuánto es 76 % 6? (residuo)	4
+ic-programacion	1	42	4	x = 37; x += 35. ¿Cuánto vale x?	72
+ic-programacion	1	42	5	¿Cuánto es 38 % 9? (residuo)	2
+ic-programacion	1	x9	0	x = 2; x += 18. ¿Cuánto vale x?	20
+ic-programacion	1	x9	1	¿Cuánto es 65 % 7? (residuo)	2
+ic-programacion	1	x9	2	x = 34; x += 21. ¿Cuánto vale x?	55
+ic-programacion	1	x9	3	¿Cuánto es 68 % 2? (residuo)	0
+ic-programacion	1	x9	4	x = 6; x += 7. ¿Cuánto vale x?	13
+ic-programacion	1	x9	5	¿Cuánto es 18 % 2? (residuo)	0
+ic-programacion	1	zz	0	x = 20; x += 29. ¿Cuánto vale x?	49
+ic-programacion	1	zz	1	¿Cuánto es 63 % 9? (residuo)	0
+ic-programacion	1	zz	2	x = 22; x += 28. ¿Cuánto vale x?	50
+ic-programacion	1	zz	3	¿Cuánto es 52 % 5? (residuo)	2
+ic-programacion	1	zz	4	x = 37; x += 28. ¿Cuánto vale x?	65
+ic-programacion	1	zz	5	¿Cuánto es 21 % 8? (residuo)	5
+ic-programacion	2	a	0	s = 0; para i de 1 a 13: s += i. ¿s?	91
+ic-programacion	2	a	1	División entera 379 // 9	42
+ic-programacion	2	a	2	s = 0; para i de 1 a 13: s += i. ¿s?	91
+ic-programacion	2	a	3	División entera 205 // 4	51
+ic-programacion	2	a	4	s = 0; para i de 1 a 21: s += i. ¿s?	231
+ic-programacion	2	a	5	División entera 94 // 4	23
+ic-programacion	2	b	0	s = 0; para i de 1 a 11: s += i. ¿s?	66
+ic-programacion	2	b	1	División entera 377 // 6	62
+ic-programacion	2	b	2	s = 0; para i de 1 a 14: s += i. ¿s?	105
+ic-programacion	2	b	3	División entera 176 // 4	44
+ic-programacion	2	b	4	s = 0; para i de 1 a 4: s += i. ¿s?	10
+ic-programacion	2	b	5	División entera 161 // 8	20
+ic-programacion	2	semilla-ñ	0	s = 0; para i de 1 a 14: s += i. ¿s?	105
+ic-programacion	2	semilla-ñ	1	División entera 291 // 9	32
+ic-programacion	2	semilla-ñ	2	s = 0; para i de 1 a 17: s += i. ¿s?	153
+ic-programacion	2	semilla-ñ	3	División entera 250 // 6	41
+ic-programacion	2	semilla-ñ	4	s = 0; para i de 1 a 27: s += i. ¿s?	378
+ic-programacion	2	semilla-ñ	5	División entera 196 // 8	24
+ic-programacion	2	42	0	s = 0; para i de 1 a 23: s += i. ¿s?	276
+ic-programacion	2	42	1	División entera 205 // 7	29
+ic-programacion	2	42	2	s = 0; para i de 1 a 24: s += i. ¿s?	300
+ic-programacion	2	42	3	División entera 231 // 5	46
+ic-programacion	2	42	4	s = 0; para i de 1 a 16: s += i. ¿s?	136
+ic-programacion	2	42	5	División entera 325 // 8	40
+ic-programacion	2	x9	0	División entera 85 // 9	9
+ic-programacion	2	x9	1	s = 0; para i de 1 a 20: s += i. ¿s?	210
+ic-programacion	2	x9	2	División entera 143 // 7	20
+ic-programacion	2	x9	3	s = 0; para i de 1 a 17: s += i. ¿s?	153
+ic-programacion	2	x9	4	División entera 175 // 3	58
+ic-programacion	2	x9	5	s = 0; para i de 1 a 7: s += i. ¿s?	28
+ic-programacion	2	zz	0	División entera 67 // 9	7
+ic-programacion	2	zz	1	s = 0; para i de 1 a 30: s += i. ¿s?	465
+ic-programacion	2	zz	2	División entera 268 // 7	38
+ic-programacion	2	zz	3	s = 0; para i de 1 a 28: s += i. ¿s?	406
+ic-programacion	2	zz	4	División entera 307 // 7	43
+ic-programacion	2	zz	5	s = 0; para i de 1 a 25: s += i. ¿s?	325
+ic-programacion	3	a	0	f(n) = n·f(n−1), f(1) = 1. ¿f(7)?	5040
+ic-programacion	3	a	1	Iteraciones de dos ciclos anidados de 14 y 8	112
+ic-programacion	3	a	2	f(n) = n·f(n−1), f(1) = 1. ¿f(6)?	720
+ic-programacion	3	a	3	Iteraciones de dos ciclos anidados de 25 y 15	375
+ic-programacion	3	a	4	f(n) = n·f(n−1), f(1) = 1. ¿f(6)?	720
+ic-programacion	3	a	5	Iteraciones de dos ciclos anidados de 17 y 9	153
+ic-programacion	3	b	0	Iteraciones de dos ciclos anidados de 22 y 23	506
+ic-programacion	3	b	1	f(n) = n·f(n−1), f(1) = 1. ¿f(7)?	5040
+ic-programacion	3	b	2	Iteraciones de dos ciclos anidados de 10 y 28	280
+ic-programacion	3	b	3	f(n) = n·f(n−1), f(1) = 1. ¿f(5)?	120
+ic-programacion	3	b	4	Iteraciones de dos ciclos anidados de 7 y 26	182
+ic-programacion	3	b	5	f(n) = n·f(n−1), f(1) = 1. ¿f(7)?	5040
+ic-programacion	3	semilla-ñ	0	Iteraciones de dos ciclos anidados de 21 y 17	357
+ic-programacion	3	semilla-ñ	1	f(n) = n·f(n−1), f(1) = 1. ¿f(4)?	24
+ic-programacion	3	semilla-ñ	2	Iteraciones de dos ciclos anidados de 21 y 10	210
+ic-programacion	3	semilla-ñ	3	f(n) = n·f(n−1), f(1) = 1. ¿f(9)?	362880
+ic-programacion	3	semilla-ñ	4	Iteraciones de dos ciclos anidados de 10 y 22	220
+ic-programacion	3	semilla-ñ	5	f(n) = n·f(n−1), f(1) = 1. ¿f(6)?	720
+ic-programacion	3	42	0	Iteraciones de dos ciclos anidados de 20 y 5	100
+ic-programacion	3	42	1	f(n) = n·f(n−1), f(1) = 1. ¿f(9)?	362880
+ic-programacion	3	42	2	Iteraciones de dos ciclos anidados de 18 y 8	144
+ic-programacion	3	42	3	f(n) = n·f(n−1), f(1) = 1. ¿f(8)?	40320
+ic-programacion	3	42	4	Iteraciones de dos ciclos anidados de 17 y 10	170
+ic-programacion	3	42	5	f(n) = n·f(n−1), f(1) = 1. ¿f(9)?	362880
+ic-programacion	3	x9	0	Iteraciones de dos ciclos anidados de 19 y 9	171
+ic-programacion	3	x9	1	f(n) = n·f(n−1), f(1) = 1. ¿f(6)?	720
+ic-programacion	3	x9	2	Iteraciones de dos ciclos anidados de 6 y 10	60
+ic-programacion	3	x9	3	f(n) = n·f(n−1), f(1) = 1. ¿f(5)?	120
+ic-programacion	3	x9	4	Iteraciones de dos ciclos anidados de 20 y 8	160
+ic-programacion	3	x9	5	f(n) = n·f(n−1), f(1) = 1. ¿f(8)?	40320
+ic-programacion	3	zz	0	f(n) = n·f(n−1), f(1) = 1. ¿f(9)?	362880
+ic-programacion	3	zz	1	Iteraciones de dos ciclos anidados de 18 y 14	252
+ic-programacion	3	zz	2	f(n) = n·f(n−1), f(1) = 1. ¿f(8)?	40320
+ic-programacion	3	zz	3	Iteraciones de dos ciclos anidados de 16 y 28	448
+ic-programacion	3	zz	4	f(n) = n·f(n−1), f(1) = 1. ¿f(6)?	720
+ic-programacion	3	zz	5	Iteraciones de dos ciclos anidados de 22 y 15	330
+ic-lineal	1	a	0	(9, 2) · (6, 4)	62
+ic-lineal	1	a	1	Traza de [[23, 1], [1, 20]]	43
+ic-lineal	1	a	2	(4, 3) · (6, 6)	42
+ic-lineal	1	a	3	Traza de [[2, 1], [1, 1]]	3
+ic-lineal	1	a	4	(9, 3) · (5, 4)	57
+ic-lineal	1	a	5	Traza de [[25, 1], [1, 27]]	52
+ic-lineal	1	b	0	Traza de [[28, 1], [1, 6]]	34
+ic-lineal	1	b	1	(2, 2) · (6, 7)	26
+ic-lineal	1	b	2	Traza de [[10, 1], [1, 5]]	15
+ic-lineal	1	b	3	(7, 5) · (6, 5)	67
+ic-lineal	1	b	4	Traza de [[8, 1], [1, 12]]	20
+ic-lineal	1	b	5	(5, 6) · (3, 4)	39
+ic-lineal	1	semilla-ñ	0	(5, 4) · (5, 7)	53
+ic-lineal	1	semilla-ñ	1	Traza de [[16, 1], [1, 20]]	36
+ic-lineal	1	semilla-ñ	2	(4, 9) · (4, 7)	79
+ic-lineal	1	semilla-ñ	3	Traza de [[24, 1], [1, 25]]	49
+ic-lineal	1	semilla-ñ	4	(9, 9) · (5, 6)	99
+ic-lineal	1	semilla-ñ	5	Traza de [[16, 1], [1, 11]]	27
+ic-lineal	1	42	0	(3, 9) · (7, 6)	75
+ic-lineal	1	42	1	Traza de [[27, 1], [1, 22]]	49
+ic-lineal	1	42	2	(3, 5) · (9, 5)	52
+ic-lineal	1	42	3	Traza de [[7, 1], [1, 20]]	27
+ic-lineal	1	42	4	(3, 4) · (6, 3)	30
+ic-lineal	1	42	5	Traza de [[15, 1], [1, 7]]	22
+ic-lineal	1	x9	0	(9, 3) · (3, 7)	48
+ic-lineal	1	x9	1	Traza de [[20, 1], [1, 26]]	46
+ic-lineal	1	x9	2	(8, 9) · (6, 2)	66
+ic-lineal	1	x9	3	Traza de [[10, 1], [1, 5]]	15
+ic-lineal	1	x9	4	(3, 7) · (5, 6)	57
+ic-lineal	1	x9	5	Traza de [[1, 1], [1, 16]]	17
+ic-lineal	1	zz	0	Traza de [[21, 1], [1, 11]]	32
+ic-lineal	1	zz	1	(2, 2) · (6, 5)	22
+ic-lineal	1	zz	2	Traza de [[8, 1], [1, 4]]	12
+ic-lineal	1	zz	3	(7, 4) · (3, 4)	37
+ic-lineal	1	zz	4	Traza de [[20, 1], [1, 6]]	26
+ic-lineal	1	zz	5	(8, 5) · (8, 2)	74
+ic-lineal	2	a	0	x + y = 25, x − y = 21. ¿x?	23
+ic-lineal	2	a	1	det [[6, 6], [7, 4]]	-18
+ic-lineal	2	a	2	x + y = 21, x − y = 13. ¿x?	17
+ic-lineal	2	a	3	det [[4, 9], [8, 3]]	-60
+ic-lineal	2	a	4	x + y = 30, x − y = 26. ¿x?	28
+ic-lineal	2	a	5	det [[8, 3], [7, 2]]	-5
+ic-lineal	2	b	0	det [[3, 2], [4, 4]]	4
+ic-lineal	2	b	1	x + y = 19, x − y = 17. ¿x?	18
+ic-lineal	2	b	2	det [[7, 5], [9, 4]]	-17
+ic-lineal	2	b	3	x + y = 11, x − y = 3. ¿x?	7
+ic-lineal	2	b	4	det [[4, 4], [7, 4]]	-12
+ic-lineal	2	b	5	x + y = 10, x − y = 6. ¿x?	8
+ic-lineal	2	semilla-ñ	0	x + y = 7, x − y = 3. ¿x?	5
+ic-lineal	2	semilla-ñ	1	det [[9, 2], [3, 7]]	57
+ic-lineal	2	semilla-ñ	2	x + y = 27, x − y = 19. ¿x?	23
+ic-lineal	2	semilla-ñ	3	det [[2, 3], [7, 3]]	-15
+ic-lineal	2	semilla-ñ	4	x + y = 28, x − y = 20. ¿x?	24
+ic-lineal	2	semilla-ñ	5	det [[4, 4], [8, 3]]	-20
+ic-lineal	2	42	0	x + y = 11, x − y = 3. ¿x?	7
+ic-lineal	2	42	1	det [[8, 3], [4, 2]]	4
+ic-lineal	2	42	2	x + y = 13, x − y = 5. ¿x?	9
+ic-lineal	2	42	3	det [[2, 4], [2, 7]]	6
+ic-lineal	2	42	4	x + y = 17, x − y = 15. ¿x?	16
+ic-lineal	2	42	5	det [[8, 8], [3, 7]]	32
+ic-lineal	2	x9	0	det [[7, 5], [9, 3]]	-24
+ic-lineal	2	x9	1	x + y = 29, x − y = 21. ¿x?	25
+ic-lineal	2	x9	2	det [[5, 9], [8, 7]]	-37
+ic-lineal	2	x9	3	x + y = 20, x − y = 18. ¿x?	19
+ic-lineal	2	x9	4	det [[2, 6], [9, 3]]	-48
+ic-lineal	2	x9	5	x + y = 15, x − y = 11. ¿x?	13
+ic-lineal	2	zz	0	det [[6, 5], [4, 3]]	-2
+ic-lineal	2	zz	1	x + y = 27, x − y = 23. ¿x?	25
+ic-lineal	2	zz	2	det [[4, 8], [4, 6]]	-8
+ic-lineal	2	zz	3	x + y = 17, x − y = 11. ¿x?	14
+ic-lineal	2	zz	4	det [[5, 7], [5, 3]]	-20
+ic-lineal	2	zz	5	x + y = 22, x − y = 14. ¿x?	18
+ic-lineal	3	a	0	Mayor valor propio de [[6, 5], [5, 6]]	11
+ic-lineal	3	a	1	A es 3×3 y det A = 16. det(2A) = ?	128
+ic-lineal	3	a	2	Mayor valor propio de [[9, 3], [3, 9]]	12
+ic-lineal	3	a	3	A es 3×3 y det A = 17. det(2A) = ?	136
+ic-lineal	3	a	4	Mayor valor propio de [[6, 6], [6, 6]]	12
+ic-lineal	3	a	5	A es 3×3 y det A = 11. det(2A) = ?	88
+ic-lineal	3	b	0	Mayor valor propio de [[2, 7], [7, 2]]	9
+ic-lineal	3	b	1	A es 3×3 y det A = 33. det(2A) = ?	264
+ic-lineal	3	b	2	Mayor valor propio de [[9, 2], [2, 9]]	11
+ic-lineal	3	b	3	A es 3×3 y det A = 23. det(2A) = ?	184
+ic-lineal	3	b	4	Mayor valor propio de [[4, 6], [6, 4]]	10
+ic-lineal	3	b	5	A es 3×3 y det A = 6. det(2A) = ?	48
+ic-lineal	3	semilla-ñ	0	A es 3×3 y det A = 30. det(2A) = ?	240
+ic-lineal	3	semilla-ñ	1	Mayor valor propio de [[8, 3], [3, 8]]	11
+ic-lineal	3	semilla-ñ	2	A es 3×3 y det A = 5. det(2A) = ?	40
+ic-lineal	3	semilla-ñ	3	Mayor valor propio de [[2, 5], [5, 2]]	7
+ic-lineal	3	semilla-ñ	4	A es 3×3 y det A = 7. det(2A) = ?	56
+ic-lineal	3	semilla-ñ	5	Mayor valor propio de [[4, 9], [9, 4]]	13
+ic-lineal	3	42	0	A es 3×3 y det A = 25. det(2A) = ?	200
+ic-lineal	3	42	1	Mayor valor propio de [[2, 2], [2, 2]]	4
+ic-lineal	3	42	2	A es 3×3 y det A = 9. det(2A) = ?	72
+ic-lineal	3	42	3	Mayor valor propio de [[6, 5], [5, 6]]	11
+ic-lineal	3	42	4	A es 3×3 y det A = 39. det(2A) = ?	312
+ic-lineal	3	42	5	Mayor valor propio de [[3, 6], [6, 3]]	9
+ic-lineal	3	x9	0	A es 3×3 y det A = 16. det(2A) = ?	128
+ic-lineal	3	x9	1	Mayor valor propio de [[6, 4], [4, 6]]	10
+ic-lineal	3	x9	2	A es 3×3 y det A = 28. det(2A) = ?	224
+ic-lineal	3	x9	3	Mayor valor propio de [[6, 8], [8, 6]]	14
+ic-lineal	3	x9	4	A es 3×3 y det A = 36. det(2A) = ?	288
+ic-lineal	3	x9	5	Mayor valor propio de [[9, 9], [9, 9]]	18
+ic-lineal	3	zz	0	A es 3×3 y det A = 14. det(2A) = ?	112
+ic-lineal	3	zz	1	Mayor valor propio de [[2, 4], [4, 2]]	6
+ic-lineal	3	zz	2	A es 3×3 y det A = 23. det(2A) = ?	184
+ic-lineal	3	zz	3	Mayor valor propio de [[9, 8], [8, 9]]	17
+ic-lineal	3	zz	4	A es 3×3 y det A = 18. det(2A) = ?	144
+ic-lineal	3	zz	5	Mayor valor propio de [[9, 4], [4, 9]]	13

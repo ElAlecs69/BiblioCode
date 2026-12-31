@@ -7,7 +7,10 @@ PROG.forEach((s,i)=>{lessons[`prog${i+1}`]=s.ex.map(Q);lessons[`boss-pr${i+1}`]=
 // Cada ejercicio con datos se prueba con entradas al azar: imprimir un resultado fijo no basta.
 const n=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),list=(k=5)=>Array.from({length:k},()=>n(1,90));
 const range=k=>Array.from({length:k},(_,i)=>i+1);
-const T=(q,make)=>[q,Array.from({length:3},()=>{const [input,out]=make();return [input.join('\n')+'\n',String(out)]})];
+const T=(q,make)=>{
+  const cases=Array.from({length:3},()=>{const [input,out]=make();return [input.join('\n')+'\n',String(out)]});
+  return [`${q} Datos: ${cases[0][0].trim().split('\n').join(', ')}.`,cases];
+};
 const CODE=[
  [['Muestra: Hola, mundo','Hola, mundo'],['Muestra en tres líneas los pasos: entrada, proceso, salida','entrada\nproceso\nsalida'],T('Lee dos enteros (uno por línea) y muestra su suma.',()=>{const a=n(2,500),b=n(2,500);return [[a,b],a+b]})],
  [T('Lee dos enteros y muestra su producto.',()=>{const a=n(3,40),b=n(3,40);return [[a,b],a*b]}),T('Lee dos enteros a y b y muestra el cociente entero de a entre b.',()=>{const a=n(20,500),b=n(2,9);return [[a,b],Math.floor(a/b)]}),T('Lee dos enteros a y b y muestra el residuo de a entre b.',()=>{const a=n(20,500),b=n(2,9);return [[a,b],a%b]})],

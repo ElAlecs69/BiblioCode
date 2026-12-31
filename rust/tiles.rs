@@ -54,3 +54,37 @@ pub unsafe extern "C" fn tiles(list: *const i32, n: usize, buf: *mut u32, w: i32
         }
     }
 }
+
+/// Dificultad adaptativa: 1 (mínima) a 3 (máxima).
+#[no_mangle]
+pub extern "C" fn next_level(level: i32, good: i32, first: i32, ms: i32, limit: i32, lives: i32) -> i32 {
+    if lives <= 1 { return 1; }
+    if good == 0 { return (level - 1).max(1); }
+    if first != 0 && ms <= limit { 3 } else { level }
+}
+
+// ---- Cuaderno: trazo del lápiz sobre una hoja blanca ----
+const PW: usize = 480;
+const PH: usize = 640;
+static mut PAD: [u32; PW * PH] = [0; PW * PH];
+
+unsafe fn pad() -> Canvas<'static> {
+    Canvas { px: core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(PAD) as *mut u32, PW * PH), w: PW as i32, h: PH as i32 }
+}
+#[no_mangle]
+pub unsafe extern "C" fn pad_clear() -> *const u32 {
+    let c = pad();
+    c.px.fill(0xffff_ffff);
+    c.px.as_ptr()
+}
+#[no_mangle]
+pub unsafe extern "C" fn pad_line(x0: i32, y0: i32, x1: i32, y1: i32, erase: i32) {
+    let mut c = pad();
+    let (r, color) = if erase != 0 { (12, 0xffff_ffff) } else { (2, 0xff30_2010) };
+    let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+    for i in 0..=steps {
+        c.rect(x0 + (x1 - x0) * i / steps - r / 2, y0 + (y1 - y0) * i / steps - r / 2, r + 1, r + 1, color);
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn pad_ptr() -> *const u32 { core::ptr::addr_of!(PAD) as *const u32 }

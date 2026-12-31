@@ -56,5 +56,6 @@ Object.assign(S,{'pr-algoritmos':path([[-12,12],[-4,12],[-4,2],[4,2],[4,-8],[12,
 Object.assign(S,{'al-sistemas':gaDraw(t=>[t*24-12,(Math.floor(t*12)%3-1)*7]),
   'al-espacios':gaDraw(t=>t<.5?[-12+t*48,12-t*32]:[-12+(t-.5)*16,12-(t-.5)*48]),
   'al-propios':gaDraw(t=>[12*Math.cos(t*T2),6*Math.sin(t*T2)])});
+for(const k of ['matrices','ortogonal','det','svd','transform'])S['al-'+k]=S['al-sistemas'];
 export const SIGHTS=Object.keys(S);
 export const drawSight=(g,kind,x,by)=>S[kind]?.(g,x,by);

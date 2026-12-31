@@ -13,3 +13,10 @@ export function paintTiles(g,list,W,top,H){
   g.putImageData(new ImageData(new Uint8ClampedArray(wasm.memory.buffer,base,bytes),W,H),0,top);
   return true;
 }
+export const nextLevel=(level,good,first,ms,limit,lives)=>wasm?wasm.next_level(level,+good,+first,ms,limit,lives):level;
+// Hoja del cuaderno: los píxeles viven en la memoria de Rust.
+export const pad={w:480,h:640,
+  clear(){wasm?.pad_clear()},
+  line(x0,y0,x1,y1,erase){wasm?.pad_line(x0,y0,x1,y1,+erase)},
+  paint(g){if(!wasm)return;const p=wasm.pad_ptr();g.putImageData(new ImageData(new Uint8ClampedArray(wasm.memory.buffer,p,480*640*4),480,640),0,0)}
+};

@@ -523,7 +523,7 @@ Object.assign(MISCONCEPTIONS, { linear: 'creer que las matrices siempre conmutan
 EXTRA.linear = (seed, D, C) => {
   const k = seed % 5 + 2;
   Object.assign(D, { q: `A es 3×3 y det A = ${k}. ¿Cuánto vale det(2A)?`, options: [`${8 * k}`, `${2 * k}`, `${6 * k}`, `${4 * k}`], answer: `${8 * k}`, value: `${8 * k}`, why: 'Cada una de las 3 filas aporta un factor 2.' });
-  Object.assign(C, { q: `Una matriz 2×2 no nula N cumple N² = 0. ¿Cuál es la traza de N + ${k}I?`, options: [`${2 * k}`, `${k}`, '0', `${k * k}`], answer: `${2 * k}`, value: `${2 * k}`, why: 'N no es cero, pero su traza sí: sus valores propios son 0.' });
+  Object.assign(C, { q: `Una matriz 2×2 no nula N cumple N² = 0. ¿Cuál es la traza de N + ${k}I?`, options: [`${2 * k}`, `${k}`, '0', `${k * k + 1}`], answer: `${2 * k}`, value: `${2 * k}`, why: 'N no es cero, pero su traza sí: sus valores propios son 0.' });
 };
 
 const keys = Object.keys(lessons);

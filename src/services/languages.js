@@ -33,3 +33,9 @@ export const LANGUAGES={
   html:['HTML y CSS','html','<!-- El texto visible de la página es tu salida -->\n<p>Hola</p>']
 };
 export const normalizeOutput=s=>String(s??'').replace(/\r/g,'').split('\n').map(l=>l.trimEnd()).join('\n').trim();
+
+// Acepta mensajes de petición antes del resultado («Ingresa un número: 475»): deben terminar en «:» o «?».
+export const matchesOutput=(out,want)=>{
+  const o=normalizeOutput(out);
+  return o===want||(o.endsWith(want)&&/[:?]\s*$/.test(o.slice(0,-want.length)));
+};
