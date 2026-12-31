@@ -502,6 +502,7 @@ async fn war_history(State(app): State<App>, ConnectInfo(peer): Peer, headers: H
 
 pub fn router() -> Router<App> {
     Router::new()
+        .merge(social_routes::router())
         .route("/api/username-available", get(username_available))
         .route("/api/league", get(my_league))
         .route("/api/xp", post(add_xp).layer(DefaultBodyLimit::max(1024)))
@@ -533,3 +534,5 @@ pub fn router() -> Router<App> {
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/logout-all", post(logout_all))
 }
+
+mod social_routes;

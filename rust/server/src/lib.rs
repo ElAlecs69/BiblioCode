@@ -9,3 +9,5 @@ pub mod profile;
 pub mod sessions;
 pub mod xp;
 pub mod war;
+
+pub mod social;
