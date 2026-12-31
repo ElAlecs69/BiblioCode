@@ -1,3 +1,4 @@
+pub mod clans;
 pub mod config;
 pub mod db;
 pub mod google;

@@ -1,14 +1,14 @@
 //! Rutas de ingreso y sesión.
 use crate::{error, App};
 use axum::{
-    extract::{rejection::JsonRejection, ConnectInfo, DefaultBodyLimit, Query, State},
+    extract::{rejection::JsonRejection, ConnectInfo, DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use bibliocode_server::{google, league, profile, sessions, xp};
+use bibliocode_server::{clans, google, league, profile, sessions, xp};
 use bibliocode_server_lib::{errors::HttpError, validate};
 use std::collections::HashMap;
 use rand::{rngs::OsRng, RngCore};
@@ -306,12 +306,97 @@ async fn import_xp(State(app): State<App>, ConnectInfo(peer): Peer, headers: Hea
     Ok(Json(out).into_response())
 }
 
+// Sesión más límites de IP y de la ruta, para las rutas de clanes.
+async fn clan_user(app: &App, headers: &HeaderMap, peer: SocketAddr, name: &str, max: u32) -> Result<Uuid, Response> {
+    guard(app, headers, peer, &format!("{name}-ip"), app.cfg.rate_ip)?;
+    let (user, _, _) = session(app, headers).await?;
+    limit(app, format!("{name}:{user}"), max)?;
+    Ok(user)
+}
+
+fn clan_error(e: profile::CreateError) -> Response {
+    match e {
+        profile::CreateError::Http(e) => error(StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST), &e.code, &e.message),
+        profile::CreateError::Db(e) => internal(e),
+    }
+}
+
+fn clan_id(raw: &str) -> Result<Uuid, Response> {
+    Uuid::parse_str(raw).ok().filter(|_| raw.len() == 36)
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_id", "«id» no tiene un formato válido."))
+}
+
+async fn my_clan(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clans", 60).await?;
+    let id = clans::mine_id(&app.pool, user).await.map_err(internal)?;
+    Ok(Json(json!({ "id": id.map(|i| i.to_string()) })).into_response())
+}
+
+async fn list_clans(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-list", 90).await?;
+    let bad = |code: &str, message: &str| error(StatusCode::BAD_REQUEST, code, message);
+    let search = q.get("q").map_or("", |s| s.trim());
+    if search.encode_utf16().count() > 40 { return Err(bad("invalid_q", "«q» debe tener entre 0 y 40 caracteres.")); }
+    let number = |k: &str, default: i64| q.get(k).map_or(Some(default), |v| v.parse::<i64>().ok());
+    let size = number("limit", 30).filter(|n| (1..=60).contains(n)).ok_or_else(|| bad("invalid_limit", "«limit» debe ser un entero entre 1 y 60."))?;
+    let offset = number("offset", 0).filter(|n| (0..=5000).contains(n)).ok_or_else(|| bad("invalid_offset", "«offset» no es válido."))?;
+    let open = q.get("open").is_some_and(|v| v == "1");
+    let out = clans::list(&app.pool, user, search, open, offset, size).await.map_err(internal)?;
+    Ok(Json(out).into_response())
+}
+
+async fn create_clan(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    guard(&app, &headers, peer, "clan-create-ip", app.cfg.rate_ip)?;
+    let (user, _, _) = session(&app, &headers).await?;
+    app.limiter.hit(format!("clan-create:{user}"), 5, Duration::from_secs(3600))
+        .map_err(|_| error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Demasiadas peticiones. Espera un momento e inténtalo de nuevo."))?;
+    let bad = |code: &str, message: &str| error(StatusCode::BAD_REQUEST, code, message);
+    let Json(b) = body.map_err(|_| bad("invalid_body", "Petición no válida."))?;
+    let text = |k: &str| b[k].as_str().unwrap_or_default();
+    let name = validate::clan_name(text("name")).map_err(|e| bad(&e.code, &e.message))?;
+    let emoji = text("emoji").trim().to_string();
+    let pattern = regex::Regex::new(r"^[\p{Extended_Pictographic}\p{Emoji_Modifier}\x{200D}\x{FE0F}\x{1F1E6}-\x{1F1FF}]{1,8}$").map_err(internal)?;
+    if !pattern.is_match(&emoji) { return Err(bad("invalid_emoji", "Elige un emoji.")); }
+    let color = text("color").trim().to_string();
+    if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|c| c.is_ascii_hexdigit())) {
+        return Err(bad("invalid_color", "«color» no tiene un formato válido."));
+    }
+    let description = text("description").trim().to_string();
+    if description.encode_utf16().count() > 120 { return Err(bad("invalid_description", "«description» debe tener entre 0 y 120 caracteres.")); }
+    let out = clans::create(&app.pool, user, &clans::NewClan { name, description, emoji, color }).await.map_err(clan_error)?;
+    Ok(Json(out).into_response())
+}
+
+async fn clan_detail(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-view", 90).await?;
+    let out = clans::detail(&app.pool, user, clan_id(&id)?).await.map_err(internal)?
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "not_found", "Ese clan ya no existe."))?;
+    Ok(Json(out).into_response())
+}
+
+async fn join_clan(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-join", 20).await?;
+    clans::join(&app.pool, user, clan_id(&id)?).await.map_err(clan_error)?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+async fn leave_clan(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-leave", 60).await?;
+    let out = clans::leave(&app.pool, user).await.map_err(clan_error)?;
+    Ok(Json(out).into_response())
+}
+
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/username-available", get(username_available))
         .route("/api/league", get(my_league))
         .route("/api/xp", post(add_xp).layer(DefaultBodyLimit::max(1024)))
         .route("/api/xp/series", get(xp_series))
+        .route("/api/clans", get(list_clans).post(create_clan).layer(DefaultBodyLimit::max(2048)))
+        .route("/api/clans/mine", get(my_clan))
+        .route("/api/clans/leave", post(leave_clan))
+        .route("/api/clans/:id", get(clan_detail))
+        .route("/api/clans/:id/join", post(join_clan))
         .route("/api/xp/import", post(import_xp).layer(DefaultBodyLimit::max(128 * 1024)))
         .route("/api/profile/stats", axum::routing::put(put_stats).layer(DefaultBodyLimit::max(4096)))
         .route("/api/me", get(me))

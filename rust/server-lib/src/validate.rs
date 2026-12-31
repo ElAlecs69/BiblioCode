@@ -21,6 +21,15 @@ pub fn country(raw: &str) -> Result<String, HttpError> {
     if s.len() == 2 && COUNTRIES.split(' ').any(|c| c == s) { Ok(s) } else { Err(invalid("country", "País no válido.")) }
 }
 
+pub fn clan_name(raw: &str) -> Result<String, HttpError> {
+    let s = clean_name(raw);
+    let len = s.encode_utf16().count();
+    if raw.encode_utf16().count() > 80 || !(3..=24).contains(&len) || !s.chars().any(char::is_alphanumeric) {
+        return Err(invalid("name", "El nombre del clan debe tener entre 3 y 24 caracteres y alguna letra o número."));
+    }
+    Ok(s)
+}
+
 /// Solo comprueba la forma; la existencia se consulta en la base de datos.
 pub fn tz(raw: &str) -> Result<String, HttpError> {
     let s = raw.trim();
