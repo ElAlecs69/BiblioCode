@@ -21,6 +21,7 @@ pub struct Config {
     pub xp_max_batch: i64,
     pub xp_max_day: i64,
     pub courses: Vec<String>,
+    pub clan_coleaders: i64,
 }
 
 fn var(k: &str) -> Option<String> { env::var(k).ok().filter(|v| !v.is_empty()) }
@@ -48,6 +49,7 @@ impl Config {
             rate_user: num("RATE_USER_PER_MIN", 300),
             xp_max_batch: num("XP_MAX_PER_BATCH", 600),
             xp_max_day: num("XP_MAX_PER_DAY", 4000),
+            clan_coleaders: num("CLAN_MAX_COLEADERS", 5),
             courses: var("COURSES").unwrap_or_else(|| "preescolar,primaria,secundaria,preparatoria,ingenieria-computacion,derecho,fisica,economia".into())
                 .split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
         }

@@ -386,6 +386,51 @@ async fn leave_clan(State(app): State<App>, ConnectInfo(peer): Peer, headers: He
     Ok(Json(out).into_response())
 }
 
+async fn my_invites(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-invites", 60).await?;
+    Ok(Json(clans::my_invites(&app.pool, user).await.map_err(internal)?).into_response())
+}
+
+async fn send_invite(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-invite", 30).await?;
+    let Json(b) = body.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_body", "Petición no válida."))?;
+    let target = clan_id(b["userId"].as_str().unwrap_or_default())?;
+    clans::invite(&app.pool, user, target).await.map_err(clan_error)?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+async fn accept_invite(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-accept", 60).await?;
+    let out = clans::accept_invite(&app.pool, user, clan_id(&id)?).await.map_err(clan_error)?;
+    Ok(Json(out).into_response())
+}
+
+async fn decline_invite(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-decline", 60).await?;
+    clans::decline_invite(&app.pool, user, clan_id(&id)?).await.map_err(internal)?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+async fn candidates(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-cand", 40).await?;
+    let search = q.get("q").map_or("", |s| s.trim());
+    if search.encode_utf16().count() > 40 { return Err(error(StatusCode::BAD_REQUEST, "invalid_q", "«q» debe tener entre 0 y 40 caracteres.")); }
+    Ok(Json(clans::candidates(&app.pool, user, search).await.map_err(clan_error)?).into_response())
+}
+
+async fn kick_member(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-kick", 60).await?;
+    clans::kick(&app.pool, user, clan_id(&id)?).await.map_err(clan_error)?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+async fn member_role(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap, Path(id): Path<String>, body: Result<Json<Value>, JsonRejection>) -> Reply {
+    let user = clan_user(&app, &headers, peer, "clan-role", 60).await?;
+    let Json(b) = body.map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_body", "Petición no válida."))?;
+    clans::set_role(&app.pool, user, clan_id(&id)?, b["role"].as_str().unwrap_or_default(), app.cfg.clan_coleaders).await.map_err(clan_error)?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/username-available", get(username_available))
@@ -395,6 +440,12 @@ pub fn router() -> Router<App> {
         .route("/api/clans", get(list_clans).post(create_clan).layer(DefaultBodyLimit::max(2048)))
         .route("/api/clans/mine", get(my_clan))
         .route("/api/clans/leave", post(leave_clan))
+        .route("/api/clans/invites", get(my_invites).post(send_invite).layer(DefaultBodyLimit::max(512)))
+        .route("/api/clans/invites/:id", axum::routing::delete(decline_invite))
+        .route("/api/clans/invites/:id/accept", post(accept_invite))
+        .route("/api/clans/candidates", get(candidates))
+        .route("/api/clans/members/:id", axum::routing::delete(kick_member))
+        .route("/api/clans/members/:id/role", axum::routing::put(member_role).layer(DefaultBodyLimit::max(512)))
         .route("/api/clans/:id", get(clan_detail))
         .route("/api/clans/:id/join", post(join_clan))
         .route("/api/xp/import", post(import_xp).layer(DefaultBodyLimit::max(128 * 1024)))
