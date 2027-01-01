@@ -480,7 +480,6 @@ test('account synchronization conflict rules and guest XP import sanitation run 
     local:{xp:10,me:{name:'local'},wk:2,fr:['friend']},
     serverData:{xp:20,me:{name:'server'},wk:5,fr:['server-friend'],learning:{}}
   }),{
-    xp:20,me:{name:'local'},wk:2,fr:['friend'],learning:{},
-    since:undefined,lg:undefined,cy:undefined,bl:undefined
+    xp:20,me:{name:'local'},wk:2,fr:['friend'],learning:{}
   });
 });
