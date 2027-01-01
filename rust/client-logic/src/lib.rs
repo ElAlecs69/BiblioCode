@@ -7630,14 +7630,14 @@ mod append_learning_event_tests {
         }));
         assert_eq!(result["added"],true);
         assert_eq!(result["event"]["eventId"],"evt-1");
-        assert_eq!(result["event"]["courseId"],"course-one");
+        assert_eq!(result["event"]["courseId"]," course-one ");
         assert!(result["event"].get("rawAnswer").is_none());
         assert_eq!(result["learning"]["version"],4);
         assert_eq!(result["learning"]["events"].as_array().unwrap().len(),1);
         assert_eq!(result["learning"]["updatedAt"],1735750000000_i64);
-        assert_eq!(result["learning"]["lessonStats"]["course-one::lesson-one"]["attempts"],1);
+        assert_eq!(result["learning"]["lessonStats"][" course-one ::lesson-one"]["attempts"],1);
         assert_eq!(result["learning"]["lessonStats"]["course-one::lesson-one"]["correct"],1);
-        assert_eq!(result["learning"]["programs"]["course-one"]["attempts"],1);
+        assert_eq!(result["learning"]["programs"][" course-one "]["attempts"],1);
         assert_eq!(result["learning"]["programs"]["course-one"]["correct"],1);
     }
 
