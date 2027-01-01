@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -504,4 +504,31 @@ test('league cycle IDs, progress, end time and countdown come from Rust/WASM',()
   assert.equal(next.id,1);
   assert.equal(next.fraction,0);
   assert.equal(next.level,50);
+});
+
+test('league settlement merge keeps cycle XP, resets on new cycle and shows each result once',()=>{
+  const same=mergeLeagueSettlement({
+    state:{lg:1,cy:5,wk:120,lres:{cycle:4}},
+    response:{level:2,cycle:{id:5},cycleXp:150,result:{cycle:5}}
+  });
+  assert.deepEqual(same,{
+    state:{lg:2,cy:5,wk:150,lres:{cycle:5}},
+    fresh:true
+  });
+
+  const lower=mergeLeagueSettlement({
+    state:same.state,
+    response:{level:2,cycle:{id:5},cycleXp:90,result:{cycle:5}}
+  });
+  assert.equal(lower.state.wk,150);
+  assert.equal(lower.fresh,false);
+
+  const nextCycle=mergeLeagueSettlement({
+    state:lower.state,
+    response:{level:3,cycle:{id:6},cycleXp:25,result:null}
+  });
+  assert.deepEqual(nextCycle,{
+    state:{lg:3,cy:6,wk:25,lres:{cycle:5}},
+    fresh:false
+  });
 });
