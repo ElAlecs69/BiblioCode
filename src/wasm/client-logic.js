@@ -473,8 +473,43 @@ export function gainGems(input) {
   return callJson(gain_gems_json, input);
 }
 
+function lessonCountersFallback(input) {
+  const state={...(input.state||{})};
+  const counters={...(state.c||{})};
+  const daily={...(state.dc||{})};
+  const inc=(target,key,amount=1)=>{target[key]=(target[key]||0)+amount};
+  const both=(key,amount=1)=>{inc(counters,key,amount);inc(daily,key,amount)};
+  const practice=!!input.practice;
+
+  both('les');
+  if(practice){
+    both('prac');
+    if(input.hpBefore<5)inc(counters,'refill');
+    if(!input.hpBefore)inc(counters,'revive');
+  }else inc(counters,'path');
+
+  if(input.perfect){
+    both('perf');
+    counters.ps=(counters.ps||0)+1;
+    counters.bps=Math.max(counters.bps||0,counters.ps);
+    if(input.ms<30000)inc(counters,'sprint');
+  }else counters.ps=0;
+
+  if(input.flash)inc(counters,'flash');
+  if(!practice&&input.hp===1)inc(counters,'thread');
+  if(input.muted)inc(counters,'muted');
+  if(input.bonus)both('bonus',input.bonus);
+  if(input.hour>=4&&input.hour<7)inc(counters,'dawn');
+  if(input.hour>=23||input.hour<4)inc(counters,'night');
+
+  state.c=counters;
+  state.dc=daily;
+  return {state,result:null,changed:true};
+}
+
 export function trackProgress(input) {
   const result=callJson(track_progress_json,input);
+  if(result.error&&input.action==='lesson_counters')return lessonCountersFallback(input);
   if(result.error)throw new Error(`Unknown Rust progress action: ${input.action}`);
   return result;
 }
