@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -437,4 +437,50 @@ test('API response envelopes and unauthorized signalling are normalized in Rust/
   assert.equal(normalizeApiResponse({
     status:401,ok:false
   }).unauthorized,true);
+});
+
+test('account synchronization conflict rules and guest XP import sanitation run in Rust/WASM',()=>{
+  const events=Array.from({length:305},(_,id)=>({id}));
+  const syncable=syncableAccountState({
+    state:{
+      me:{name:'Local'},since:'date',lg:2,cy:3,lres:{},fr:['a'],bl:['b'],
+      rp:[],cl:{},myclan:{},xp:100,learning:{events}
+    }
+  });
+  for(const key of ['me','since','lg','cy','lres','fr','bl','rp','cl','myclan']){
+    assert.equal(Object.hasOwn(syncable,key),false);
+  }
+  assert.equal(syncable.xp,100);
+  assert.equal(syncable.learning.events.length,300);
+  assert.equal(syncable.learning.events[0].id,5);
+
+  assert.equal(shouldAdoptServerState({
+    server:{version:4,data:{xp:100}},local:{xp:80},localVersion:3
+  }),true);
+  assert.equal(shouldAdoptServerState({
+    server:{version:4,data:{xp:70}},local:{xp:80},localVersion:3
+  }),false);
+  assert.equal(shouldAdoptServerState({
+    server:{version:2,data:{xp:100}},local:{xp:80},localVersion:3
+  }),false);
+  assert.equal(shouldAdoptServerState({
+    server:{version:2,data:{xp:100}},local:null,localVersion:3
+  }),true);
+
+  assert.deepEqual(sanitizeGuestXpHistory({
+    history:{
+      '2027-01-01':4500.9,
+      '2027-01-02':0,
+      'invalid-date':500,
+      '2027-01-03':-1
+    }
+  }),{'2027-01-01':4000});
+
+  assert.deepEqual(mergeConflictState({
+    local:{xp:10,me:{name:'local'},wk:2,fr:['friend']},
+    serverData:{xp:20,me:{name:'server'},wk:5,fr:['server-friend'],learning:{}}
+  }),{
+    xp:20,me:{name:'local'},wk:2,fr:['friend'],learning:{},
+    since:undefined,lg:undefined,cy:undefined,bl:undefined
+  });
 });
