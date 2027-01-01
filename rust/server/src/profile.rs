@@ -215,3 +215,108 @@ pub async fn put_stats(pool: &PgPool, user: Uuid, stats: &Value) -> sqlx::Result
         .await?;
     Ok(done.rows_affected() > 0)
 }
+
+async fn delete_once(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<bool>> {
+    let mut tx = pool.begin().await?;
+    let group: Option<i64> =
+        sqlx::query_scalar("SELECT league_group FROM profiles WHERE user_id = $1")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+    if let Some(group) = group {
+        sqlx::query("SELECT id FROM league_groups WHERE id = $1 FOR UPDATE")
+            .bind(group)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let locked_group: Option<i64> = sqlx::query_scalar(
+            "SELECT league_group FROM profiles WHERE user_id = $1 FOR NO KEY UPDATE",
+        )
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if locked_group != Some(group) {
+            return Ok(None);
+        }
+
+        if let Some(clan) =
+            sqlx::query_scalar::<_, Uuid>("SELECT clan_id FROM clan_members WHERE user_id = $1")
+                .bind(user)
+                .fetch_optional(&mut *tx)
+                .await?
+        {
+            let leader: Option<Uuid> =
+                sqlx::query_scalar("SELECT leader_id FROM clans WHERE id = $1 FOR NO KEY UPDATE")
+                    .bind(clan)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if let Some(leader) = leader {
+                let member: Option<(i32, i32)> = sqlx::query_as(
+                    "SELECT cycle_id::int, cycle_xp::int FROM clan_members WHERE user_id = $1 AND clan_id = $2 FOR UPDATE",
+                )
+                .bind(user)
+                .bind(clan)
+                .fetch_optional(&mut *tx)
+                .await?;
+                if let Some((member_cycle, member_xp)) = member {
+                    if leader == user {
+                        sqlx::query("DELETE FROM clans WHERE id = $1")
+                            .bind(clan)
+                            .execute(&mut *tx)
+                            .await?;
+                    } else {
+                        sqlx::query("DELETE FROM clan_members WHERE user_id = $1")
+                            .bind(user)
+                            .execute(&mut *tx)
+                            .await?;
+                        sqlx::query(
+                            "UPDATE clans SET cycle_xp = GREATEST(0, cycle_xp - $2) WHERE id = $1 AND cycle_id = $3",
+                        )
+                        .bind(clan)
+                        .bind(member_xp)
+                        .bind(member_cycle)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                }
+            }
+        }
+
+        sqlx::query(
+            "UPDATE league_groups SET size = size - 1 WHERE id = $1 AND settled_at IS NULL AND size > 0",
+        )
+        .bind(group)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    let deleted = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+        > 0;
+    tx.commit().await?;
+    Ok(Some(deleted))
+}
+
+/// Deletes the account and its dependent data, dissolving a clan when its founder leaves.
+pub async fn delete_account(pool: &PgPool, user: Uuid) -> sqlx::Result<bool> {
+    let mut attempt = 0;
+    loop {
+        match delete_once(pool, user).await {
+            Ok(Some(deleted)) => return Ok(deleted),
+            Ok(None) => {}
+            Err(e) if matches!(&e, sqlx::Error::Database(db) if matches!(db.code().as_deref(), Some("40001" | "40P01"))) =>
+                {}
+            Err(e) => return Err(e),
+        }
+        if attempt >= 3 {
+            return Err(sqlx::Error::Protocol(
+                "account deletion exceeded its transaction retry limit".into(),
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(15 << attempt)).await;
+        attempt += 1;
+    }
+}

@@ -19,7 +19,7 @@ pub async fn connect(cfg: &Config) -> Result<PgPool, Error> {
         .await?)
 }
 
-pub async fn migrate(pool: &PgPool, dir: &Path) -> Result<(), Error> {
+pub async fn migrate(pool: &PgPool, dir: &Path) -> Result<Vec<String>, Error> {
     // Conexión aparte del pool: al cerrarse libera el candado aunque algo falle.
     let mut conn = pool.acquire().await?.detach();
     sqlx::query("SELECT pg_advisory_lock(727274)")
@@ -38,6 +38,7 @@ pub async fn migrate(pool: &PgPool, dir: &Path) -> Result<(), Error> {
         .collect();
     files.sort();
 
+    let mut applied = Vec::new();
     for name in files {
         let sql = std::fs::read_to_string(dir.join(&name))?;
         let sum: String = Sha256::digest(sql.as_bytes())
@@ -64,7 +65,8 @@ pub async fn migrate(pool: &PgPool, dir: &Path) -> Result<(), Error> {
             .await?;
         tx.commit().await?;
         println!("[migrate] aplicada {name}");
+        applied.push(name);
     }
     sqlx::Connection::close(conn).await?;
-    Ok(())
+    Ok(applied)
 }

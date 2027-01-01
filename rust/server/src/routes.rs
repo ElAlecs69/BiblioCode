@@ -303,6 +303,58 @@ async fn me(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap)
     Ok(res)
 }
 
+async fn delete_me(
+    State(app): State<App>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Reply {
+    guard(&app, &headers, peer, "delete-ip", app.cfg.rate_ip)?;
+    let (user, _, _) = session(&app, &headers).await?;
+    app.limiter
+        .hit(format!("delete:{user}"), 3, Duration::from_secs(3600))
+        .map_err(|wait| {
+            let mut response = error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "Demasiadas peticiones. Espera un momento e inténtalo de nuevo.",
+            );
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, wait.into());
+            response
+        })?;
+    let Json(body) = body.map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "invalid_body",
+            "Petición no válida.",
+        )
+    })?;
+    if body.get("confirm").and_then(Value::as_str) != Some("DELETE") {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "confirm_required",
+            "Confirma el borrado enviando confirm: \"DELETE\".",
+        ));
+    }
+    if !profile::delete_account(&app.pool, user)
+        .await
+        .map_err(internal)?
+    {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "La cuenta ya no existe.",
+        ));
+    }
+    app.cache
+        .lock()
+        .unwrap()
+        .retain(|_, cached| cached.0 != user);
+    Ok(([cookie(&app, "", 0)], Json(json!({ "ok": true }))).into_response())
+}
+
 async fn get_state(State(app): State<App>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
     let user = clan_user(&app, &headers, peer, "state-get", 30).await?;
     Ok(Json(state::get(&app.pool, user).await.map_err(internal)?).into_response())
@@ -1668,7 +1720,10 @@ pub fn router(state_body_limit: usize) -> Router<App> {
                 .put(put_state)
                 .layer(DefaultBodyLimit::max(state_body_limit)),
         )
-        .route("/api/me", get(me))
+        .route(
+            "/api/me",
+            get(me).delete(delete_me).layer(DefaultBodyLimit::max(512)),
+        )
         .route("/api/profile", post(create_profile).patch(patch_profile))
         .route("/api/auth/config", get(config))
         .route("/api/auth/nonce", post(nonce))

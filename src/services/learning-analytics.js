@@ -2,19 +2,20 @@
 // BiblioCode califica cada ejercicio localmente y registra señales agregadas;
 // no solicita diagnósticos, no envía respuestas a una IA y no exige pruebas aparte.
 import {st} from '../core/store.js';
-import {applyLearningEvent as applyLearningEventWasm,
+import {applyLearningEvent as applyLearningEventWasm, buildLearningEvent as buildLearningEventWasm,
   buildPracticePlan as buildPracticePlanWasm,
   buildWeaknessPlan as buildWeaknessPlanWasm,
+  courseOutline as courseOutlineWasm,
   courseReports as courseReportsWasm,
   lessonStatistics as lessonStatisticsWasm,
   rankExercises as rankExercisesWasm,
-  rebuildLearningRollups as rebuildLearningRollupsWasm} from '../wasm/client-logic.js';
+  rebuildLearningRollups as rebuildLearningRollupsWasm,
+  trimLearningHistory as trimLearningHistoryWasm} from '../wasm/client-logic.js';
 
 const MAX_EVENTS=5000;
-const clamp=(n,min=0,max=1)=>Math.min(max,Math.max(min,n));
 const now=()=>Date.now();
-const cleanId=s=>String(s||'').slice(0,180);
 const eventId=()=>globalThis.crypto?.randomUUID?.()||'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)});
+const cleanId=s=>String(s||'').slice(0,180);
 const lessonKey=(courseId,lessonId)=>`${cleanId(courseId)}::${cleanId(lessonId)}`;
 const emptyLesson=()=>({attempts:0,correct:0,wrong:0,firstTryAttempts:0,firstTryCorrect:0,hints:0,
   totalResponseMs:0,responseSamples:0,totalLessonDurationMs:0,lessonDurationSamples:0,uniqueExercises:[],completedSessions:0,practiceSessions:0,
@@ -48,55 +49,48 @@ function ensure(){
 }
 
 function addEvent(event){
-  const l=ensure(),saved={eventId:eventId(),at:now(),...event};
-  l.events.push(saved);if(l.events.length>MAX_EVENTS)l.events.splice(0,l.events.length-MAX_EVENTS);
+  const saved=buildLearningEventWasm({...event,eventId:eventId(),at:now()});
+  if(!saved)return null;
+  const l=ensure();
+  l.events.push(saved);
+  if(l.events.length>MAX_EVENTS)l.events=trimLearningHistoryWasm(l.events);
   applyEventToRollup(l,saved);l.updatedAt=saved.at;return saved;
 }
 
-export function recordAttempt({courseId,unitId,unitNumber,sectionId,sectionNumber,sectionTitle,subjectId,lessonId,sessionId,exerciseId,correct,attemptNo=1,responseMs=0,mode='lesson',type='mc'}={}){
-  if(!courseId||!lessonId)return null;
-  const at=now();
-  const event=addEvent({kind:'answer',courseId:cleanId(courseId),unitId:cleanId(unitId),unitNumber:Number(unitNumber)||null,
-    sectionId:cleanId(sectionId),sectionNumber:Number(sectionNumber)||null,sectionTitle:cleanId(sectionTitle),subjectId:cleanId(subjectId),
-    lessonId:cleanId(lessonId),sessionId:cleanId(sessionId),exerciseId:cleanId(exerciseId),correct:!!correct,
-    attemptNo:Math.max(1,Number(attemptNo)||1),responseMs:clamp(Number(responseMs)||0,0,600000),
-    mode:mode==='practice'?'practice':'lesson',type:cleanId(type)});
-  return getLessonStats(courseId,lessonId);
+export function recordAttempt(input={}){
+  const {courseId,lessonId}=input;
+  const event=addEvent({...input,kind:'answer'});
+  return event?getLessonStats(courseId,lessonId):null;
 }
 
 export function recordHint({lessonId,courseId,sessionId}={}){
-  if(!lessonId||!courseId)return null;
-  return addEvent({kind:'hint',lessonId:cleanId(lessonId),courseId:cleanId(courseId),sessionId:cleanId(sessionId)});
+  return addEvent({kind:'hint',lessonId,courseId,sessionId});
 }
 
-export function recordLessonCompleted({courseId,unitId,unitNumber,sectionId,sectionNumber,sectionTitle,subjectId,lessonId,sessionId,questionCount=0,firstTryCorrect=0,accuracy=0,durationMs=0,mode='lesson'}={}){
-  if(!courseId||!lessonId)return null;
-  return addEvent({kind:'lesson_completed',courseId:cleanId(courseId),unitId:cleanId(unitId),unitNumber:Number(unitNumber)||null,
-    sectionId:cleanId(sectionId),sectionNumber:Number(sectionNumber)||null,sectionTitle:cleanId(sectionTitle),subjectId:cleanId(subjectId),
-    lessonId:cleanId(lessonId),sessionId:cleanId(sessionId),questionCount:Math.max(0,Number(questionCount)||0),
-    firstTryCorrect:Math.max(0,Number(firstTryCorrect)||0),accuracy:clamp(Number(accuracy)||0,0,100),
-    durationMs:clamp(Number(durationMs)||0,0,7200000),mode:mode==='practice'?'practice':'lesson'});
+export function recordLessonCompleted(input={}){
+  const {courseId,lessonId}=input;
+  return addEvent({...input,kind:'lesson_completed'});
 }
 
 export function courseLessonIds(course){
-  const ids=[];
-  for(const unit of course?.units||[])for(const node of unit.nodes||[]){
-    if(node.kind==='boss'||node.kind==='intro')continue;
-    for(const id of node.lessons||[node.lessonId])if(id&&!ids.includes(id))ids.push(id);
-  }
-  return ids;
+  return courseOutline(course).lessonIds.slice();
 }
 
 function lessonLocation(course,lessonId){
-  for(const unit of course?.units||[])for(const node of unit.nodes||[]){
-    if(node.kind==='boss'||node.kind==='intro')continue;
-    const ids=node.lessons||[node.lessonId],index=ids.indexOf(lessonId);
-    if(index<0)continue;
-    const suffix=ids.length>1?` · Lección ${index+1} de ${ids.length}`:'';
-    return {unitId:unit.id,unitNumber:unit.n,sectionNumber:unit.section,sectionTitle:unit.title,
-      subjectId:unit.subjectId||unit.id,subjectName:unit.subjectName||unit.subjectId||course?.name||'',nodeId:node.id,title:(node.title||unit.title)+suffix,index:index+1,nodeLessonCount:ids.length};
+  const location=courseOutline(course).locations.get(lessonId);
+  return location||{unitId:'',unitNumber:null,sectionNumber:null,sectionTitle:'',subjectName:course?.name||'',nodeId:'',title:lessonId,index:1,nodeLessonCount:1};
+}
+
+const courseOutlines=new WeakMap();
+function courseOutline(course){
+  if(!course||typeof course!=='object')return{lessonIds:[],locations:new Map()};
+  let outline=courseOutlines.get(course);
+  if(!outline){
+    const extracted=courseOutlineWasm(course);
+    outline={lessonIds:extracted.lessonIds,locations:new Map(extracted.locations.map(location=>[location.lessonId,location]))};
+    courseOutlines.set(course,outline);
   }
-  return {unitId:'',unitNumber:null,sectionNumber:null,sectionTitle:'',subjectName:course?.name||'',nodeId:'',title:lessonId,index:1,nodeLessonCount:1};
+  return outline;
 }
 
 export function getLessonStats(courseId,lessonId){

@@ -5,30 +5,26 @@ import {toast} from '../../ui/toast.js';
 import {storeKey,getSession,logout} from '../auth/session.js';
 import {api} from '../../services/api.js';
 import {mountLanguagePicker,languageCount,languageRecord} from '../../i18n/language-picker.js';
-import {preferredLanguage,getBuiltinLanguages,hasBuiltinLanguage} from '../../i18n/i18n.js';
+import {preferredLanguage,hasBuiltinLanguage} from '../../i18n/i18n.js';
 import {prefetchExerciseTranslations} from '../../i18n/lesson-content.js';
+import {renderSettings as renderSettingsHtml} from '../../wasm/client-logic.js';
 const KEY=storeKey();
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const sw=(k,t,d)=>`<div class="opt"><div><b>${t}</b><small>${d}</small></div><button class="tg${P()[k]?' on':''}" role="switch" aria-checked="${!!P()[k]}" aria-label="${t}" data-sw="${k}"><i></i></button></div>`;
 let armed=0;
 export function renderSettings(root){
   const p=P();
-  root.innerHTML=`<h1 class="ph">Preferencias</h1>
-<h2 class="sh">Idioma de la interfaz</h2><div class="language-settings"><div id="settings-language-picker"></div><p class="mu note">Catálogo de ${languageCount.toLocaleString()} registros ISO 639-3. Esta cifra identifica lenguas y variantes catalogadas; no significa que haya 7,910 traducciones. La traducción automática usa un servicio en línea gratuito que admite unas 130 lenguas; la calidad varía según el idioma.</p></div>
-<h2 class="sh">Traducción automática</h2><label class="fld">Dirección del servicio de traducción<input class="inp" id="trurl" value="${esc(p.translationUrl||config.translation?.baseUrl||'/api/translation')}" placeholder="/api/translation" autocomplete="url"></label><p class="mu note">Los textos se traducen en el servidor de BiblioCode con una API en línea gratuita y se guardan en una caché compartida: cada texto se traduce una sola vez para todos. No necesitas instalar nada. La selección de un idioma no garantiza que el servicio lo admita.</p><div class="srow2"><button class="big" data-act="translation-save">Guardar traducción</button><button class="pbtn" data-act="translation-test">Comprobar servicio e idiomas</button><button class="pbtn" data-act="translation-all">Traducir todas las lecciones</button><span id="trst" class="mu"></span></div>
-<h2 class="sh">Experiencia en lecciones</h2>
-${sw('sfx','Efectos de sonido','Sonidos al acertar, fallar y abrir cofres.')}${sw('music','Música de fondo','Música tranquila en las lecciones y música de jefe en los jefes finales.')}${sw('anim','Animaciones','Confeti y movimiento. Apágalo si prefieres una interfaz más quieta.')}
-${sw('msg','Mensajes de motivación','Felicitaciones como «¡Excelente!» al responder bien.')}${sw('ai','Botón de Tutor IA','Muestra el botón del tutor dentro de las lecciones.')}
-<h2 class="sh">Apariencia</h2><label class="sl2"><b>Modo oscuro</b><select id="theme"><option value="auto">PREDETERMINADO</option><option value="dark">OSCURO</option><option value="light">CLARO</option></select></label>
-<h2 class="sh">Tutor IA local (Ollama / API compatible con OpenAI)</h2>
-<label class="fld">Dirección local o endpoint compatible<input class="inp" id="tu" value="${esc(config.tutor.baseUrl)}" autocomplete="off"></label>
-<label class="fld">Modelo<input class="inp" id="tm" value="${esc(config.tutor.model)}" autocomplete="off"></label>
-<label class="fld">Clave API personal (opcional)<input class="inp" id="tk" type="password" value="${esc(p.key)}" autocomplete="off"></label><p class="mu note">La clave es opcional y se guarda únicamente en este navegador. Para el modo local habitual, deja este campo vacío y ejecuta Ollama en este mismo equipo.</p>
-<div class="srow2"><button class="big" data-act="tutor">Guardar</button><button class="pbtn" data-act="test">Probar conexión</button><span id="tst" class="mu"></span></div>
-<h2 class="sh">Tus datos</h2><p class="mu note">Todo se guarda en este navegador. Exporta una copia para cambiar de dispositivo.</p>
-<div class="srow2"><button class="pbtn" data-act="export">Exportar progreso</button><button class="pbtn" data-act="import">Importar</button><input type="file" id="imp" accept="application/json" hidden></div>
-<div class="srow2"><button class="pbtn danger" data-act="reset">${armed?'¿SEGURO? TOCA DE NUEVO':'REINICIAR PROGRESO'}</button></div>
-<h2 class="sh">Cuenta</h2><p class="mu note">${getSession()?.provider==='guest'?'Estás como invitado.':'Sesión de <b>'+esc(getSession()?.name||'')+'</b>'+(getSession()?.email?' ('+esc(getSession().email)+')':'')+'.'}</p><div class="srow2"><button class="pbtn" data-act="logout">CERRAR SESIÓN</button>${getSession()?.provider==='guest'?'':'<button class="pbtn danger" data-act="delete-account">BORRAR MI CUENTA</button>'}</div><div class="links"><button data-view="profile">Perfil</button><button data-view="achievements">Logros</button><button data-view="shop">Tienda</button><button data-view="leagues">Ligas</button></div>`;
+  const session=getSession();
+  root.innerHTML=renderSettingsHtml({
+    languageCount:languageCount.toLocaleString(),
+    translationUrl:p.translationUrl||config.translation?.baseUrl||'/api/translation',
+    switches:p,
+    tutorUrl:config.tutor.baseUrl,
+    tutorModel:config.tutor.model,
+    key:p.key,
+    resetArmed:!!armed,
+    guest:session?.provider==='guest',
+    name:session?.name||'',
+    email:session?.email||''
+  });
   root.querySelector('#theme').value=p.theme;
   const again=()=>renderSettings(root),$=s=>root.querySelector(s);
   mountLanguagePicker($('#settings-language-picker'),{value:p.lang||preferredLanguage(),onChange:item=>{setPref('lang',item.code);toast({icon:'🌐',kicker:'IDIOMA',title:item.name,text:hasBuiltinLanguage(item.code)||p.translationUrl||config.translation?.baseUrl?'Idioma actualizado. El contenido se traduce con el servicio de traducción en línea cuando esta lengua está admitida.':'Idioma seleccionado.'})}});

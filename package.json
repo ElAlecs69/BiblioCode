@@ -6,10 +6,10 @@
     "test": "node --test tests-*.test.js server/test/*.test.js",
     "build:client-wasm": "node scripts/build-client-wasm.js",
     "ia": "cargo run --release --manifest-path ai-rs/Cargo.toml",
-    "tutor": "node server/tutor-proxy.js",
+    "tutor": "cargo run --release --manifest-path rust/server/Cargo.toml --bin tutor",
     "start": "node server/src/index.js",
-    "worker": "node server/src/worker-main.js",
-    "migrate": "node server/src/migrate-main.js"
+    "worker": "cargo run --release --manifest-path rust/server/Cargo.toml --bin worker",
+    "migrate": "cargo run --release --manifest-path rust/server/Cargo.toml --bin migrate"
   },
   "dependencies": {
     "pg": "^8.23.1"

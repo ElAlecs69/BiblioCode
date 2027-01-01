@@ -3,56 +3,45 @@ import {st} from '../../core/store.js';
 import {clans,clanById,myClan,myClanId,loadClans,loadClan,loadCandidates,loadInvites,myInvites,acceptInvite,declineInvite,joinClan,leaveClan,createClan,inviteCandidates,invite,kick,isFriend,CLAN_MAX} from '../../services/social.js';
 import {isGuest} from '../auth/session.js';
 import {renderGate} from '../auth/gate.js';
-import {countryOf,flag} from '../../data/countries.js';
 import {toast} from '../../ui/toast.js';
 import {setRole} from '../../services/clan-extras.js';
 import {mountChat,mountWar,stopPanels} from './panels.js';
-import {esc,fmt,ava,fl,modal} from '../social/ui.js';
+import {fmt,ava,fl} from '../social/ui.js';
+import {renderClans as renderClansHtml} from '../../wasm/client-logic.js';
 
 const EMOJIS=['🛡️','🐂','🔥','📐','∫','🧮','🌙','⚡','🦛','🍎','🏺','🚀'],COLORS=['#1cb0f6','#58cc02','#ce82ff','#ff9600','#ff4b4b','#2b70c9'];
 // tab: mine|explore · open: id del clan abierto en Explorar · modal: create|invite|leave · draft: formulario de creación
 const C={sub:'members',tab:'mine',open:null,q:'',onlyOpen:false,modal:null,draft:{emoji:EMOJIS[0],color:COLORS[0]},err:'',iq:''};
 export const openClan=id=>{C.tab='explore';C.open=id;C.modal=null};
 
-const badgeHtml=(c,size=56)=>`<span class="cbadge" style="--cc:${c.color};width:${size}px;height:${size}px;font-size:${size*.5}px" aria-hidden="true">${c.emoji}</span>`;
-const count=c=>`<span class="ccount${c.full?' full':''}">${c.n}/${CLAN_MAX}${c.full?' · LLENO':''}</span>`;
-
-function detail(c,cb){
-  const me=c.mine,leader=c.leader==='me',since=new Date(c.created).toLocaleDateString(document.documentElement.lang||'es-MX',{month:'long',year:'numeric'});
-  const rows=c.members.map(m=>({...m,wk:m.xp})).sort((a,b)=>b.wk-a.wk);
-  const act=me?`<div class="pact">${leader?`<button class="big blue wide" data-a="invite"${c.full?' disabled':''}>+ INVITAR</button>`:''}<button class="pbtn danger" data-a="leave">${leader?'DISOLVER CLAN':'SALIR DEL CLAN'}</button></div>`
-    :`<div class="pact"><button class="big wide" data-a="join" data-id="${c.id}"${c.full||myClanId()?' disabled':''}>${c.full?'CLAN LLENO':myClanId()?'YA ESTÁS EN UN CLAN':'UNIRME AL CLAN'}</button></div>`;
-  return `${C.open?'<button class="plink back" data-a="back">← CLANES</button>':''}
-<div class="chead">${badgeHtml(c,84)}<div><h2>${esc(c.name)}</h2><p class="mu">${esc(c.desc||'Sin descripción')}</p><p class="cmeta">${count(c)} · ⚡ ${fmt(c.wk)} esta semana · Fundado ${since}</p></div></div>${act}
-${me?`<div class="seg" role="tablist" aria-label="Secciones del clan">${[['members','MIEMBROS'],['chat','💬 CHAT'],['war','⚔️ GUERRA']].map(([k,l])=>`<button role="tab" aria-selected="${C.sub===k}" class="${C.sub===k?'sel':''}" data-sub="${k}">${l}</button>`).join('')}</div>`:''}
-${me&&C.sub!=='members'?`<div id="cl-sub" class="cl-sub" data-panel="${C.sub}"></div>`:`<div class="sec">MIEMBROS · ${c.n}/${CLAN_MAX}</div>
-<div class="bar cbar" aria-label="Ocupación del clan"><i style="width:${c.n/CLAN_MAX*100}%"></i></div>
-<div class="rks">${rows.map((p,i)=>`<div class="rk rkb2"><button class="rk rkb${p.me?' me':''}" data-player="${esc(p.id)}"><span class="n">${i+1}</span>${ava(p.name)}<span class="nm">${esc(p.me?'Tú':p.name)} ${fl(p.country)} ${p.leader?'<i title="Fundador">👑</i>':p.role==='coleader'?'<i title="Colíder">⭐</i>':''}</span><b>⚡ ${fmt(p.wk)}</b></button>${leader&&!p.me?`<button class="pbtn sm" data-a="role" data-id="${esc(p.id)}" data-role="${p.role==='coleader'?'member':'coleader'}" title="${p.role==='coleader'?'Quitar colíder':'Nombrar colíder'}" aria-label="${p.role==='coleader'?'Quitar colíder a':'Nombrar colíder a'} ${esc(p.name)}">${p.role==='coleader'?'⭐✕':'⭐'}</button><button class="pbtn sm" data-a="kick" data-id="${esc(p.id)}" aria-label="Expulsar a ${esc(p.name)}">✕</button>`:''}</div>`).join('')}</div>`}`;
-}
-
-const invites=()=>myInvites().length?`<div class="sec">INVITACIONES</div><div class="clist">${myInvites().map(i=>`<div class="crow2">${badgeHtml(i.clan,46)}<span class="cnm2"><b>${esc(i.clan.name)}</b><small>${esc(i.inviter)} te invitó · ${i.clan.n}/${CLAN_MAX}</small></span><button class="pbtn sm" data-a="acc" data-id="${i.id}">Aceptar</button><button class="pbtn sm" data-a="dec" data-id="${i.id}">✕</button></div>`).join('')}</div>`:'';
-function list(){
-  const cs=clans({q:C.q,open:C.onlyOpen});
-  return `<div class="cfilters"><input class="inp" id="cq" placeholder="Buscar clan…" value="${esc(C.q)}" autocomplete="off" aria-label="Buscar clan"><label class="rad"><input type="checkbox" id="co"${C.onlyOpen?' checked':''}><span>Solo con espacio</span></label></div>
-<div class="sec">CLANES · POR EXP SEMANAL</div><div class="clist">${cs.length?cs.map((c,i)=>`<button class="crow2" data-open="${c.id}"><span class="n">${i+1}</span>${badgeHtml(c,46)}<span class="cnm2"><b>${esc(c.name)}${c.mine?' · TU CLAN':''}</b><small>${count(c)}</small></span><b class="mu">⚡ ${fmt(c.wk)}</b></button>`).join(''):'<p class="aempty">No hay clanes con ese nombre.</p>'}</div>`;
-}
-
-const createModal=()=>{const d=C.draft;return modal('Crear un clan',
-  `<p class="mu note">Hasta ${CLAN_MAX} personas por clan. Serás el fundador.</p>
-<label>Nombre<input class="inp" id="cnm" maxlength="24" value="${esc(d.name||'')}" placeholder="Ej. Los Integrales"></label>
-<label>Descripción (opcional)<input class="inp" id="cds" maxlength="120" value="${esc(d.desc||'')}" placeholder="¿De qué trata tu clan?"></label>
-<div class="pg"><span>Emblema</span>${EMOJIS.map(e=>`<button class="cat${d.emoji===e?' sel':''}" data-pick="emoji" data-v="${e}">${e}</button>`).join('')}</div>
-<div class="pg"><span>Color</span>${COLORS.map(c=>`<button class="sw${d.color===c?' sel':''}" data-pick="color" data-v="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
-<p class="rerr" role="alert">${esc(C.err)}</p><div class="prow"><button class="pbtn" data-a="cancel">Cancelar</button><button class="big" data-a="create">Crear clan</button></div>`,'Crear clan')};
-function inviteModal(){
-  const c=clanById('mine'),cand=inviteCandidates();
-  return modal('Invitar al clan',`<p class="mu note">${c.n}/${CLAN_MAX} miembros. La persona invitada decide si acepta.</p>
-<input class="inp" id="iq" placeholder="Buscar por nombre o usuario…" value="${esc(C.iq)}" autocomplete="off" aria-label="Buscar jugador">
-<div class="plist inv">${cand.length?cand.map(p=>`<div class="pf">${ava(p.name)}<div class="pn"><b>${esc(p.name)} ${fl(p.country)}</b><small>${p.friend||isFriend(p.id)?'Tu amigo':'Sin clan'}</small></div><button class="pbtn sm" data-a="inv" data-id="${p.id}"${c.full?' disabled':''}>Invitar</button></div>`).join(''):'<p class="aempty">No hay jugadores sin clan con ese nombre.</p>'}</div>
-<p class="rerr" role="alert">${esc(C.err)}</p><div class="prow"><button class="big" data-a="cancel">Listo</button></div>`,'Invitar');
-}
-const leaveModal=c=>modal(c.leader==='me'?`¿Disolver ${c.name}?`:`¿Salir de ${c.name}?`,
-  `<p class="mu note">${c.leader==='me'?'Eres el fundador: al salir, el clan se disuelve para todos.':'Podrás unirte a otro clan cuando quieras.'}</p><div class="prow"><button class="pbtn" data-a="cancel">Cancelar</button><button class="big red" data-a="doleave">${c.leader==='me'?'Disolver':'Salir'}</button></div>`,'Salir del clan');
+const clanData=(clan,{open=false,sub=C.sub}={})=>{
+  const members=clan.members.map(member=>({...member,wk:member.xp})).sort((a,b)=>b.wk-a.wk);
+  return {
+    id:clan.id,name:clan.name,description:clan.desc||'Sin descripción',
+    emoji:clan.emoji,color:clan.color,n:clan.n,max:CLAN_MAX,full:!!clan.full,
+    mine:!!clan.mine,leader:clan.leader==='me',open,
+    alreadyInClan:!!myClanId(),
+    weeklyXp:fmt(clan.wk),
+    created:new Date(clan.created).toLocaleDateString(document.documentElement.lang||'es-MX',{month:'long',year:'numeric'}),
+    occupancy:clan.n/CLAN_MAX*100,sub,
+    members:members.map((member,index)=>({
+      id:member.id,name:member.name,me:!!member.me,leader:!!member.leader,
+      role:member.role,rank:index+1,avatarHtml:ava(member.name),
+      flagHtml:fl(member.country),weeklyXp:fmt(member.wk)
+    }))
+  };
+};
+const inviteData=()=>myInvites().map(invite=>({
+  id:invite.id,inviter:invite.inviter,max:CLAN_MAX,
+  clan:{...invite.clan,max:CLAN_MAX}
+}));
+const clanListData=()=>clans({q:C.q,open:C.onlyOpen}).map(clan=>({
+  ...clan,max:CLAN_MAX,weeklyXp:fmt(clan.wk)
+}));
+const candidateData=()=>inviteCandidates().map(person=>({
+  id:person.id,name:person.name,avatarHtml:ava(person.name),
+  flagHtml:fl(person.country),friend:!!(person.friend||isFriend(person.id))
+}));
 
 export async function renderClans(root,cb={},fetch=true){
   if(isGuest())return renderGate(root,'Los clanes son para quienes tienen perfil','Estás probando BiblioCode sin cuenta. Regístrate o ingresa para crear o unirte a un clan.');
@@ -63,14 +52,35 @@ export async function renderClans(root,cb={},fetch=true){
     const id=C.open||myClanId();if(id)await loadClan(id);
   }
   const mine=myClan();
-  let body;
-  if(C.open){const c=clanById(C.open);body=c?detail(c,cb):(C.open=null,list())}
-  else if(C.tab==='mine'){
-    body=mine?detail(mine,cb):`<div class="cempty"><div class="cbig">🛡️</div><h2>Aún no tienes clan</h2><p class="mu">Estudia en equipo: un clan reúne hasta ${CLAN_MAX} personas y suma su EXP semanal.</p>
-<button class="big wide" data-a="new">CREAR UN CLAN</button><button class="pbtn wide" data-tab="explore">EXPLORAR CLANES</button></div>${invites()}`;
-  }else body=list();
-  const tabs=C.open?'':`<div class="seg" role="tablist" aria-label="Clanes"><button role="tab" aria-selected="${C.tab==='mine'}" class="${C.tab==='mine'?'sel':''}" data-tab="mine">MI CLAN</button><button role="tab" aria-selected="${C.tab==='explore'}" class="${C.tab==='explore'?'sel':''}" data-tab="explore">EXPLORAR</button></div>${mine?'':'<button class="pbtn wide newc" data-a="new">+ CREAR CLAN</button>'}`;
-  root.innerHTML=`<h1 class="ph">Clanes</h1>${tabs}${body}${C.modal==='create'?createModal():C.modal==='invite'?inviteModal():C.modal==='leave'&&mine?leaveModal(mine):''}`;
+  let body='list',viewClan=null;
+  if(C.open){
+    viewClan=clanById(C.open);
+    if(viewClan)body='detail';
+    else C.open=null;
+  }
+  if(!C.open&&C.tab==='mine'){
+    viewClan=mine;
+    body=mine?'detail':'empty';
+  }
+  const inviteClan=C.modal==='invite'?clanById('mine'):null;
+  root.innerHTML=renderClansHtml({
+    body,tab:C.tab,open:!!C.open,hasMine:!!mine,max:CLAN_MAX,
+    query:C.q,onlyOpen:C.onlyOpen,
+    clans:body==='list'?clanListData():[],
+    clan:viewClan?clanData(viewClan,{open:!!C.open}):null,
+    invites:body==='empty'?inviteData():[],
+    modal:C.modal==='leave'&&!mine?'':C.modal,
+    createModal:{
+      name:C.draft.name||'',description:C.draft.desc||'',
+      emoji:C.draft.emoji,color:C.draft.color,error:C.err,
+      emojis:EMOJIS,colors:COLORS,max:CLAN_MAX
+    },
+    inviteModal:inviteClan?{
+      members:inviteClan.n,max:CLAN_MAX,query:C.iq,
+      full:!!inviteClan.full,error:C.err,candidates:candidateData()
+    }:null,
+    leaveModal:mine?{name:mine.name,leader:mine.leader==='me'}:null
+  });
   const sub=root.querySelector('#cl-sub');
   if(sub&&mine)(C.sub==='chat'?mountChat:mountWar)(sub,{clanId:mine.id,role:mine.viewerRole||(mine.leader==='me'?'leader':'member')});
   const q=root.querySelector('#cq');

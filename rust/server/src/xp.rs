@@ -14,14 +14,12 @@ use uuid::Uuid;
 
 /// Particiones del mes actual y los dos siguientes. Deben existir antes de guardar EXP:
 /// si las filas caen en la partición por defecto, luego ya no se puede crear la del mes.
-pub async fn ensure_partitions(pool: &PgPool) {
+pub async fn ensure_partitions(pool: &PgPool) -> sqlx::Result<()> {
     for i in 0..3i32 {
-        let done = sqlx::query("SELECT bc_ensure_xp_partition((date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => $1))::date)")
-            .bind(i).execute(pool).await;
-        if let Err(e) = done {
-            eprintln!("[xp] partición: {e}");
-        }
+        sqlx::query("SELECT bc_ensure_xp_partition((date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => $1))::date)")
+            .bind(i).execute(pool).await?;
     }
+    Ok(())
 }
 
 // Aporte al clan. El candado del clan va ANTES que el del miembro.

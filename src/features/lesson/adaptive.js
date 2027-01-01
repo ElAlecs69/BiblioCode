@@ -3,21 +3,17 @@ import {ai} from '../../services/ai.js';
 import {runCode} from '../../services/runner.js';
 import {lessons} from '../../data/exercises.js';
 import {nextLevel} from '../../world/tiles.js';
+import {selectAdaptiveExercise} from '../../wasm/client-logic.js';
 // Nivel global: vale para todas las unidades y se conserva al recargar.
 const KEY='bc-level';
 const load=()=>{try{return Number(localStorage.getItem(KEY))||2}catch{return 2}};
 let level=load();
-const rank=e=>e.challengeId?3:e.t==='mc'?1:2;
 // Pone en la ranura la pregunta de su misma lección que mejor se ajuste al nivel.
 function fit(S,slot){
-  const nx=S.ex[slot],key=nx._lessonId||S.id,used=new Set(S.ex.map(e=>e.q));
-  const pool=(lessons[key]||[]).map((e,x)=>({...e,_lessonId:key,_exerciseIndex:x,_exerciseId:`${key}:${x}`}))
-    .filter(e=>(e.t==='code')===(nx.t==='code')&&!used.has(e.q));
-  if(!pool.length)return;
-  const gap=e=>Math.abs(rank(e)-level),best=Math.min(...pool.map(gap));
-  if(best>gap(nx))return;
-  const from=pool.filter(e=>gap(e)===best);
-  S.ex[slot]=from[Math.random()*from.length|0];
+  const nx=S.ex[slot],key=nx._lessonId||S.id,pool=lessons[key]||[];
+  const index=selectAdaptiveExercise({session:S.ex,slot,exercises:pool,level});
+  if(index==null)return;
+  S.ex[slot]={...pool[index],_lessonId:key,_exerciseIndex:index,_exerciseId:`${key}:${index}`};
 }
 // Al abrir una lección, desde la primera pregunta.
 export function tune(S){S.ex.forEach((_,i)=>fit(S,i))}

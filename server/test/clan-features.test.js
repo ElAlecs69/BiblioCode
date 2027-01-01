@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, startTestServer, newUser } from './helpers.js';
-import { makeProblem } from '../../src/duel/problems.js';
+import { makeDuelProblem as makeProblem } from '../../src/wasm/client-logic.js';
 
 const opts = { skip: !ADMIN && 'define TEST_DATABASE_URL (postgres://usuario:clave@host/postgres) para las pruebas de integración' };
 let S, shift = 0;

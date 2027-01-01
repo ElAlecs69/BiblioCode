@@ -6,8 +6,13 @@ version = 4
 name = "bibliocode-client-logic"
 version = "0.1.0"
 dependencies = [
+ "bibliocode-duel-expr",
  "serde_json",
 ]
+
+[[package]]
+name = "bibliocode-duel-expr"
+version = "0.1.0"
 
 [[package]]
 name = "itoa"

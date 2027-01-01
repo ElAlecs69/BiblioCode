@@ -59,6 +59,17 @@ test('temas: el débil sale, el fuerte no, y con 2 respuestas nadie es «punto d
   assert.ok(weak.length>=1&&weak[0].lessonIds.includes(bad));
   assert.ok(!weak.some(t=>t.lessonIds.includes(good)||t.lessonIds.includes(few)));
 });
+test('filtros de temas conservan los umbrales, el orden y el límite',()=>{
+  const topics=[
+    {id:'weak-a',priority:.36,evidence:3},
+    {id:'due',priority:.35,evidence:3,due:true},
+    {id:'not-due',priority:.2,evidence:3,due:false},
+    {id:'few',priority:.9,evidence:2}
+  ];
+  assert.deepEqual(M.weakTopics(topics,1),[topics[0]]);
+  assert.deepEqual(M.weakTopics(topics,-1),[]);
+  assert.deepEqual(M.dueTopics(topics),[topics[1]]);
+});
 test('panorama: sin repasar, la retención proyectada a 7 días es menor',()=>{
   const events=many(ids[0],Array(8).fill(true),{daysAgo:3});
   const s=M.summarize(course,lessons,events,{now:NOW});

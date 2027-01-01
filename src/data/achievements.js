@@ -1,6 +1,4 @@
-// Catálogo de logros (estilo Geometry Dash). Dos formas de definirlos:
-//  · fam(): familia de niveles sobre un contador  -> key (ver features/achievements/stats.js) + umbral n
-//  · one(): logro único con test(st, ctx)          -> ctx = {ev, now, hp, practice, ms, ...} del evento que lo dispara
+// Catálogo de logros (estilo Geometry Dash). Las condiciones especiales son descriptores para Rust/WASM.
 // d = dificultad (0 Fácil … 5 Élite). secret = oculto hasta desbloquearlo.
 import {LEAGUES} from './leagues.js';
 
@@ -25,9 +23,8 @@ const P=(n,a,b)=>fmt(n)+' '+(n===1?a:b);
 const hm=n=>n<60?P(n,'minuto','minutos'):n===60?'1 hora':fmt(n/60)+' horas';
 export const ACH=[];
 const fam=(cat,key,desc,rows)=>rows.forEach(([n,name,d])=>ACH.push({id:key+'_'+n,cat,key,n,name,desc:desc(n),d}));
-const one=(cat,id,name,desc,d,test,o={})=>ACH.push({id,cat,name,desc,d,test,...o});
-const secret=(id,name,desc,d,test)=>one('secret',id,name,desc,d,test,{secret:true});
-const onDay=(m,day)=>(s,x)=>x.ev==='lesson'&&x.now.getMonth()===m-1&&x.now.getDate()===day;
+const one=(cat,id,name,desc,d,rule,o={})=>ACH.push({id,cat,name,desc,d,rule,...o});
+const secret=(id,name,desc,d,rule)=>one('secret',id,name,desc,d,rule,{secret:true});
 
 /* ───────── Lecciones ───────── */
 fam('lessons','les',n=>n===1?'Completa tu primera lección':'Completa '+P(n,'lección','lecciones'),[
@@ -125,8 +122,8 @@ fam('types','t_mc',n=>'Acierta '+P(n,'ejercicio','ejercicios')+' de opción múl
 fam('types','t_type',n=>'Escribe bien '+P(n,'respuesta','respuestas'),[[1,'Manos a la obra',0],[10,'Mecanógrafo',0],[50,'Escriba',1],[150,'Copista de derivadas',2],[400,'Máquina de escribir',3]]);
 fam('types','t_order',n=>'Ordena bien los pasos '+P(n,'vez','veces'),[[1,'Todo en orden',0],[10,'Ordenado',0],[50,'Arquitecto de pasos',1],[150,'Pensamiento lógico',2],[400,'Orden y progreso',3]]);
 fam('types','t_slide',n=>'Acierta '+P(n,'ejercicio','ejercicios')+' con la gráfica interactiva',[[1,'Desliza y acierta',0],[10,'Pendiente resbaladiza',0],[50,'Tangente a mano',1],[150,'Pulso de cirujano',2],[400,'Maestro del deslizador',3]]);
-one('types','ty_all','Navaja suiza','Acierta al menos un ejercicio de cada tipo',1,s=>['t_mc','t_type','t_order','t_slide'].every(k=>(s.c[k]||0)>=1));
-one('types','ty_pro','Polivalente','Acierta 50 ejercicios de cada tipo',3,s=>['t_mc','t_type','t_order','t_slide'].every(k=>(s.c[k]||0)>=50));
+one('types','ty_all','Navaja suiza','Acierta al menos un ejercicio de cada tipo',1,{all:['t_mc','t_type','t_order','t_slide'].map(k=>({path:'c.'+k,gte:1}))});
+one('types','ty_pro','Polivalente','Acierta 50 ejercicios de cada tipo',3,{all:['t_mc','t_type','t_order','t_slide'].map(k=>({path:'c.'+k,gte:50}))});
 
 /* ───────── Tiempo ───────── */
 fam('time','min',n=>'Aprende durante '+hm(n)+' en total',[
@@ -137,12 +134,11 @@ fam('time','night',n=>'Completa '+P(n,'lección','lecciones')+' entre las 23:00 
 fam('time','wknd',n=>'Estudia '+P(n,'día','días')+' de fin de semana',[[1,'Finde productivo',0],[5,'Sábados de cálculo',1],[10,'Fines de semana enteros',2],[25,'Domingos de derivadas',3],[52,'Un año de findes',4]]);
 
 /* ───────── Exploración ───────── */
-const seen=k=>s=>!!s.seen[k];
-one('explore','v_prac','Rumbo al gimnasio','Visita la sección Practicar',0,seen('practice'));
-one('explore','v_lg','Vistazo a las ligas','Visita la sección Ligas',0,seen('leagues'));
-one('explore','v_ch','Cazador de desafíos','Visita la sección Desafíos',0,seen('challenges'));
-one('explore','v_ach','Mirando trofeos','Visita la sección Logros',0,seen('achievements'));
-one('explore','v_all','Turista','Visita todas las secciones de la app',0,s=>['learn','practice','leagues','challenges','achievements'].every(k=>s.seen[k]));
+one('explore','v_prac','Rumbo al gimnasio','Visita la sección Practicar',0,{path:'seen.practice',truthy:true});
+one('explore','v_lg','Vistazo a las ligas','Visita la sección Ligas',0,{path:'seen.leagues',truthy:true});
+one('explore','v_ch','Cazador de desafíos','Visita la sección Desafíos',0,{path:'seen.challenges',truthy:true});
+one('explore','v_ach','Mirando trofeos','Visita la sección Logros',0,{path:'seen.achievements',truthy:true});
+one('explore','v_all','Turista','Visita todas las secciones de la app',0,{all:['learn','practice','leagues','challenges','achievements'].map(k=>({path:'seen.'+k,truthy:true}))});
 fam('explore','egg',n=>'Descubre '+P(n,'secreto escondido','secretos escondidos')+' en los mundos',[[1,'Ojo de halcón',0],[5,'Cazador de secretos',1],[10,'Arqueólogo curioso',2],[20,'Guardián de los misterios',3]]);
 fam('explore','mute',n=>'Cambia el sonido '+P(n,'vez','veces'),[[1,'Silencio, por favor',0],[5,'Ni un sonido',0],[10,'Interruptor loco',1]]);
 
@@ -150,36 +146,36 @@ fam('explore','mute',n=>'Cambia el sonido '+P(n,'vez','veces'),[[1,'Silencio, po
 fam('meta','ach',n=>'Desbloquea '+P(n,'logro','logros'),[
  [10,'Coleccionista',0],[25,'Cazalogros',1],[50,'Medio centenar de logros',1],[75,'Vitrina llena',2],[100,'Cien logros',2],[150,'Museo de trofeos',3],[200,'Doscientos trofeos',3],
  [250,'Salón de la fama',4],[300,'Trescientos logros',4],[350,'Casi completo',5],[400,'Completista',5]]);
-one('meta','plat','Platino absoluto','Desbloquea todos los demás logros',5,s=>Object.keys(s.ach).length>=ACH.length-1);
+one('meta','plat','Platino absoluto','Desbloquea todos los demás logros',5,{path:'ach',keysGte:'allButOne'});
 
 /* ───────── Secretos ───────── */
-secret('s_zero','Hora cero','Completa una lección entre las 00:00 y las 00:09',2,(s,x)=>x.ev==='lesson'&&x.now.getHours()===0&&x.now.getMinutes()<10);
-secret('s_pi','Pastel de π','Completa una lección el 14 de marzo, día de π',1,onDay(3,14));
-secret('s_euler','Cumpleaños de Euler','Completa una lección el 15 de abril, cuando nació Euler',1,onDay(4,15));
-secret('s_newton','Manzana de enero','Completa una lección el 4 de enero, cumpleaños de Newton',1,onDay(1,4));
-secret('s_leib','Brindis por Leibniz','Completa una lección el 1 de julio, cumpleaños de Leibniz',1,onDay(7,1));
-secret('s_ny','Propósito de año nuevo','Completa una lección el 1 de enero',1,onDay(1,1));
-secret('s_xmas','Ecuación navideña','Completa una lección el 25 de diciembre',1,onDay(12,25));
-secret('s_muertos','Ofrenda de conocimiento','Completa una lección el 2 de noviembre',1,onDay(11,2));
-secret('s_grito','¡Viva el cálculo!','Completa una lección el 15 o el 16 de septiembre',1,(s,x)=>onDay(9,15)(s,x)||onDay(9,16)(s,x));
-secret('s_hall','Truco o derivada','Completa una lección el 31 de octubre',1,onDay(10,31));
-secret('s_leap','Año bisiesto','Completa una lección un 29 de febrero',3,onDay(2,29));
-secret('s_fri','Viernes 13 sin miedo','Completa una lección un viernes 13',2,(s,x)=>x.ev==='lesson'&&x.now.getDay()===5&&x.now.getDate()===13);
-secret('s_stub','Terco como mula','Acierta un ejercicio después de fallarlo 3 veces',1,s=>(s.c.stub||0)>=1);
-secret('s_thread','Por los pelos','Termina una lección con una sola vida',2,s=>(s.c.thread||0)>=1);
-secret('s_revive','Resurrección','Completa una práctica estando sin vidas',2,s=>(s.c.revive||0)>=1);
-secret('s_muted','Modo sigilo','Completa una lección con el sonido silenciado',1,s=>(s.c.muted||0)>=1);
-secret('s_triple','Triplete','Completa 3 lecciones sin errores en un mismo día',2,s=>(s.dc.perf||0)>=3);
-secret('s_chat','Pregunta tras pregunta','Haz 5 preguntas al tutor IA en una misma lección',1,s=>(s.la||0)>=5);
-secret('s_flash','Reflejos felinos','Completa una lección acertando todo a la primera en menos de 6 s por ejercicio',4,s=>(s.c.flash||0)>=1);
-secret('s_slow','Siesta matemática','Completa una lección que dure más de 10 minutos',1,(s,x)=>x.ev==='lesson'&&x.ms>600000);
-secret('s_blink','Pura suerte','Acierta a la primera un ejercicio en menos de 1,5 segundos',3,s=>(s.c.blink||0)>=1);
-secret('s_back7','El hijo pródigo','Vuelve a estudiar tras 7 días de ausencia',1,s=>(s.c.back7||0)>=1);
-secret('s_back30','Lázaro del cálculo','Vuelve a estudiar tras 30 días de ausencia',2,s=>(s.c.back30||0)>=1);
-secret('s_logo','Toc, toc','Toca el logo 10 veces',0,s=>(s.c.logo||0)>=10);
-secret('s_apple','Manzana en la cabeza','Busca «manzana» en la sección Logros',0,s=>(s.c.apple||0)>=1);
-secret('s_all3','Triple cofre','Abre los 3 cofres de desafíos en un mismo día',1,s=>Object.keys(s.dq.got||{}).length>=3);
+secret('s_zero','Hora cero','Completa una lección entre las 00:00 y las 00:09',2,{event:'lesson',hour:0,minuteLt:10});
+secret('s_pi','Pastel de π','Completa una lección el 14 de marzo, día de π',1,{event:'lesson',month:3,day:14});
+secret('s_euler','Cumpleaños de Euler','Completa una lección el 15 de abril, cuando nació Euler',1,{event:'lesson',month:4,day:15});
+secret('s_newton','Manzana de enero','Completa una lección el 4 de enero, cumpleaños de Newton',1,{event:'lesson',month:1,day:4});
+secret('s_leib','Brindis por Leibniz','Completa una lección el 1 de julio, cumpleaños de Leibniz',1,{event:'lesson',month:7,day:1});
+secret('s_ny','Propósito de año nuevo','Completa una lección el 1 de enero',1,{event:'lesson',month:1,day:1});
+secret('s_xmas','Ecuación navideña','Completa una lección el 25 de diciembre',1,{event:'lesson',month:12,day:25});
+secret('s_muertos','Ofrenda de conocimiento','Completa una lección el 2 de noviembre',1,{event:'lesson',month:11,day:2});
+secret('s_grito','¡Viva el cálculo!','Completa una lección el 15 o el 16 de septiembre',1,{any:[{event:'lesson',month:9,day:15},{event:'lesson',month:9,day:16}]});
+secret('s_hall','Truco o derivada','Completa una lección el 31 de octubre',1,{event:'lesson',month:10,day:31});
+secret('s_leap','Año bisiesto','Completa una lección un 29 de febrero',3,{event:'lesson',month:2,day:29});
+secret('s_fri','Viernes 13 sin miedo','Completa una lección un viernes 13',2,{event:'lesson',weekday:5,day:13});
+secret('s_stub','Terco como mula','Acierta un ejercicio después de fallarlo 3 veces',1,{path:'c.stub',gte:1});
+secret('s_thread','Por los pelos','Termina una lección con una sola vida',2,{path:'c.thread',gte:1});
+secret('s_revive','Resurrección','Completa una práctica estando sin vidas',2,{path:'c.revive',gte:1});
+secret('s_muted','Modo sigilo','Completa una lección con el sonido silenciado',1,{path:'c.muted',gte:1});
+secret('s_triple','Triplete','Completa 3 lecciones sin errores en un mismo día',2,{path:'dc.perf',gte:3});
+secret('s_chat','Pregunta tras pregunta','Haz 5 preguntas al tutor IA en una misma lección',1,{path:'la',gte:5});
+secret('s_flash','Reflejos felinos','Completa una lección acertando todo a la primera en menos de 6 s por ejercicio',4,{path:'c.flash',gte:1});
+secret('s_slow','Siesta matemática','Completa una lección que dure más de 10 minutos',1,{event:'lesson',msGt:600000});
+secret('s_blink','Pura suerte','Acierta a la primera un ejercicio en menos de 1,5 segundos',3,{path:'c.blink',gte:1});
+secret('s_back7','El hijo pródigo','Vuelve a estudiar tras 7 días de ausencia',1,{path:'c.back7',gte:1});
+secret('s_back30','Lázaro del cálculo','Vuelve a estudiar tras 30 días de ausencia',2,{path:'c.back30',gte:1});
+secret('s_logo','Toc, toc','Toca el logo 10 veces',0,{path:'c.logo',gte:10});
+secret('s_apple','Manzana en la cabeza','Busca «manzana» en la sección Logros',0,{path:'c.apple',gte:1});
+secret('s_all3','Triple cofre','Abre los 3 cofres de desafíos en un mismo día',1,{path:'dq.got',keysGte:3});
 [[42,'La respuesta',0],[314,'Constante circular',1],[1337,'Élite de verdad',2],[1414,'Raíz de dos',2],[1618,'Proporción áurea',2],[2718,'Número de Euler',3],[3141,'Pi en grande',3]]
- .forEach(([n,name,d])=>secret('s_xp'+n,name,'Alcanza '+fmt(n)+' XP en total',d,s=>s.xp>=n));
+ .forEach(([n,name,d])=>secret('s_xp'+n,name,'Alcanza '+fmt(n)+' XP en total',d,{path:'xp',gte:n}));
 [[6,'Primer número perfecto',0,'perfecto'],[28,'Segundo número perfecto',1,'perfecto'],[496,'Tercer número perfecto',4,'perfecto'],[34,'Fibonacci 34',1,'de Fibonacci'],[89,'Fibonacci 89',2,'de Fibonacci'],[233,'Fibonacci 233',3,'de Fibonacci']]
- .forEach(([n,name,d,k])=>secret('s_n'+n,name,'Completa '+n+' lecciones: un número '+k,d,s=>(s.c.les||0)>=n));
+ .forEach(([n,name,d,k])=>secret('s_n'+n,name,'Completa '+n+' lecciones: un número '+k,d,{path:'c.les',gte:n}));

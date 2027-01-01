@@ -34,6 +34,28 @@ test('cada intento se guarda automáticamente por lección, sin texto de respues
   assert.equal(st.learning.programs.preescolar.attempts,2);
 });
 
+test('Rust normaliza los eventos y mantiene el historial local dentro del límite',()=>{
+  reset();
+  analytics.recordAttempt({
+    courseId:'normalized',lessonId:'lesson',unitNumber:'0',sectionNumber:'2',
+    sessionId:'session',exerciseId:'exercise',correct:false,attemptNo:'0',
+    responseMs:700000,mode:'unknown',type:'mc',answerText:'no guardar'
+  });
+  const [event]=st.learning.events;
+  assert.equal(event.unitNumber,null);
+  assert.equal(event.sectionNumber,2);
+  assert.equal(event.attemptNo,1);
+  assert.equal(event.responseMs,600000);
+  assert.equal(event.mode,'lesson');
+  assert.equal('answerText' in event,false);
+
+  st.learning.events=Array.from({length:5000},(_,index)=>({eventId:`old-${index}`}));
+  analytics.recordHint({courseId:'normalized',lessonId:'lesson',sessionId:'session'});
+  assert.equal(st.learning.events.length,5000);
+  assert.equal(st.learning.events[0].eventId,'old-1');
+  assert.equal(st.learning.events.at(-1).kind,'hint');
+});
+
 test('las pistas y la finalización se registran a nivel de lección',()=>{
   reset();
   analytics.recordHint({lessonId:'sn1',courseId:course.id,sessionId:'s2'});

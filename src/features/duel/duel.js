@@ -4,30 +4,27 @@ import {course} from '../../data/course.js';
 import {st} from '../../core/store.js';
 import * as D from '../../services/duels.js';
 import {loadFriends,player} from '../../services/social.js';
-import {preview} from '../../duel/expr.js';
+import {previewDuelExpression,renderDuel as renderDuelView} from '../../wasm/client-logic.js';
 import {sfx} from '../../core/audio.js';
 import {toast} from '../../ui/toast.js';
 
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-const TIER=['','Básico','Medio','Avanzado'];
 
 let timer=0,clock=0,gen=0;
 const S={programs:[],programId:null,tier:1,cur:null,hist:null,friends:[],dismissed:null,msg:'',busy:false,sig:'',pick:false};
 export function stopDuel(){clearInterval(timer);clearInterval(clock);timer=clock=0;gen++}
 
-const programName=id=>S.programs.find(p=>p.id===id)?.name||id;
 const hidden=root=>!root.isConnected||root.classList.contains('hide');
 
 export async function renderDuel(root,{onBack}){
   stopDuel();const my=gen;
-  root.innerHTML='<button class="plink back" data-a="back">← PRACTICAR</button><p class="mu du-load">Cargando duelos…</p>';
+  root.innerHTML=renderDuelView({view:'loading'});
   root.onclick=e=>handle(e,root,onBack);
   root.onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='du-ans'){e.preventDefault();submit(root)}};
   root.oninput=e=>{if(e.target.id==='du-ans')showPreview(root)};
   const [cat,cur]=await Promise.all([D.catalog(),D.current(),loadFriends()]);
   if(my!==gen)return;
-  if(!cat.ok){root.innerHTML=`<button class="plink back" data-a="back">← PRACTICAR</button><p class="aempty">${esc(cat.why)}</p>`;return}
+  if(!cat.ok){root.innerHTML=renderDuelView({view:'error',message:cat.why});return}
   S.programs=cat.programs;S.programId=S.programs.some(p=>p.id===course.id)?course.id:S.programs[0]?.id;
   S.friends=(st.fr||[]).map(id=>player(id)).filter(Boolean);
   apply(cur);await refreshHist();if(my!==gen)return;draw(root,true);
@@ -57,51 +54,18 @@ function draw(root,force){
   const sig=sigOf();if(!force&&sig===S.sig)return;S.sig=sig;
   const keep=root.querySelector('#du-ans')?.value||'',focus=document.activeElement?.id==='du-ans';
   const d=S.cur?.duel;
-  root.innerHTML='<button class="plink back" data-a="back">← PRACTICAR</button>'+(d?duelHtml(d):lobbyHtml());
+  const friends=S.friends.map(f=>({
+    id:f.id,name:f.name,initial:f.name[0]||'?',
+    avatarColor:[...f.name].reduce((a,x)=>a+x.charCodeAt(0)*17,0)%360
+  }));
+  root.innerHTML=renderDuelView({
+    duel:d||null,current:S.cur||{},programs:S.programs,programId:S.programId,
+    tier:S.tier,message:S.msg,pick:S.pick,friends,history:S.hist,
+    serverNow:D.serverTime()
+  });
   const a=root.querySelector('#du-ans');if(a){a.value=keep;if(focus)a.focus();showPreview(root)}
   tickClock(root);
 }
-
-// ───────────── lobby ─────────────
-function lobbyHtml(){
-  const c=S.cur||{},prog=S.programs.find(p=>p.id===S.programId);
-  const incoming=(c.incoming||[]).map(i=>`<div class="du-inc"><span>⚔️ <b>${esc(i.from)}</b> te reta · ${esc(programName(i.courseId))} · ${TIER[i.tier]}</span><button class="pbtn sm" data-a="accept" data-id="${i.id}">Aceptar</button><button class="pbtn sm" data-a="decline" data-id="${i.id}">✕</button></div>`).join('');
-  if(c.queue)return `<h1 class="ph">Duelo 1vs1</h1>${incoming}<div class="du-wait"><div class="cbig">🔎</div><h2>Buscando rival…</h2><p class="mu">${esc(programName(c.queue.courseId))} · ${TIER[c.queue.tier]} · <span data-since="${c.queue.since}"></span></p><button class="pbtn wide" data-a="unqueue">CANCELAR</button></div>`;
-  if(!S.programs.length)return '<p class="aempty">Aún no hay duelos disponibles.</p>';
-  const rec=S.hist;
-  return `<h1 class="ph">Duelo 1vs1</h1>${incoming}
-  <p class="mu du-intro">Los dos reciben el mismo problema de tu programa. Gana cada punto quien lo resuelva primero; el mejor de 3 se lleva el duelo. Si fallas, esperas unos segundos antes de intentar otra vez.</p>
-  <div class="sec">PROGRAMA</div><div class="du-chips">${S.programs.map(p=>`<button class="du-chip${p.id===S.programId?' sel':''}" data-a="prog" data-id="${esc(p.id)}">${p.badge} ${esc(p.name)}</button>`).join('')}</div>
-  <div class="sec">NIVEL</div><div class="du-chips">${(prog?.tiers||[]).map(t=>`<button class="du-chip${t.tier===S.tier?' sel':''}" data-a="tier" data-id="${t.tier}"><b>${TIER[t.tier]}</b><small>${esc(t.label)}</small></button>`).join('')}</div>
-  <p class="rerr" role="alert">${esc(S.msg)}</p>
-  <button class="big wide" data-a="queue">⚔️ BUSCAR RIVAL</button>
-  <button class="pbtn wide" data-a="friends">${S.pick?'OCULTAR AMIGOS':'RETAR A UN AMIGO'}</button>
-  ${S.pick?`<div class="plist inv">${S.friends.length?S.friends.map(f=>`<div class="pf"><span class="av" style="background:hsl(${[...f.name].reduce((a,x)=>a+x.charCodeAt(0)*17,0)%360} 55% 45%)">${esc(f.name[0]||'?')}</span><div class="pn"><b>${esc(f.name)}</b></div><button class="pbtn sm" data-a="challenge" data-id="${esc(f.id)}">Retar</button></div>`).join(''):'<p class="aempty">Aún no tienes amigos. Agrégalos desde Ligas o desde su perfil.</p>'}</div>`:''}
-  ${rec&&(rec.wins+rec.losses+rec.draws)?`<div class="sec">TUS ÚLTIMOS DUELOS · ${rec.wins}G ${rec.losses}P ${rec.draws}E</div><div class="du-hist">${rec.recent.map(h=>`<div class="du-h ${h.result}"><span>${h.result==='win'?'🏆':h.result==='lose'?'💥':'🤝'} vs ${esc(h.opponent)}</span><b>${h.you}–${h.them}</b></div>`).join('')}</div>`:''}`;
-}
-
-// ───────────── duelo ─────────────
-function duelHtml(d){
-  const head=`<div class="du-score"><div><small>TÚ</small><b>${d.you.score}</b></div><div class="du-vs">VS</div><div><small>${esc(d.opponent.name)}</small><b>${d.opponent.score}</b></div></div>
-   <p class="mu du-meta">${esc(programName(d.courseId))} · ${TIER[d.tier]} · ${d.round>d.rounds.base?`desempate ${d.round-d.rounds.base}`:`problema ${Math.max(1,d.round)} de ${d.rounds.base}`}</p>`;
-  if(d.state==='pending')return head+`<div class="du-wait"><div class="cbig">⏳</div><h2>Esperando a ${esc(d.opponent.name)}…</h2><p class="mu">El reto caduca en <span data-until="${d.expiresAt}"></span></p><button class="pbtn wide" data-a="cancel" data-id="${d.id}">CANCELAR RETO</button></div>`;
-  if(d.state==='active'){
-    if(d.phase==='countdown')return head+`<div class="du-wait"><h2>¡Prepárate!</h2><div class="du-big" data-until="${d.startsAt}" data-fmt="n"></div></div><button class="pbtn wide danger" data-a="forfeit" data-id="${d.id}">ABANDONAR</button>`;
-    if(d.phase==='between')return head+`<div class="du-wait"><h2>${lastRoundText(d)}</h2><p class="mu">Siguiente problema en <b data-until="${d.nextStartsAt}" data-fmt="n"></b></p></div><button class="pbtn wide danger" data-a="forfeit" data-id="${d.id}">ABANDONAR</button>`;
-    const p=d.problem,locked=d.lockedUntil&&d.lockedUntil>D.serverTime();
-    return head+`<div class="du-play"><div class="du-timer">⏱ <b data-until="${d.endsAt}"></b></div><div class="du-prompt" role="heading" aria-level="2">${esc(p.prompt)}</div>
-      <input id="du-ans" class="inp" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="${p.kind==='number'?'decimal':'text'}" placeholder="Tu respuesta" aria-label="Tu respuesta" aria-describedby="du-prev du-hint">
-      <p class="du-prev" id="du-prev" aria-live="polite"></p><p class="mu du-hint" id="du-hint">${esc(p.hint)}</p>
-      <p class="rerr" role="alert" id="du-msg">${esc(S.msg)}</p>
-      <button class="big wide" data-a="send" id="du-send"${locked?' disabled':''}>${locked?'ESPERA…':'ENVIAR'}</button>
-      <small class="mu">Intentos restantes: ${d.attemptsLeft}</small></div><button class="pbtn wide danger" data-a="forfeit" data-id="${d.id}">ABANDONAR</button>`;
-  }
-  const r=d.result,rounds=d.rounds.history.map(h=>`<span class="du-r ${h.winner||'none'}">${h.n}: ${h.winner==='you'?'tú '+(h.ms/1000).toFixed(1)+' s':h.winner==='opponent'?esc(d.opponent.name)+' '+(h.ms/1000).toFixed(1)+' s':'sin resolver'}</span>`).join('');
-  const over={win:['🏆','¡Ganaste el duelo!'],lose:['💥','Perdiste esta vez'],draw:['🤝','Empate']}[r];
-  return head+(over?`<div class="du-end ${r}"><div class="cbig">${over[0]}</div><h2>${over[1]}</h2><div class="du-rounds">${rounds}</div></div>`
-    :`<div class="du-end"><div class="cbig">⌛</div><h2>${{declined:'Reto rechazado',cancelled:'Reto cancelado',expired:'El reto caducó'}[d.state]||'Duelo terminado'}</h2></div>`)+'<button class="big wide" data-a="again">LISTO</button>';
-}
-const lastRoundText=d=>{const h=d.rounds.history[d.rounds.history.length-1];return !h?'…':h.winner==='you'?'✅ ¡Punto para ti!':h.winner==='opponent'?`😬 Punto para ${esc(d.opponent.name)}`:'⌛ Nadie lo resolvió a tiempo'};
 
 function tickClock(root){
   const now=D.serverTime();
@@ -112,7 +76,7 @@ function tickClock(root){
 }
 function showPreview(root){
   const a=root.querySelector('#du-ans'),p=root.querySelector('#du-prev');if(!a||!p)return;
-  const r=preview(a.value);p.textContent=!a.value.trim()?'':r.ok?'Se lee: '+r.text:r.error;p.classList.toggle('bad',!!a.value.trim()&&!r.ok);
+  const r=previewDuelExpression(a.value);p.textContent=!a.value.trim()?'':r.ok?'Se lee: '+r.text:r.error;p.classList.toggle('bad',!!a.value.trim()&&!r.ok);
 }
 
 // ───────────── acciones ─────────────

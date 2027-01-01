@@ -22,16 +22,99 @@ const {
   days_until_recall,
   lesson_models_json,
   build_topics_json,
+  weak_topics_json,
+  due_topics_json,
   summarize_json,
   compose_session_json,
   apply_learning_event_json,
+  build_learning_event_json,
+  trim_learning_history_json,
   rebuild_learning_rollups_json,
   lesson_statistics_json,
   grade_exercise_json,
+  normalize_code_output_json,
+  achievement_stats_json,
+  achievement_condition_json,
+  evaluate_achievements_json,
+  initialize_local_state_json,
+  coach_facts_json,
+  local_study_plan_json,
+  rollover_state_json,
+  migrate_xp_history_json,
+  matches_code_output_json,
+  fresh_theory_card_json,
+  theory_card_json,
+  review_theory_card_json,
+  build_theory_session_json,
+  count_theory_json,
+  select_adaptive_exercise_json,
   course_reports_json,
+  course_outline_json,
+  arrange_exercises_json,
+  interleave_challenges_json,
+  daily_challenge_ids_json,
+  daily_quests_json,
+  sync_daily_quests_json,
+  claim_daily_quest_json,
+  gain_xp_json,
+  gain_gems_json,
+  track_progress_json,
+  ensure_battle_pass_json,
   build_practice_plan_json,
   build_weakness_plan_json,
   rank_exercises_json,
+  score_config_json,
+  render_app_shell_json,
+  render_stats_json,
+  render_banner_json,
+  render_quests_json,
+  render_league_json,
+  render_path_pop_json,
+  render_path_skip_json,
+  render_quiz_question_json,
+  render_quiz_feedback_json,
+  render_quiz_finish_json,
+  render_theory_card_json,
+  render_theory_end_json,
+  render_skip_intro_json,
+  render_path_unit_json,
+  render_next_stage_json,
+  render_previous_stage_json,
+  render_practice_home_json,
+  render_challenges_json,
+  render_achievements_shell_json,
+  render_achievement_results_json,
+  render_settings_json,
+  render_guide_json,
+  render_guide_body_json,
+  render_profile_json,
+  render_profile_people_json,
+  render_profile_editor_json,
+  render_shop_json,
+  render_leagues_json,
+  render_league_group_json,
+  render_league_board_json,
+  render_clans_json,
+  render_clan_chat_shell_json,
+  render_clan_chat_messages_json,
+  render_clan_war_json,
+  render_duel_json,
+  render_onboarding_step_json,
+  render_intro_shell_json,
+  render_intro_dots_json,
+  render_league_result_json,
+  render_score_scene_json,
+  render_score_overlay_json,
+  render_gate_json,
+  render_landing_json,
+  render_landing_google_json,
+  render_player_json,
+  score_cost_json,
+  score_level_json,
+  update_score_json,
+  pick_questions_json,
+  section_skip_plan_json,
+  duel_expression_json,
 } = instance.exports;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -76,6 +159,14 @@ export function buildTopics(course, bank, events, now) {
   return callJson(build_topics_json, {course, bank, events, now});
 }
 
+export function weakTopics(topics, limit=5) {
+  return callJson(weak_topics_json, {topics, limit});
+}
+
+export function dueTopics(topics) {
+  return callJson(due_topics_json, {topics});
+}
+
 export function summarize(course, bank, events, now) {
   return callJson(summarize_json, {course, bank, events, now});
 }
@@ -86,6 +177,14 @@ export function composeSession(input) {
 
 export function applyLearningEvent(input) {
   return callJson(apply_learning_event_json, input);
+}
+
+export function buildLearningEvent(input) {
+  return callJson(build_learning_event_json, input);
+}
+
+export function trimLearningHistory(events) {
+  return callJson(trim_learning_history_json, {events});
 }
 
 export function rebuildLearningRollups(input) {
@@ -100,8 +199,123 @@ export function gradeExercise(input) {
   return callJson(grade_exercise_json, input);
 }
 
+export function normalizeCodeOutput(value) {
+  return callJson(normalize_code_output_json, value ?? null);
+}
+
+export function achievementStats(input) {
+  return callJson(achievement_stats_json, input);
+}
+
+export function achievementCondition(input) {
+  return callJson(achievement_condition_json, input);
+}
+
+export function evaluateAchievements(input) {
+  return callJson(evaluate_achievements_json, input);
+}
+
+export function initializeLocalState(serialized, now) {
+  const result=callJson(initialize_local_state_json, {serialized,now});
+  if(result.invalidSerialized)console.warn('El estado local guardado no contiene JSON válido; se usarán los valores iniciales.');
+  return result.state;
+}
+
+export function gainXp(input) {
+  return callJson(gain_xp_json, input);
+}
+
+export function gainGems(input) {
+  return callJson(gain_gems_json, input);
+}
+
+export function trackProgress(input) {
+  const result=callJson(track_progress_json,input);
+  if(result.error)throw new Error(`Unknown Rust progress action: ${input.action}`);
+  return result;
+}
+
+export function ensureBattlePass(input) {
+  return callJson(ensure_battle_pass_json, input);
+}
+
+export function buildCoachFacts(input) {
+  return callJson(coach_facts_json, input);
+}
+
+export function localStudyPlan(facts) {
+  return callJson(local_study_plan_json, facts);
+}
+
+export function rolloverState(input) {
+  return callJson(rollover_state_json, input);
+}
+
+export function migrateXpHistory(input) {
+  return callJson(migrate_xp_history_json, input);
+}
+
+export function freshTheoryCard() {
+  return callJson(fresh_theory_card_json, {});
+}
+
+export function theoryCard(exercise) {
+  return callJson(theory_card_json, exercise);
+}
+
+export function reviewTheoryCard(card, grade, now) {
+  return callJson(review_theory_card_json, {card, grade, now});
+}
+
+export function buildTheorySession(input) {
+  return callJson(build_theory_session_json, input);
+}
+
+export function countTheory(input) {
+  return callJson(count_theory_json, input);
+}
+
+export function selectAdaptiveExercise(input, random=Math.random) {
+  const selection={...input,randomSeed:0};
+  if(callJson(select_adaptive_exercise_json,selection)==null)return null;
+  selection.randomSeed=random();
+  return callJson(select_adaptive_exercise_json,selection);
+}
+
+export function matchesCodeOutput(output, expected) {
+  return callJson(matches_code_output_json, {output, expected});
+}
+
 export function courseReports(input) {
   return callJson(course_reports_json, input);
+}
+
+export function courseOutline(course) {
+  return callJson(course_outline_json, {course});
+}
+
+export function arrangeExercises(items) {
+  return callJson(arrange_exercises_json, items);
+}
+
+export function interleaveChallenges(items, randomSeed) {
+  return callJson(interleave_challenges_json, {items, randomSeed});
+}
+
+export function dailyChallengeIds(seed, slots) {
+  return callJson(daily_challenge_ids_json, {seed, slots});
+}
+
+export function dailyQuests(seed, state) {
+  return callJson(daily_quests_json, {seed, state});
+}
+
+export function syncDailyQuests(input) {
+  return callJson(sync_daily_quests_json, input);
+}
+
+export function claimDailyQuest(input) {
+  return callJson(claim_daily_quest_json, input);
 }
 
 export function buildPracticePlan(input) {
@@ -114,6 +328,277 @@ export function buildWeaknessPlan(input) {
 
 export function rankExercises(input) {
   return callJson(rank_exercises_json, input);
+}
+
+export function scoreConfig() {
+  return callJson(score_config_json, {});
+}
+
+export function renderAppShell() {
+  return callJson(render_app_shell_json, {});
+}
+
+export function renderStats(input) {
+  return callJson(render_stats_json, input);
+}
+
+export function renderBanner(unit) {
+  return callJson(render_banner_json, unit);
+}
+
+export function renderQuests(quests) {
+  return callJson(render_quests_json, {quests});
+}
+
+export function renderLeague(input) {
+  return callJson(render_league_json, input);
+}
+
+export function renderLeagues(input) {
+  return callJson(render_leagues_json, input);
+}
+
+export function renderLeagueGroup(input) {
+  return callJson(render_league_group_json, input);
+}
+
+export function renderLeagueBoard(input) {
+  return callJson(render_league_board_json, input);
+}
+
+export function renderClans(input) {
+  return callJson(render_clans_json, input);
+}
+
+export function renderClanChatShell() {
+  return callJson(render_clan_chat_shell_json, {});
+}
+
+export function renderClanChatMessages(input) {
+  return callJson(render_clan_chat_messages_json, input);
+}
+
+export function renderClanWar(input) {
+  return callJson(render_clan_war_json, input);
+}
+
+export function renderDuel(input) {
+  return callJson(render_duel_json, input);
+}
+
+export function renderOnboardingStep(input) {
+  return callJson(render_onboarding_step_json, input);
+}
+
+export function renderIntroShell(input) {
+  return callJson(render_intro_shell_json, input);
+}
+
+export function renderIntroDots(input) {
+  return callJson(render_intro_dots_json, input);
+}
+
+export function renderLeagueResult(input) {
+  return callJson(render_league_result_json, input);
+}
+
+export function renderScoreScene(input) {
+  return callJson(render_score_scene_json, input);
+}
+
+export function renderScoreOverlay(input) {
+  return callJson(render_score_overlay_json, input);
+}
+
+export function renderGate(input) {
+  return callJson(render_gate_json, input);
+}
+
+export function renderLanding(input) {
+  return callJson(render_landing_json, input);
+}
+
+export function renderLandingGoogle(input) {
+  return callJson(render_landing_google_json, input);
+}
+
+export function renderPlayer(input) {
+  return callJson(render_player_json, input);
+}
+
+export function renderProfile(input) {
+  return callJson(render_profile_json, input);
+}
+
+export function renderProfilePeople(input) {
+  return callJson(render_profile_people_json, input);
+}
+
+export function renderProfileEditor(input) {
+  return callJson(render_profile_editor_json, input);
+}
+
+export function renderShop(input) {
+  return callJson(render_shop_json, input);
+}
+
+export function renderPathPop(input) {
+  return callJson(render_path_pop_json, input);
+}
+
+export function renderPathSkip(input) {
+  return callJson(render_path_skip_json, input);
+}
+
+export function renderQuizQuestion(input) {
+  return callJson(render_quiz_question_json, input);
+}
+
+export function renderQuizFeedback(input) {
+  return callJson(render_quiz_feedback_json, input);
+}
+
+export function renderQuizFinish(input) {
+  return callJson(render_quiz_finish_json, input);
+}
+
+export function renderTheoryCard(input) {
+  return callJson(render_theory_card_json, input);
+}
+
+export function renderTheoryEnd(input) {
+  return callJson(render_theory_end_json, input);
+}
+
+export function renderSkipIntro(input) {
+  return callJson(render_skip_intro_json, input);
+}
+
+export function renderPathUnit(unit) {
+  return callJson(render_path_unit_json, unit);
+}
+
+export function renderNextStage(input) {
+  return callJson(render_next_stage_json, input);
+}
+
+export function renderPreviousStage(stage) {
+  return callJson(render_previous_stage_json, {stage});
+}
+
+export function renderPracticeHome(input) {
+  return callJson(render_practice_home_json, input);
+}
+
+export function renderChallenges(input) {
+  return callJson(render_challenges_json, input);
+}
+
+export function renderAchievementsShell(input) {
+  return callJson(render_achievements_shell_json, input);
+}
+
+export function renderAchievementResults(input) {
+  return callJson(render_achievement_results_json, input);
+}
+
+export function renderSettings(input) {
+  return callJson(render_settings_json, input);
+}
+
+export function renderGuide(input) {
+  return callJson(render_guide_json, input);
+}
+
+export function renderGuideBody(input) {
+  return callJson(render_guide_body_json, input);
+}
+
+export function scoreCost(level) {
+  return callJson(score_cost_json, {level});
+}
+
+export function scoreLevel(score) {
+  return callJson(score_level_json, {score});
+}
+
+export function updateScore(score, amount) {
+  return callJson(update_score_json, {score, amount});
+}
+
+export function pickQuestions(questions, limit, randomSeed=Math.random()) {
+  return callJson(pick_questions_json, {questions, limit, randomSeed});
+}
+
+export function sectionSkipPlan(pools, randomSeed=Math.random()) {
+  return callJson(section_skip_plan_json, {pools, randomSeed});
+}
+
+export function duelExpression(input) {
+  return callJson(duel_expression_json, input);
+}
+
+export function checkDuelProblem(input) {
+  return duelExpression({operation:'check_problem',...input});
+}
+
+function duelProgramMetadata() {
+  const result=duelExpression({operation:'catalog'});
+  if(!result.ok)throw new Error(result.message||'No se pudo cargar el catálogo de duelos.');
+  return result.programs;
+}
+
+export function duelCatalog() {
+  return duelProgramMetadata().map(({id,name,badge,tiers})=>({
+    id,name,badge,
+    tiers:tiers.map(({tier,label,seconds})=>({tier,label,seconds}))
+  }));
+}
+
+export function isDuelCourse(courseId) {
+  const result=duelExpression({operation:'is_course',courseId});
+  if(!result.ok)throw new Error(result.message||'No se pudo validar el programa de duelo.');
+  return result.value;
+}
+
+export const DUEL_TIERS=duelCatalog()[0].tiers.map(({tier})=>tier);
+
+export function makeDuelProblem(courseId,tier,seed,index) {
+  const seedText=String(seed);
+  const input={courseId,tier,seed:seedText,index};
+  const generated=duelExpression({operation:'make_problem',...input});
+  if(!generated.ok)throw new Error(generated.message||'No se pudo generar el problema de duelo.');
+  const problem=generated.value;
+  return {
+    ...problem,
+    check:answer=>{
+      const checked=checkDuelProblem({
+        courseId:input.courseId,
+        tier:input.tier,
+        seed:seedText,
+        index,
+        answer:String(answer??'').slice(0,200)
+      });
+      if(checked.ok)return {ok:checked.value};
+      if(checked.invalid!==undefined)return {ok:false,invalid:checked.invalid};
+      throw new Error(checked.message||'No se pudo calificar el problema de duelo.');
+    }
+  };
+}
+
+export function publicDuelProblem(problem) {
+  return {
+    id:problem.id,
+    index:problem.index,
+    prompt:problem.prompt,
+    hint:problem.hint,
+    kind:problem.kind,
+    timeLimitSec:problem.timeLimitSec
+  };
+}
+
+export function previewDuelExpression(source) {
+  return duelExpression({operation:'preview',source:String(source??'')});
 }
 
 function callJson(fn, value) {

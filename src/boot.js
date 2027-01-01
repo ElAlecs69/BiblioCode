@@ -7,10 +7,17 @@ function showBootError(error){
 }
 window.addEventListener('error',event=>{if(event.error)showBootError(event.error)});
 window.addEventListener('unhandledrejection',event=>showBootError(event.reason));
+async function openMain(){
+  const {renderAppShell}=await import('./wasm/client-logic.js');
+  const root=document.getElementById('app-root');
+  if(!root)throw new Error('No se encontró el contenedor de la aplicación.');
+  root.innerHTML=renderAppShell();
+  await import('./main.js');
+}
 async function boot(){
   try{
     const {getSession,isGuest,verifySession}=await import('./features/auth/session.js');
-    if(getSession()&&isGuest()){await import('./main.js');return}
+    if(getSession()&&isGuest()){await openMain();return}
     if(getSession()){
       // Cuenta real: el servidor confirma la sesión y entrega perfil, liga y progreso ANTES de abrir la app.
       let me=null;
@@ -23,7 +30,7 @@ async function boot(){
       if(me){
         const {prepare}=await import('./services/account.js');
         await prepare(me);
-        await import('./main.js');return;
+        await openMain();return;
       }
     }
     const {showLanding}=await import('./features/auth/landing.js');showLanding();

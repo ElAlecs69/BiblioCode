@@ -1,4 +1,5 @@
 // Lenguajes del editor: id → [nombre, lenguaje en Piston (o 'browser'/'html'), código inicial].
+import {normalizeCodeOutput, matchesCodeOutput} from '../wasm/client-logic.js';
 const c=(m)=>`// ${m}\n`;
 export const LANGUAGES={
   python:['Python','python','print("Hola")'],
@@ -32,10 +33,5 @@ export const LANGUAGES={
   perl:['Perl','perl','print "Hola\\n";'],
   html:['HTML y CSS','html','<!-- El texto visible de la página es tu salida -->\n<p>Hola</p>']
 };
-export const normalizeOutput=s=>String(s??'').replace(/\r/g,'').split('\n').map(l=>l.trimEnd()).join('\n').trim();
-
-// Acepta mensajes de petición antes del resultado («Ingresa un número: 475»): deben terminar en «:» o «?».
-export const matchesOutput=(out,want)=>{
-  const o=normalizeOutput(out);
-  return o===want||(o.endsWith(want)&&/[:?]\s*$/.test(o.slice(0,-want.length)));
-};
+export const normalizeOutput=normalizeCodeOutput;
+export const matchesOutput=matchesCodeOutput;

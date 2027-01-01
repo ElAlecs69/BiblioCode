@@ -117,16 +117,17 @@ async fn settle_clan_if_due(c: &mut PgConnection, clan: Uuid, now: i64) -> sqlx:
 }
 
 /// Liquida las guerras vencidas que nadie volvió a mirar.
-pub async fn settle_due(pool: &PgPool) -> sqlx::Result<()> {
+pub async fn settle_due(pool: &PgPool) -> sqlx::Result<u64> {
     let due: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM clan_wars WHERE state = 'active' AND ends_at <= now() ORDER BY ends_at LIMIT 50")
         .fetch_all(pool).await?;
+    let mut settled = 0;
     for war in due {
         let mut tx = pool.begin().await?;
         let now = now_ms(&mut tx).await?;
-        settle_war(&mut tx, war, now).await?;
+        settled += u64::from(settle_war(&mut tx, war, now).await?);
         tx.commit().await?;
     }
-    Ok(())
+    Ok(settled)
 }
 
 // Lado 0 = el clan que esperaba; lado 1 = el que buscó.

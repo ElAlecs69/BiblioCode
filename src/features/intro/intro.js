@@ -10,16 +10,14 @@ import {extIntros} from './ext.js';
 import {societyIntros} from './society.js';
 import {geometryIntros} from './geometry.js';
 import {confetti} from '../../ui/effects.js';
+import {renderIntroDots,renderIntroShell} from '../../wasm/client-logic.js';
 const INTROS={conteo:conteoIntro,uruk:urukIntro,...calculusIntros,...extIntros,...societyIntros,...geometryIntros};
 const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 export function playIntro(u,n,done){
   const D=INTROS[u.id];if(!D){done?.();return;}
   let i=0,raf=0,tw=0,t0=performance.now();const el=document.createElement('div');el.id='intro';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');
   el.style.setProperty('--unit',u.color);el.style.setProperty('--unit-d',u.dark);
-  el.innerHTML=`<div class="itop"><button class="x" aria-label="Salir">✕</button><div class="idots"></div><button class="ispk" aria-label="Escuchar">🔊</button></div>
-<div class="iw"><canvas width="${D.w}" height="${D.h}" aria-hidden="true"></canvas><canvas class="lab" aria-hidden="true"></canvas></div>
-<div class="ibox"><small></small><h2></h2><p></p></div>
-<div class="inav"><button class="iback">◀ Atrás</button><button class="big inext">Siguiente ▶</button></div>`;
+  el.innerHTML=renderIntroShell({width:D.w,height:D.h});
   document.body.appendChild(el);
   const $=s=>el.querySelector(s),cv=$('canvas'),g=cv.getContext('2d'),lc=$('.lab'),lg=lc.getContext('2d');
   // El texto se traduce completo antes de animar el efecto de máquina de escribir.
@@ -37,7 +35,7 @@ export function playIntro(u,n,done){
     const [tag,title,text]=await translateTexts([s.tag,s.title,s.text]);
     if(!el.isConnected||token!==showToken||sceneIndex!==i)return;
     $('.ibox small').textContent=tag+' · '+(sceneIndex+1)+'/'+D.scenes.length;$('.ibox h2').textContent=title;type(text);
-    $('.idots').innerHTML=D.scenes.map((_,k)=>`<i class="${k<=i?'on':''}"></i>`).join('');$('.iback').style.visibility=i?'visible':'hidden';
+    $('.idots').innerHTML=renderIntroDots({count:D.scenes.length,index:i});$('.iback').style.visibility=i?'visible':'hidden';
     $('.inext').textContent=i===D.scenes.length-1?'¡Empezar!':'Siguiente ▶'};
   const languageChanged=()=>show();
   const finish=()=>{if(!st.pl[n.lessonId]){st.pl[n.lessonId]=1;addXp(D.xp);addGems(5);sfx.win();confetti()}save();close(true)};

@@ -219,6 +219,36 @@ pub async fn mine(pool: &PgPool, user: Uuid) -> sqlx::Result<Option<Value>> {
     Ok(out)
 }
 
+/// Liquida grupos vencidos por lotes; varios workers pueden ejecutarlo sin duplicar trabajo.
+pub async fn settle_due(pool: &PgPool, batch: i64) -> sqlx::Result<u64> {
+    let batch = batch.clamp(1, 500);
+    let mut total = 0;
+    loop {
+        let mut tx = pool.begin().await?;
+        let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000)::bigint")
+            .fetch_one(&mut *tx)
+            .await?;
+        let current = cycle_of(now, CYCLE_DAYS);
+        let groups: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM league_groups WHERE cycle < $1 AND settled_at IS NULL ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED",
+        )
+        .bind(current)
+        .bind(batch)
+        .fetch_all(&mut *tx)
+        .await?;
+        let seen = groups.len() as u64;
+        for group in groups {
+            settle_group(&mut tx, group, current).await?;
+        }
+        tx.commit().await?;
+        total += seen;
+        if seen < batch as u64 {
+            break;
+        }
+    }
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

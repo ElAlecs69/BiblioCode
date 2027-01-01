@@ -1,11 +1,11 @@
-use bibliocode_duel_expr::problems::{make_problem, Check, Problem};
+use bibliocode_duel_expr::problems::{
+    is_duel_course, make_problem, program_catalog, time_limit_sec, Problem,
+};
 use bibliocode_server_lib::errors::HttpError;
 use rand::{rngs::OsRng, RngCore};
 use serde_json::{json, Value};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
-
-const COURSES: [&str; 2] = ["ingenieria-computacion", "preescolar"];
 
 #[derive(Clone, Copy)]
 pub struct Rules {
@@ -122,7 +122,7 @@ async fn blocked(c: &mut PgConnection, a: Uuid, b: Uuid) -> Result<bool, sqlx::E
 }
 
 fn check_setup(course: &str, tier: i16) -> Result<(), Error> {
-    if !COURSES.contains(&course) {
+    if !is_duel_course(course) {
         return Err(bad(
             "invalid_course",
             "Ese programa todavía no tiene duelos.",
@@ -135,15 +135,10 @@ fn check_setup(course: &str, tier: i16) -> Result<(), Error> {
 }
 
 fn limit_sec(course: &str, tier: i16) -> i64 {
-    match (course, tier) {
-        ("ingenieria-computacion", 1) => 75,
-        ("ingenieria-computacion", 2) => 120,
-        ("ingenieria-computacion", 3) => 180,
-        ("preescolar", 1) => 20,
-        ("preescolar", 2) => 25,
-        ("preescolar", 3) => 30,
-        _ => 0,
-    }
+    i64::try_from(
+        time_limit_sec(course, tier as u8).expect("duel course and tier are validated before use"),
+    )
+    .expect("duel time limit must fit in i64")
 }
 
 fn problem(d: &Duel, index: i16) -> Result<Problem, Error> {
@@ -158,17 +153,12 @@ fn problem(d: &Duel, index: i16) -> Result<Problem, Error> {
 
 fn public_problem(d: &Duel, index: i16) -> Result<Value, Error> {
     let p = problem(d, index)?;
-    let hint = match &p.check {
-        Check::Anti(_) | Check::Same(_) => "Escribe con ^ para potencias, por ejemplo x^3/3 + x. Usa paréntesis: sin(x), e^(2x), ln(x).",
-        Check::Number(_) => "Escribe un número (puedes usar fracciones como 3/4 o e-1). Con decimales, al menos 3.",
-        Check::Int(_) => "Escribe solo el número.",
-    };
     Ok(json!({
         "id": format!("{}:{}:{}", d.course_id, d.tier, index),
         "index": index,
         "prompt": p.prompt,
-        "hint": hint,
-        "kind": if matches!(&p.check, Check::Anti(_) | Check::Same(_)) { "expr" } else { "number" },
+        "hint": p.hint(),
+        "kind": p.kind(),
         "timeLimitSec": limit_sec(&d.course_id, d.tier),
     }))
 }
@@ -423,24 +413,22 @@ async fn advance_pending_for(
 }
 
 pub fn catalog() -> Value {
-    json!({ "programs": [
-        {
-            "id": "ingenieria-computacion", "name": "Cálculo (Ingeniería en Computación)", "badge": "∫",
-            "tiers": [
-                { "tier": 1, "label": "Básico: polinomios", "seconds": 75 },
-                { "tier": 2, "label": "Medio: trigonometría, exponenciales y regla del producto", "seconds": 120 },
-                { "tier": 3, "label": "Avanzado: sustitución y por partes", "seconds": 180 }
-            ]
-        },
-        {
-            "id": "preescolar", "name": "Conteo (Preescolar)", "badge": "🧸",
-            "tiers": [
-                { "tier": 1, "label": "Básico: contar y sumar hasta 10", "seconds": 20 },
-                { "tier": 2, "label": "Medio: sumar y restar hasta 20", "seconds": 25 },
-                { "tier": 3, "label": "Avanzado: faltantes, comparar y grupos", "seconds": 30 }
-            ]
-        }
-    ]})
+    let programs = program_catalog()
+        .iter()
+        .map(|program| {
+            json!({
+                "id":program.id,
+                "name":program.name,
+                "badge":program.badge,
+                "tiers":program.tiers.iter().map(|tier| json!({
+                    "tier":tier.tier,
+                    "label":tier.label,
+                    "seconds":tier.seconds
+                })).collect::<Vec<_>>()
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({ "programs": programs })
 }
 
 pub async fn challenge(

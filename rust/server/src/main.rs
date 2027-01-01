@@ -9,8 +9,8 @@ use axum::{
     Json, Router,
 };
 use bibliocode_server::{
-    config::Config, db, duels, google::Google, limiter::Limiter, translation::Translator,
-    tutor::Tutor, war, xp,
+    config::Config, db, google::Google, limiter::Limiter, maintenance, translation::Translator,
+    tutor::Tutor, xp,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -139,44 +139,8 @@ async fn main() -> Result<(), db::Error> {
         cfg.tutor.port
     );
 
-    xp::ensure_partitions(&pool).await;
-    let background = pool.clone();
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-            xp::ensure_partitions(&background).await;
-        }
-    });
-
-    let wars = pool.clone();
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            if let Err(e) = war::settle_due(&wars).await {
-                eprintln!("[guerras] {e}");
-            }
-        }
-    });
-
-    let duel_pool = pool.clone();
-    let duel_rules = duels::Rules {
-        rounds: cfg.duel_rounds,
-        max_rounds: cfg.duel_max_rounds,
-        countdown_sec: cfg.duel_countdown_sec,
-        gap_sec: cfg.duel_gap_sec,
-        lockout_sec: cfg.duel_lockout_sec,
-        max_attempts: cfg.duel_max_attempts,
-        invite_ttl_min: cfg.duel_invite_ttl_min,
-        queue_ttl_min: cfg.duel_queue_ttl_min,
-    };
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            if let Err(e) = duels::sweep(&duel_pool, duel_rules).await {
-                eprintln!("[duelos] {e}");
-            }
-        }
-    });
+    xp::ensure_partitions(&pool).await?;
+    tokio::spawn(maintenance::run_loop(pool.clone(), (*cfg).clone()));
 
     let state = App {
         cfg: cfg.clone(),

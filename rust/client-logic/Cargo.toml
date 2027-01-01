@@ -7,4 +7,5 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bibliocode-duel-expr = { path = "../duel-expr" }
 serde_json = "1"

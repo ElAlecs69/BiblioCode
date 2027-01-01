@@ -1,13 +1,19 @@
 // Duelos 1vs1 estilo competencia: el MISMO problema para las dos personas, gana el punto quien lo resuelve primero.
 //  · Al mejor de 3 problemas (se corta antes si ya no hay remontada). Empate → hasta 2 problemas de desempate; si sigue igual, empate.
-//  · El problema depende del PROGRAMA de estudios (src/duel/problems.js) y del nivel. El servidor lo genera con una semilla, califica,
+//  · El problema depende del programa y nivel. Rust lo genera con una semilla, califica,
 //    y mide el tiempo con su propio reloj. El navegador nunca recibe la solución ni puede adelantarse a la cuenta regresiva.
 //  · Fallar bloquea esa ronda unos segundos (no se vale probar a ciegas) y hay un máximo de intentos por ronda.
 //  · Sin temporizadores: cada lectura o respuesta avanza el duelo según el reloj (`advance`); el resultado es el mismo sin importar quién pregunte.
 // Orden de candados: bloqueos consultivos por persona (ordenados por id) → fila del duelo.
 import crypto from 'node:crypto';
 import { bad, conflict, forbidden, notFound } from '../lib/errors.js';
-import { DUEL_TIERS, duelCatalog, isDuelCourse, makeProblem, publicView } from '../../../src/duel/problems.js';
+import {
+  DUEL_TIERS,
+  duelCatalog,
+  isDuelCourse,
+  makeDuelProblem as makeProblem,
+  publicDuelProblem as publicView,
+} from '../../../src/wasm/client-logic.js';
 
 const msOf = col => `(extract(epoch FROM ${col}) * 1000)::bigint`;
 const COLS = `id, course_id, tier, seed, state, p1, p1_name, p2, p2_name, score1, score2, round, result,

@@ -1,5 +1,134 @@
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+fn duel_expression(input: &Value) -> Value {
+    use bibliocode_duel_expr as expr;
+
+    let operation = input.get("operation").and_then(Value::as_str).unwrap_or("");
+    let source = input.get("source").and_then(Value::as_str).unwrap_or("");
+    let parse = |source: &str| expr::parse(source);
+    let as_error =
+        |error: expr::ExprError| json!({"ok":false,"code":error.code,"message":error.message});
+    match operation {
+        "catalog" => {
+            let programs = expr::problems::program_catalog()
+                .iter()
+                .map(|program| {
+                    json!({
+                        "id":program.id,
+                        "name":program.name,
+                        "badge":program.badge,
+                        "tiers":program.tiers.iter().map(|tier| json!({
+                            "tier":tier.tier,
+                            "label":tier.label,
+                            "seconds":tier.seconds,
+                            "problemCount":tier.problem_count
+                        })).collect::<Vec<_>>()
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({"ok":true,"programs":programs})
+        }
+        "is_course" => {
+            let course = input.get("courseId").and_then(Value::as_str).unwrap_or("");
+            json!({"ok":true,"value":expr::problems::is_duel_course(course)})
+        }
+        "make_problem" => {
+            let course = input.get("courseId").and_then(Value::as_str).unwrap_or("");
+            let tier = input.get("tier").and_then(Value::as_u64).unwrap_or(0) as u8;
+            let seed = input.get("seed").and_then(Value::as_str).unwrap_or("");
+            let index = input.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if !expr::problems::is_duel_course(course) {
+                return json!({"ok":false,"code":"invalid_course","message":format!("programa sin duelos: {course}")});
+            }
+            let Some(time_limit_sec) = expr::problems::time_limit_sec(course, tier) else {
+                return json!({"ok":false,"code":"invalid_tier","message":format!("nivel no válido: {tier}")});
+            };
+            let Some(problem) = expr::problems::make_problem(course, tier, seed, index) else {
+                return json!({"ok":false,"code":"invalid_problem","message":"No existe ese problema de duelo."});
+            };
+            json!({"ok":true,"value":{
+                "id":format!("{course}:{tier}:{index}"),
+                "index":index,
+                "prompt":problem.prompt,
+                "hint":problem.hint(),
+                "kind":problem.kind(),
+                "timeLimitSec":time_limit_sec,
+                "solution":problem.solution
+            }})
+        }
+        "validate" => match parse(source) {
+            Ok(_) => json!({"ok":true}),
+            Err(error) => as_error(error),
+        },
+        "evaluate" => match parse(source) {
+            Ok(ast) => {
+                json!({"ok":true,"value":expr::evaluate(&ast, input.get("x").and_then(Value::as_f64).unwrap_or(f64::NAN))})
+            }
+            Err(error) => as_error(error),
+        },
+        "eval_number" => match expr::eval_number(source) {
+            Ok(value) => json!({"ok":true,"value":value}),
+            Err(error) => as_error(error),
+        },
+        "pretty" => match parse(source) {
+            Ok(ast) => json!({"ok":true,"value":expr::pretty(&ast)}),
+            Err(error) => as_error(error),
+        },
+        "uses_x" => match parse(source) {
+            Ok(ast) => json!({"ok":true,"value":expr::uses_x(&ast)}),
+            Err(error) => as_error(error),
+        },
+        "derivative_at" => match parse(source) {
+            Ok(ast) => {
+                json!({"ok":true,"value":expr::derivative_at(&ast, input.get("x").and_then(Value::as_f64).unwrap_or(f64::NAN))})
+            }
+            Err(error) => as_error(error),
+        },
+        "same_function" | "is_antiderivative" => {
+            let other = input.get("other").and_then(Value::as_str).unwrap_or("");
+            match (parse(source), parse(other)) {
+                (Ok(left), Ok(right)) => json!({
+                    "ok":true,
+                    "value":if operation == "same_function" {
+                        expr::same_function(&left, &right)
+                    } else {
+                        expr::is_antiderivative(&left, &right)
+                    }
+                }),
+                (Err(error), _) | (_, Err(error)) => as_error(error),
+            }
+        }
+        "check_problem" => {
+            let course = input.get("courseId").and_then(Value::as_str).unwrap_or("");
+            let tier = input.get("tier").and_then(Value::as_u64).unwrap_or(0) as u8;
+            let seed = input.get("seed").and_then(Value::as_str).unwrap_or("");
+            let index = input.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let answer = input.get("answer").and_then(Value::as_str).unwrap_or("");
+            match expr::problems::make_problem(course, tier, seed, index) {
+                Some(problem) => match problem.check(answer) {
+                    Ok(value) => json!({"ok":true,"value":value}),
+                    Err(invalid) => json!({"ok":false,"invalid":invalid}),
+                },
+                None => {
+                    json!({"ok":false,"code":"invalid_problem","message":"No existe ese problema de duelo."})
+                }
+            }
+        }
+        "preview" => {
+            if source.trim().is_empty() {
+                return json!({"ok":false,"error":""});
+            }
+            match parse(source) {
+                Ok(ast) => json!({"ok":true,"text":expr::pretty(&ast)}),
+                Err(error) => json!({"ok":false,"error":error.message}),
+            }
+        }
+        _ => {
+            json!({"ok":false,"code":"unknown_operation","message":"Operación de expresión no válida."})
+        }
+    }
+}
 
 fn js_whitespace(c: char) -> bool {
     matches!(
@@ -30,6 +159,3118 @@ pub fn normalize_answer(value: &str) -> String {
         }
     }
     normalized
+}
+
+fn js_string(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_owned(),
+        Value::Bool(value) => value.to_string(),
+        Value::Number(value) => value.to_string(),
+        Value::String(value) => value.clone(),
+        Value::Array(values) => values
+            .iter()
+            .map(|value| match value {
+                Value::Null => String::new(),
+                _ => js_string(value),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".to_owned(),
+    }
+}
+
+fn trim_js_whitespace(value: &str) -> &str {
+    value.trim_matches(js_whitespace)
+}
+
+pub fn score_config() -> Value {
+    json!({"lessonScore":10,"firstLevel":50,"step":10})
+}
+
+pub fn render_app_shell() -> Value {
+    json!(
+        r#"
+<div id="app">
+<nav><div class="logo" id="logo">bibliocode</div>
+<button class="ni on" data-view="learn">🏠 APRENDER</button><button class="ni" data-view="practice">🏋️ PRACTICAR</button><button class="ni" data-view="leagues">🛡️ LIGAS</button><button class="ni" data-view="clans">🏰 CLANES</button><button class="ni" data-view="challenges">🎁 DESAFÍOS<i class="dot hide" id="dot-ch"></i></button><button class="ni" data-view="achievements">🏆 LOGROS<i class="dot hide" id="dot-ac"></i></button><button class="ni" data-view="profile"><span id="pf-ic" style="line-height:0">👤</span> PERFIL</button><button class="ni" data-view="shop">🛒 TIENDA</button><button class="ni" data-view="settings">⚙️ AJUSTES</button><button class="ni" id="mute">🔊 SONIDO</button></nav>
+<main id="main"><div id="view-learn"><header class="banner" id="banner"></header><div class="path" id="path"></div></div><div id="view-practice" class="hide"></div><div id="view-leagues" class="hide"></div><div id="view-challenges" class="hide"></div><div id="view-achievements" class="hide"></div><div id="view-profile" class="hide"></div><div id="view-clans" class="hide"></div><div id="view-player" class="hide"></div><div id="view-shop" class="hide"></div><div id="view-settings" class="hide"></div><div id="view-guide" class="hide"></div></main>
+<aside><div class="stats" id="stats"></div><div class="panel" id="quests"></div><div class="panel" id="medals-side"></div><div class="panel" id="league"></div></aside>
+</div>
+<div id="toasts" aria-live="polite" aria-atomic="false"></div>
+<div id="lesson" class="hide"><button class="aibtn" id="ai">🤖 Tutor IA</button><div id="run" aria-live="off"></div>
+<div id="qd" class="hide" role="dialog" aria-modal="true" aria-labelledby="qt"><div class="qc"><div id="qmas" class="qmas" aria-hidden="true"></div><h2 id="qt">¡Espera, no te vayas! Perderás tu progreso si te rindes ahora</h2><button class="big blue" id="qstay">Sigue aprendiendo</button><button class="qend" id="qend">TERMINAR SESIÓN</button></div></div>
+<div id="tutor" aria-live="polite"><div class="th"><span>🤖 Tutor IA</span><button class="x" id="tc" aria-label="Cerrar">✕</button></div><div id="msgs"></div><div class="sug"><button>Dame una pista</button><button>Explícame el concepto</button><button>¿Por qué?</button></div><div class="tin"><input class="inp" id="ti" placeholder="Escribe tu duda…" autocomplete="off"><button class="big" id="ts">➤</button></div></div></div>
+<div id="done" class="hide"><div class="dn" id="dn"></div><div class="dnf"><button class="big" id="again">Continuar</button></div></div>
+"#
+    )
+}
+
+fn escape_html(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        escaped.push_str(match character {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\'' => "&#39;",
+            _ => {
+                escaped.push(character);
+                continue;
+            }
+        });
+    }
+    escaped
+}
+
+fn field_text(input: &Value, key: &str) -> String {
+    input
+        .get(key)
+        .map(js_string)
+        .unwrap_or_else(|| "undefined".to_owned())
+}
+
+pub fn render_stats(input: &Value) -> Value {
+    let badge = escape_html(&field_text(input, "badge"));
+    let level = escape_html(&field_text(input, "level"));
+    let streak = escape_html(&field_text(input, "streak"));
+    let gems = escape_html(&field_text(input, "gems"));
+    let infinite = input.get("infinite").is_some_and(truthy);
+    let health = if infinite {
+        "<b class=\"r inf\" title=\"Pase Élite: vidas ilimitadas\">∞</b>".to_owned()
+    } else {
+        format!(
+            "<b class=\"r\">{}</b>",
+            escape_html(&field_text(input, "hp"))
+        )
+    };
+    let hp_label = if infinite {
+        "Vidas ilimitadas (Pase Élite)"
+    } else {
+        "Vidas"
+    };
+    json!(format!(
+        "<button class=\"si\" data-pop=\"course\" aria-label=\"Mis programas educativos\"><span class=\"crs\">{badge}</span><b>{level}</b></button><button class=\"si\" data-pop=\"streak\" aria-label=\"Racha\"><span class=\"fl\" id=\"fl\">🔥</span> <b class=\"y\">{streak}</b></button><button class=\"si\" data-pop=\"gems\" aria-label=\"Gemas\">💎 <b class=\"b\">{gems}</b></button><button class=\"si\" data-pop=\"hp\" aria-label=\"{hp_label}\">❤️ {health}</button>"
+    ))
+}
+
+pub fn render_banner(input: &Value) -> Value {
+    let stage = input
+        .get("etapa")
+        .filter(|value| truthy(value))
+        .map(|value| format!("ETAPA {}, ", escape_html(&js_string(value))))
+        .unwrap_or_default();
+    json!(format!(
+        "<div><button class=\"back\" aria-label=\"Volver\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 8H2M7 3L2 8l5 5\"/></svg><span>{stage}UNIDAD {}, SECCIÓN {}</span></button><h2>{}</h2></div><button class=\"guide\" data-guide=\"{}\">📓 GUÍA</button>",
+        escape_html(&field_text(input, "n")),
+        escape_html(&field_text(input, "section")),
+        escape_html(&field_text(input, "title")),
+        escape_html(&field_text(input, "id"))
+    ))
+}
+
+pub fn render_quests(input: &Value) -> Value {
+    let quests = input
+        .get("quests")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|quest| {
+            let icon = escape_html(&field_text(quest, "icon"));
+            let text = escape_html(&field_text(quest, "text"));
+            let done = quest.get("done").is_some_and(truthy);
+            let done_mark = if done { " ✓" } else { "" };
+            let numerator = field_number(quest, "v");
+            let denominator = field_number(quest, "n");
+            let width = (numerator / denominator * 100.0).to_string();
+            let color = if done { ";background:var(--g)" } else { "" };
+            format!("<div class=\"q1\"><span class=\"ic\">{icon}</span><div>{text}{done_mark}<div class=\"bar\"><i style=\"width:{width}%{color}\"></i></div></div></div>")
+        })
+        .collect::<String>();
+    json!(format!(
+        "<h3>Desafíos del día</h3>{quests}<button class=\"q-more\" data-view=\"challenges\">VER TODOS</button>"
+    ))
+}
+
+pub fn render_league(input: &Value) -> Value {
+    let badge = input
+        .get("badgeHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let league = escape_html(&field_text(input, "league"));
+    let division = escape_html(&field_text(input, "division"));
+    let from = number(input.get("from")).max(0.0) as usize;
+    let rows = input
+        .get("rows")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, row)| {
+            let me = row.get("me").is_some_and(truthy);
+            let class = if me { " me" } else { "" };
+            format!(
+                "<button class=\"lr lrb{class}\" data-player=\"{}\"><span>#{}</span><span>{}</span><b>⚡ {}</b></button>",
+                escape_html(&field_text(row, "id")),
+                from + index + 1,
+                escape_html(&field_text(row, "n")),
+                escape_html(&field_text(row, "xp"))
+            )
+        })
+        .collect::<String>();
+    json!(format!(
+        "<h3 class=\"lh\">{badge} Liga {league} {division}</h3>{rows}"
+    ))
+}
+
+pub fn render_path_pop(input: &Value) -> Value {
+    let title = escape_html(&field_text(input, "title"));
+    let id = escape_html(&field_text(input, "id"));
+    if input.get("locked").is_some_and(truthy) {
+        return json!(format!(
+            "<div class=\"pop closed\" data-id=\"{id}\"><h3>{title}</h3><p class=\"cl\">🔒 CERRADO</p><p class=\"ds\">{}</p></div>",
+            escape_html(&field_text(input, "description"))
+        ));
+    }
+
+    let intro_node = input.get("introNode").is_some_and(truthy);
+    let intro_unseen = input.get("introUnseen").is_some_and(truthy);
+    let boss = input.get("boss").is_some_and(truthy);
+    let sub = if intro_node {
+        "Animación introductoria".to_owned()
+    } else if intro_unseen {
+        "Cinemática introductoria · historia y conceptos".to_owned()
+    } else if boss {
+        "Jefe final de la sección · respuestas abiertas".to_owned()
+    } else if input.get("real").is_some_and(truthy) {
+        "Ejercicio de la vida real".to_owned()
+    } else if input.get("hasLessons").is_some_and(truthy) {
+        let completed = number(input.get("completedCount")).max(0.0) as usize;
+        let lesson_count = number(input.get("lessonCount")).max(0.0) as usize;
+        format!(
+            "Lección {} de {lesson_count}",
+            (completed + 1).min(lesson_count)
+        )
+    } else {
+        let index = number(input.get("nodeIndex")).max(0.0) as usize + 1;
+        let count = number(input.get("nodeCount")).max(0.0) as usize;
+        format!("Lección {index} de {count}")
+    };
+    let mut xp = if intro_node {
+        30
+    } else {
+        number(input.get("exerciseCount")).max(0.0) as usize * 10
+            + if intro_unseen { 30 } else { 0 }
+    };
+    if boss {
+        xp += 20;
+    }
+    let action = if input.get("done").is_some_and(truthy) {
+        "REPASAR"
+    } else if boss {
+        "¡A LUCHAR!"
+    } else {
+        "EMPEZAR"
+    };
+    json!(format!(
+        "<div class=\"pop\" data-id=\"{id}\"><h3>{title}</h3><p>{}</p><button class=\"pgo\">{action} +{xp} EXP</button></div>",
+        escape_html(&sub)
+    ))
+}
+
+pub fn render_path_skip(input: &Value) -> Value {
+    json!(format!(
+        "<div class=\"nw skipw\"><div class=\"sbub\">¿SALTAR AQUÍ?</div><button class=\"node skip\" aria-label=\"Saltar a la Unidad {}, Sección {} con una prueba\"><svg width=\"34\" height=\"34\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M3 5.5v13a1 1 0 0 0 1.6.8l8-6.5a1 1 0 0 0 0-1.6l-8-6.5A1 1 0 0 0 3 5.5zm9 0v13a1 1 0 0 0 1.6.8l8-6.5a1 1 0 0 0 0-1.6l-8-6.5A1 1 0 0 0 12 5.5z\"/></svg></button></div>",
+        escape_html(&field_text(input, "n")),
+        escape_html(&field_text(input, "section"))
+    ))
+}
+
+pub fn render_quiz_question(input: &Value) -> Value {
+    let total = number(input.get("total"));
+    let progress = if total > 0.0 {
+        (number(input.get("done")) / total * 100.0)
+            .round()
+            .clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    json!(format!(
+        "<div class=\"qzt\"><button class=\"x\" aria-label=\"Salir de la prueba\">✕</button><div class=\"prog\"><i style=\"width:{progress}%\"></i></div></div><div class=\"qzm\"><div class=\"qzb\">{}</div><div class=\"qzs\">{}</div></div><div class=\"qzname\">{}</div><div class=\"rbox qzbody\"></div><div class=\"qzbar\"><button class=\"big\" disabled>COMPROBAR</button></div>",
+        field_text(input, "bullHtml"),
+        escape_html(&field_text(input, "question")),
+        escape_html(&field_text(input, "title"))
+    ))
+}
+
+pub fn render_quiz_feedback(input: &Value) -> Value {
+    let correct = input.get("correct").is_some_and(truthy);
+    let (label, action) = if correct {
+        ("¡Correcto!", "CONTINUAR")
+    } else {
+        ("Incorrecto", "CONTINUAR")
+    };
+    json!(format!(
+        "<div class=\"qzfb\"><b>{label}</b><p>{}</p></div><button class=\"big\">{action}</button>",
+        if correct {
+            String::new()
+        } else {
+            escape_html(&field_text(input, "why"))
+        }
+    ))
+}
+
+pub fn render_quiz_finish(input: &Value) -> Value {
+    json!(format!(
+        "<div class=\"qzend\"><div class=\"qzbl\">{}</div><h1></h1><p class=\"mu\"></p><button class=\"big\"></button></div>",
+        field_text(input, "bullHtml")
+    ))
+}
+
+pub fn render_theory_card(input: &Value) -> Value {
+    let total = number(input.get("total")).max(0.0);
+    let done = number(input.get("done")).max(0.0);
+    let shown = input.get("shown").is_some_and(truthy);
+    let progress = if total > 0.0 {
+        (done / total * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let answer = if shown {
+        format!(
+            "<div class=\"th-a\"><small class=\"th-k\">RESPUESTA</small><p class=\"th-ans\">{}</p><small class=\"th-k\">POR QUÉ</small><p class=\"th-why\">{}</p></div>",
+            escape_html(&field_text(input, "answer")),
+            escape_html(&field_text(input, "why"))
+        )
+    } else {
+        String::new()
+    };
+    let action = if shown {
+        let grades = input
+            .get("grades")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|grade| {
+                let number = escape_html(&field_text(grade, "g"));
+                format!(
+                    "<button class=\"th-g g{number}\" data-g=\"{number}\"><b>{}</b><small>{}</small></button>",
+                    escape_html(&field_text(grade, "label")),
+                    escape_html(&field_text(grade, "hint"))
+                )
+            })
+            .collect::<String>();
+        format!(
+            "<p class=\"mu th-ask\">¿Qué tal te fue?</p><div class=\"th-grades\">{grades}</div>"
+        )
+    } else {
+        "<button class=\"big wide\" data-a=\"show\">MOSTRAR RESPUESTA</button>".into()
+    };
+    json!(format!(
+        "<button class=\"plink back\" data-a=\"back\">← PRACTICAR</button><div class=\"th-prog\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"{}\" aria-valuenow=\"{}\"><i style=\"width:{progress}%\"></i></div><article class=\"th-card\"><small class=\"th-k\">PREGUNTA · intenta recordarla antes de mirar</small><h2 class=\"th-q\">{}</h2>{answer}</article>{action}",
+        total as usize,
+        done as usize,
+        escape_html(&field_text(input, "question"))
+    ))
+}
+
+pub fn render_theory_end(input: &Value) -> Value {
+    let total = number(input.get("total")).max(0.0) as usize;
+    let repeated = number(input.get("repeated")).max(0.0) as usize;
+    let (title, text) = if total == 0 {
+        (
+            "No hay tarjetas por ahora",
+            "Completa lecciones en Aprender y aquí aparecerá la teoría que ya viste.".to_string(),
+        )
+    } else {
+        let card_word = if total == 1 { "tarjeta" } else { "tarjetas" };
+        let repeat_text = if repeated == 0 {
+            String::new()
+        } else {
+            format!("{repeated} volverán pronto. ")
+        };
+        (
+            "¡Sesión de teoría completa!",
+            format!(
+                "Repasaste {total} {card_word}. {repeat_text}Las demás reaparecerán cuando estés por olvidarlas."
+            ),
+        )
+    };
+    json!(format!(
+        "<button class=\"plink back\" data-a=\"back\">← PRACTICAR</button><div class=\"th-end\"><div class=\"cbig\">🧠</div><h2>{title}</h2><p class=\"mu\">{text}</p><button class=\"big wide\" data-a=\"back\">LISTO</button></div>"
+    ))
+}
+
+pub fn render_skip_intro(input: &Value) -> Value {
+    let name = escape_html(&field_text(input, "name"));
+    let total = number(input.get("total")).max(0.0) as usize;
+    let max_wrong = number(input.get("maxWrong")).max(0.0) as usize;
+    let text = if total == 0 {
+        "Esta vez no hay preguntas que hacer: puedes saltar directo.".to_string()
+    } else {
+        let error_word = if max_wrong == 1 { "error" } else { "errores" };
+        format!(
+            "{total} preguntas sobre lo que te saltarás · máximo {max_wrong} {error_word} · sin tutor IA ni vidas."
+        )
+    };
+    json!(format!(
+        "<div class=\"skm\"><div class=\"skb\">{}<svg class=\"skd\" width=\"170\" height=\"70\" viewBox=\"0 0 170 70\" aria-hidden=\"true\"><ellipse cx=\"85\" cy=\"42\" rx=\"80\" ry=\"24\" style=\"fill:var(--unit-d)\"/><ellipse cx=\"85\" cy=\"34\" rx=\"80\" ry=\"24\" style=\"fill:var(--unit)\"/><path d=\"M68 34l12 9 22-16\" fill=\"none\" stroke=\"#fff\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div><h1>¡Supera esta prueba para saltar a la {name}!</h1><p class=\"mu\">{text}</p></div><div class=\"skf\"><button class=\"sklater\">QUIZÁ MÁS TARDE</button><button class=\"skgo\">EMPECEMOS</button></div>",
+        field_text(input, "bullHtml")
+    ))
+}
+
+pub fn render_path_unit(input: &Value) -> Value {
+    let place = escape_html(&field_text(input, "place"));
+    let hero = escape_html(&field_text(input, "hero"));
+    let note = escape_html(&field_text(input, "note"));
+    let nodes = input
+        .get("nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, _)| {
+            let offset = [0, -90, -120, -50, 40, 0][index % 6];
+            format!(
+                "<div class=\"nw\" style=\"margin-left:{offset}px\"><button class=\"node\"></button></div>"
+            )
+        })
+        .collect::<String>();
+    json!(format!(
+        "<div class=\"mark\"><b>{place} · {hero}</b><small>{note}</small></div>{nodes}"
+    ))
+}
+
+pub fn render_next_stage(input: &Value) -> Value {
+    let is_open = input.get("isOpen").is_some_and(truthy);
+    let name = field_text(input, "name");
+    let heading = format!("{}{}", if is_open { "" } else { "🔒 " }, escape_html(&name));
+    let action = if is_open {
+        format!("IR A LA {}", name.to_uppercase())
+    } else {
+        "¿SALTAR AQUÍ?".to_owned()
+    };
+    json!(format!(
+        "<section class=\"nextstage\"><span>¿Qué sigue después?</span><h3>{heading}</h3><p>{}</p><button>{}</button></section>",
+        escape_html(&field_text(input, "about")),
+        escape_html(&action)
+    ))
+}
+
+pub fn render_previous_stage(stage: &Value) -> Value {
+    json!(format!(
+        "<button class=\"prevstage\">← Etapa {}</button>",
+        escape_html(&js_string(stage))
+    ))
+}
+
+fn practice_percent(value: Option<&Value>) -> u64 {
+    let value = number(value);
+    if !value.is_finite() {
+        return 0;
+    }
+    (value.clamp(0.0, 1.0) * 100.0).round() as u64
+}
+
+pub fn render_practice_home(input: &Value) -> Value {
+    let has = input.get("hasWeaknesses").is_some_and(truthy);
+    let active = input.get("active").is_some_and(truthy);
+    let low = input.get("lowHealth").is_some_and(truthy);
+    let duel_enabled = input.get("duelEnabled").is_some_and(truthy);
+    let guest = input.get("guest").is_some_and(truthy);
+    let theory_total = input.get("theoryTotal").is_some_and(truthy);
+    let mut html = format!(
+        "<h1 class=\"ph\">Practicar</h1><h2 class=\"pr-h\">Repaso de hoy</h2><section class=\"pr-hero\"><div class=\"pr-copy\"><h3>{}</h3><p>{}</p></div>",
+        escape_html(&field_text(input, "title")),
+        escape_html(&field_text(input, "subtitle"))
+    );
+    if has {
+        html.push_str("<button class=\"pr-go\" data-review-top>EMPEZAR</button>");
+    } else if active {
+        html.push_str("<button class=\"pr-go\" data-review-quick>REPASO RÁPIDO</button>");
+    }
+    if low {
+        html.push_str("<button class=\"pr-go\" data-hearts>PRACTICAR +1 ❤️</button>");
+    }
+    html.push_str("<span class=\"pr-mascot\" aria-hidden=\"true\">🐂</span></section><div class=\"pr-modes\">");
+
+    let theory_description = if number(input.get("theoryDue")) > 0.0 {
+        format!(
+            "{} por repasar",
+            escape_html(&field_text(input, "theoryDue"))
+        )
+    } else if number(input.get("theoryFresh")) > 0.0 {
+        format!(
+            "{} nuevas",
+            number(input.get("theoryFresh")).min(4.0) as u64
+        )
+    } else {
+        "Completa lecciones primero".to_owned()
+    };
+    html.push_str(&format!(
+        "<button class=\"pr-mode\" data-mode=\"theory\"{}><span aria-hidden=\"true\">📚</span><b>Teoría</b><small>{theory_description}</small></button>",
+        if theory_total { "" } else { " disabled" }
+    ));
+    let duel_description = if guest {
+        "Necesitas una cuenta"
+    } else if duel_enabled {
+        "Mismo problema, gana el más rápido"
+    } else {
+        "Aún no disponible en este programa"
+    };
+    html.push_str(&format!(
+        "<button class=\"pr-mode\" data-mode=\"duel\"{}><span aria-hidden=\"true\">⚔️</span><b>Duelo 1vs1</b><small>{duel_description}</small></button></div>",
+        if duel_enabled { "" } else { " disabled" }
+    ));
+
+    if active {
+        html.push_str(&format!(
+            "<h2 class=\"pr-h\">Tu plan de hoy</h2><section class=\"pr-plan\"><p class=\"pr-plan-t\" id=\"pr-plan-t\">{}</p>",
+            escape_html(&field_text(input, "planText"))
+        ));
+        if input.get("showRetention").is_some_and(truthy) {
+            let now = practice_percent(input.get("retainedNow"));
+            let week = practice_percent(input.get("retainedIn7"));
+            html.push_str(&format!(
+                "<div class=\"pr-meter\" aria-label=\"Retención estimada\"><div><span>Hoy</span><div class=\"pr-bar\"><i style=\"width:{now}%\"></i></div><b>{now} %</b></div><div><span>En 7 días sin repasar</span><div class=\"pr-bar low\"><i style=\"width:{week}%\"></i></div><b>{week} %</b></div></div>"
+            ));
+        }
+        let coach_busy = input.get("coachBusy").is_some_and(truthy);
+        let ai_plan = input.get("aiPlan").is_some_and(truthy);
+        html.push_str(&format!(
+            "<button class=\"pr-ai\" data-coach{}>{}</button><small class=\"pr-priv\">A la IA solo se envían cifras agregadas por tema (porcentajes y conteos), nunca tus respuestas ni datos personales.</small></section>",
+            if coach_busy { " disabled" } else { "" },
+            if ai_plan {
+                "🤖 Plan de la IA · volver a pedir"
+            } else {
+                "🤖 Mejorar mi plan con IA"
+            }
+        ));
+    }
+
+    if has {
+        html.push_str("<h2 class=\"pr-h\">Tus puntos débiles</h2><div class=\"pr-list\">");
+        if let Some(topics) = input.get("weak").and_then(Value::as_array) {
+            for topic in topics {
+                let lesson_ids = topic
+                    .get("lessonIds")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(js_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let strength = practice_percent(topic.get("strength"));
+                html.push_str(&format!(
+                    "<button class=\"pr-card\" data-review-lessons=\"{}\"><span class=\"pr-txt\"><b>{}</b><small>{} · dominas ~{strength} %</small></span><span class=\"pr-art\" aria-hidden=\"true\">{}</span></button>",
+                    escape_html(&lesson_ids),
+                    escape_html(&field_text(topic, "title")),
+                    escape_html(&field_text(topic, "explanation")),
+                    escape_html(&field_text(topic, "icon"))
+                ));
+            }
+        }
+        html.push_str("</div>");
+    }
+    json!(html)
+}
+
+pub fn render_challenges(input: &Value) -> Value {
+    let month = input.get("month").unwrap_or(&Value::Null);
+    let name = escape_html(&field_text(month, "name"));
+    let left = number(month.get("left")).max(0.0) as u64;
+    let goal = number(month.get("goal"));
+    let count = number(month.get("n"));
+    let shown = count.min(goal);
+    let percent = if goal > 0.0 {
+        (count / goal * 100.0).min(100.0)
+    } else {
+        0.0
+    };
+    let day_label = if left == 0 {
+        "ÚLTIMO DÍA".to_owned()
+    } else if left == 1 {
+        "1 DÍA".to_owned()
+    } else {
+        format!("{left} DÍAS")
+    };
+    let monthly_heading = if month.get("done").is_some_and(truthy) {
+        "¡Completaste el desafío!".to_owned()
+    } else {
+        format!(
+            "Completa {} desafíos del día",
+            escape_html(&field_text(month, "goal"))
+        )
+    };
+    let clock = input
+        .get("clockHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let monthly = format!(
+        "<section class=\"mon\" style=\"--mc:{}\" aria-label=\"Desafío mensual\"><span class=\"pill\">{}</span><h2>Desafío de {name}</h2><div class=\"tl\">{clock}<span>{day_label}</span></div><div class=\"mbox\"><h3>{monthly_heading}</h3><div class=\"mbar\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"{}\" aria-valuenow=\"{}\"><i style=\"width:{percent}%\"></i><span>{} / {}</span><div class=\"mdl\">{}</div></div></div></section>",
+        escape_html(&field_text(month, "color")),
+        name.to_uppercase(),
+        escape_html(&field_text(month, "goal")),
+        shown,
+        shown,
+        escape_html(&field_text(month, "goal")),
+        input.get("currentMedalHtml").and_then(Value::as_str).unwrap_or_default()
+    );
+    let time_left = escape_html(&field_text(input, "timeLeft"));
+    let quests = input
+        .get("quests")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|quest| {
+            let done = quest.get("done").is_some_and(truthy);
+            let state = escape_html(&field_text(quest, "state"));
+            let done_class = if done { " ok" } else { "" };
+            let width = number(quest.get("v")) / number(quest.get("n")) * 100.0;
+            let state_title = escape_html(&field_text(quest, "title"));
+            let chest = quest.get("chestHtml").and_then(Value::as_str).unwrap_or_default();
+            let reward = if state == "ready" {
+                format!(
+                    "<small>+{} 💎</small>",
+                    escape_html(&field_text(quest, "gems"))
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "<div class=\"qr{done_class}\"><span class=\"qi\" aria-hidden=\"true\">{}</span><div class=\"qb\"><div class=\"qt\">{}</div><div class=\"qbar\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"{}\" aria-valuenow=\"{}\"><i style=\"width:{width}%\"></i><span>{} / {}</span></div></div><button class=\"chest {state}\" data-claim=\"{}\" {} title=\"{state_title}\" aria-label=\"{state_title}\">{chest}{reward}</button></div>",
+                escape_html(&field_text(quest, "icon")),
+                escape_html(&field_text(quest, "text")),
+                escape_html(&field_text(quest, "n")),
+                escape_html(&field_text(quest, "shown")),
+                escape_html(&field_text(quest, "shown")),
+                escape_html(&field_text(quest, "n")),
+                escape_html(&field_text(quest, "slot")),
+                if state == "ready" { "" } else { "disabled" }
+            )
+        })
+        .collect::<String>();
+    let medals = render_month_medals(input.get("medals"));
+    let main = format!(
+        "{monthly}<div class=\"dh\"><h2>Desafíos del día</h2><span class=\"tleft\" id=\"tleft\">{clock}<span>{time_left}</span></span></div><div class=\"dq\">{quests}</div><div class=\"panel medals inmain\">{medals}</div>"
+    );
+    json!({"main":main,"medals":medals})
+}
+
+fn render_month_medals(input: Option<&Value>) -> String {
+    let mut html = String::from("<h3>Medallas mensuales</h3>");
+    if let Some(rows) = input.and_then(Value::as_array) {
+        for row in rows {
+            let next = row.get("next").is_some_and(truthy);
+            html.push_str(&format!(
+                "<div class=\"mr{}\">{}<div><b>{}</b>{}</div></div>",
+                if next { " next" } else { "" },
+                row.get("medalHtml")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                escape_html(&field_text(row, "title")),
+                row.get("subtitle")
+                    .filter(|value| truthy(value))
+                    .map(|value| format!("<small>{}</small>", escape_html(&js_string(value))))
+                    .unwrap_or_default()
+            ));
+        }
+    }
+    html
+}
+
+pub fn render_achievements_shell(input: &Value) -> Value {
+    let done = escape_html(&field_text(input, "doneText"));
+    let total = escape_html(&field_text(input, "totalText"));
+    let gems = escape_html(&field_text(input, "gemsText"));
+    let percent = number(input.get("percent"));
+    let circumference = 2.0 * std::f64::consts::PI * 34.0;
+    let dash = circumference * percent / 100.0;
+    let difficulties = input
+        .get("difficulties")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|difficulty| {
+            let index = escape_html(&field_text(difficulty, "index"));
+            let color = escape_html(&field_text(difficulty, "color"));
+            let selected = difficulty.get("selected").is_some_and(truthy);
+            format!(
+                "<button class=\"dchip{}\" data-diff=\"{index}\" style=\"--dc:{color}\" aria-pressed=\"{selected}\">{}<span>{}</span><small>{}/{}</small></button>",
+                if selected { " sel" } else { "" },
+                difficulty.get("faceHtml").and_then(Value::as_str).unwrap_or_default(),
+                escape_html(&field_text(difficulty, "name")),
+                escape_html(&field_text(difficulty, "won")),
+                escape_html(&field_text(difficulty, "total"))
+            )
+        })
+        .collect::<String>();
+    let categories = input
+        .get("categories")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|category| {
+            let key = escape_html(&field_text(category, "key"));
+            let selected = category.get("selected").is_some_and(truthy);
+            format!(
+                "<button class=\"cat{}\" data-cat=\"{key}\" aria-pressed=\"{selected}\">{} {} <small>{}</small></button>",
+                if selected { " sel" } else { "" },
+                escape_html(&field_text(category, "icon")),
+                escape_html(&field_text(category, "name")),
+                escape_html(&field_text(category, "count"))
+            )
+        })
+        .collect::<String>();
+    json!(format!(
+        "<h1 class=\"ph\">Logros</h1><div class=\"ahero\"><svg viewBox=\"0 0 80 80\" width=\"92\" height=\"92\" role=\"img\" aria-label=\"{done} de {total} logros\"><circle cx=\"40\" cy=\"40\" r=\"34\" fill=\"none\" stroke=\"var(--line)\" stroke-width=\"9\"/><circle cx=\"40\" cy=\"40\" r=\"34\" fill=\"none\" stroke=\"var(--y)\" stroke-width=\"9\" stroke-linecap=\"round\" stroke-dasharray=\"{dash} {circumference}\" transform=\"rotate(-90 40 40)\"/><text x=\"40\" y=\"46\" text-anchor=\"middle\" font-size=\"17\" font-weight=\"900\" fill=\"var(--tx)\" font-family=\"Nunito,sans-serif\">{}%</text></svg><div><h2>{done} de {total} logros</h2><p>Has ganado <b>{gems} 💎</b> con ellos.</p></div></div><div class=\"dchips\" role=\"group\" aria-label=\"Filtrar por dificultad\">{difficulties}</div><div class=\"afil\"><input class=\"inp\" id=\"aq\" type=\"search\" placeholder=\"Buscar logros…\" aria-label=\"Buscar logros\" autocomplete=\"off\" value=\"{}\"><select id=\"as\" aria-label=\"Estado\"><option value=\"all\">Todos</option><option value=\"on\">Desbloqueados</option><option value=\"off\">Pendientes</option></select><select id=\"ao\" aria-label=\"Orden\"><option value=\"cat\">Orden del catálogo</option><option value=\"diff\">Por dificultad</option><option value=\"close\">Más cerca de lograrse</option><option value=\"recent\">Recientes</option></select></div><div class=\"cats\" role=\"group\" aria-label=\"Filtrar por categoría\">{categories}</div><div class=\"alist\" id=\"alist\" aria-live=\"polite\"></div><div id=\"amore\"></div>",
+        percent.floor(),
+        escape_html(&field_text(input, "query"))
+    ))
+}
+
+pub fn render_achievement_results(input: &Value) -> Value {
+    let mut list = String::new();
+    if let Some(items) = input.get("items").and_then(Value::as_array) {
+        for item in items {
+            let hidden = item.get("hidden").is_some_and(truthy);
+            let unlocked = item.get("unlocked").is_some_and(truthy);
+            let is_new = item.get("isNew").is_some_and(truthy);
+            let color = escape_html(&field_text(item, "color"));
+            let face = item
+                .get("faceHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let body = if hidden {
+                "<h3>???</h3><p>Logro secreto. Descúbrelo mientras aprendes.</p>".to_owned()
+            } else {
+                let mut body = format!(
+                    "<h3>{}</h3><p>{}</p>",
+                    escape_html(&field_text(item, "name")),
+                    escape_html(&field_text(item, "description"))
+                );
+                if unlocked {
+                    body.push_str(&format!(
+                        "<small class=\"when\">Desbloqueado el {}</small>",
+                        escape_html(&field_text(item, "date"))
+                    ));
+                } else if let Some(progress) = item.get("progress").filter(|value| !value.is_null())
+                {
+                    let width = number(progress.get("width"));
+                    body.push_str(&format!(
+                        "<div class=\"ap\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"{}\" aria-valuenow=\"{}\"><i style=\"width:{width}%\"></i><span>{} / {}</span></div>",
+                        escape_html(&field_text(progress, "max")),
+                        escape_html(&field_text(progress, "value")),
+                        escape_html(&field_text(progress, "valueText")),
+                        escape_html(&field_text(progress, "maxText"))
+                    ));
+                }
+                body
+            };
+            let difficulty = if hidden {
+                "Secreto".to_owned()
+            } else {
+                escape_html(&field_text(item, "difficulty"))
+            };
+            let reward = if hidden {
+                "?".to_owned()
+            } else {
+                format!("💎 {}", escape_html(&field_text(item, "gems")))
+            };
+            list.push_str(&format!(
+                "<article class=\"ach{}{}\" style=\"--dc:{color}\"><div class=\"fc\">{face}</div><div class=\"am\">{body}</div><div class=\"ar\"><span class=\"dn\">{difficulty}</span><b>{} {reward}</b>{}</div></article>",
+                if unlocked { " on" } else { "" },
+                if is_new { " new" } else { "" },
+                if unlocked { "✓" } else { "" },
+                if is_new { "<em>NUEVO</em>" } else { "" }
+            ));
+        }
+    }
+    if list.is_empty() && input.get("empty").is_some_and(truthy) {
+        list.push_str("<p class=\"aempty\">Ningún logro coincide con estos filtros.</p>");
+    }
+    let remaining = number(input.get("remaining")).max(0.0) as usize;
+    let more = if remaining > 0 {
+        format!("<button class=\"big\" id=\"more\">Mostrar más ({remaining})</button>")
+    } else {
+        String::new()
+    };
+    json!({"list":list,"more":more})
+}
+
+pub fn render_settings(input: &Value) -> Value {
+    let mut html = String::from(
+        "<h1 class=\"ph\">Preferencias</h1><h2 class=\"sh\">Idioma de la interfaz</h2><div class=\"language-settings\"><div id=\"settings-language-picker\"></div><p class=\"mu note\">Catálogo de ",
+    );
+    html.push_str(&escape_html(&field_text(input, "languageCount")));
+    html.push_str(" registros ISO 639-3. Esta cifra identifica lenguas y variantes catalogadas; no significa que haya 7,910 traducciones. La traducción automática usa un servicio en línea gratuito que admite unas 130 lenguas; la calidad varía según el idioma.</p></div><h2 class=\"sh\">Traducción automática</h2><label class=\"fld\">Dirección del servicio de traducción<input class=\"inp\" id=\"trurl\" value=\"");
+    html.push_str(&escape_html(&field_text(input, "translationUrl")));
+    html.push_str("\" placeholder=\"/api/translation\" autocomplete=\"url\"></label><p class=\"mu note\">Los textos se traducen en el servidor de BiblioCode con una API en línea gratuita y se guardan en una caché compartida: cada texto se traduce una sola vez para todos. No necesitas instalar nada. La selección de un idioma no garantiza que el servicio lo admita.</p><div class=\"srow2\"><button class=\"big\" data-act=\"translation-save\">Guardar traducción</button><button class=\"pbtn\" data-act=\"translation-test\">Comprobar servicio e idiomas</button><button class=\"pbtn\" data-act=\"translation-all\">Traducir todas las lecciones</button><span id=\"trst\" class=\"mu\"></span></div><h2 class=\"sh\">Experiencia en lecciones</h2>");
+    let switches = [
+        (
+            "sfx",
+            "Efectos de sonido",
+            "Sonidos al acertar, fallar y abrir cofres.",
+        ),
+        (
+            "music",
+            "Música de fondo",
+            "Música tranquila en las lecciones y música de jefe en los jefes finales.",
+        ),
+        (
+            "anim",
+            "Animaciones",
+            "Confeti y movimiento. Apágalo si prefieres una interfaz más quieta.",
+        ),
+        (
+            "msg",
+            "Mensajes de motivación",
+            "Felicitaciones como «¡Excelente!» al responder bien.",
+        ),
+        (
+            "ai",
+            "Botón de Tutor IA",
+            "Muestra el botón del tutor dentro de las lecciones.",
+        ),
+    ];
+    let prefs = input.get("switches").unwrap_or(&Value::Null);
+    for (key, title, description) in switches {
+        let enabled = prefs.get(key).is_some_and(truthy);
+        html.push_str(&format!(
+            "<div class=\"opt\"><div><b>{title}</b><small>{description}</small></div><button class=\"tg{}\" role=\"switch\" aria-checked=\"{enabled}\" aria-label=\"{title}\" data-sw=\"{key}\"><i></i></button></div>",
+            if enabled { " on" } else { "" }
+        ));
+    }
+    html.push_str("<h2 class=\"sh\">Apariencia</h2><label class=\"sl2\"><b>Modo oscuro</b><select id=\"theme\"><option value=\"auto\">PREDETERMINADO</option><option value=\"dark\">OSCURO</option><option value=\"light\">CLARO</option></select></label><h2 class=\"sh\">Tutor IA local (Ollama / API compatible con OpenAI)</h2><label class=\"fld\">Dirección local o endpoint compatible<input class=\"inp\" id=\"tu\" value=\"");
+    html.push_str(&escape_html(&field_text(input, "tutorUrl")));
+    html.push_str("\" autocomplete=\"off\"></label><label class=\"fld\">Modelo<input class=\"inp\" id=\"tm\" value=\"");
+    html.push_str(&escape_html(&field_text(input, "tutorModel")));
+    html.push_str("\" autocomplete=\"off\"></label><label class=\"fld\">Clave API personal (opcional)<input class=\"inp\" id=\"tk\" type=\"password\" value=\"");
+    html.push_str(&escape_html(&field_text(input, "key")));
+    html.push_str("\" autocomplete=\"off\"></label><p class=\"mu note\">La clave es opcional y se guarda únicamente en este navegador. Para el modo local habitual, deja este campo vacío y ejecuta Ollama en este mismo equipo.</p><div class=\"srow2\"><button class=\"big\" data-act=\"tutor\">Guardar</button><button class=\"pbtn\" data-act=\"test\">Probar conexión</button><span id=\"tst\" class=\"mu\"></span></div><h2 class=\"sh\">Tus datos</h2><p class=\"mu note\">Todo se guarda en este navegador. Exporta una copia para cambiar de dispositivo.</p><div class=\"srow2\"><button class=\"pbtn\" data-act=\"export\">Exportar progreso</button><button class=\"pbtn\" data-act=\"import\">Importar</button><input type=\"file\" id=\"imp\" accept=\"application/json\" hidden></div><div class=\"srow2\"><button class=\"pbtn danger\" data-act=\"reset\">");
+    html.push_str(if input.get("resetArmed").is_some_and(truthy) {
+        "¿SEGURO? TOCA DE NUEVO"
+    } else {
+        "REINICIAR PROGRESO"
+    });
+    html.push_str("</button></div><h2 class=\"sh\">Cuenta</h2><p class=\"mu note\">");
+    if input.get("guest").is_some_and(truthy) {
+        html.push_str("Estás como invitado.");
+    } else {
+        html.push_str("Sesión de <b>");
+        html.push_str(&escape_html(&field_text(input, "name")));
+        html.push_str("</b>");
+        let email = input
+            .get("email")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !email.is_empty() {
+            html.push_str(" (");
+            html.push_str(&escape_html(email));
+            html.push(')');
+        }
+        html.push('.');
+    }
+    html.push_str("</p><div class=\"srow2\"><button class=\"pbtn\" data-act=\"logout\">CERRAR SESIÓN</button>");
+    if !input.get("guest").is_some_and(truthy) {
+        html.push_str(
+            "<button class=\"pbtn danger\" data-act=\"delete-account\">BORRAR MI CUENTA</button>",
+        );
+    }
+    html.push_str("</div><div class=\"links\"><button data-view=\"profile\">Perfil</button><button data-view=\"achievements\">Logros</button><button data-view=\"shop\">Tienda</button><button data-view=\"leagues\">Ligas</button></div>");
+    json!(html)
+}
+
+pub fn render_guide(input: &Value) -> Value {
+    let back = "<button class=\"gback\" data-view=\"learn\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 8H2M7 3L2 8l5 5\"/></svg><span>Regresar</span></button>";
+    if !input.get("hasGuide").is_some_and(truthy) {
+        return json!(format!(
+            "{back}<p class=\"aempty\">Esta unidad aún no tiene guía.</p>"
+        ));
+    }
+    json!(format!(
+        "{back}<hr class=\"phr\"><div class=\"ghero\"><div class=\"gimg\" style=\"--u:{}\">{}<span>📖</span></div><div><h1>Guía de la sección {}</h1><p>{}. {}</p><small class=\"mu\">{}</small></div></div><hr class=\"phr\"><input class=\"inp\" id=\"gq\" type=\"search\" placeholder=\"Buscar en el diccionario…\" aria-label=\"Buscar en la guía\" autocomplete=\"off\"><div id=\"gbody\"></div>",
+        escape_html(&field_text(input, "color")),
+        input.get("avatarHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&field_text(input, "section")),
+        escape_html(&field_text(input, "unitTitle")),
+        escape_html(&field_text(input, "intro")),
+        escape_html(&field_text(input, "place"))
+    ))
+}
+
+pub fn render_guide_body(input: &Value) -> Value {
+    let mut html = String::new();
+    if let Some(terms) = input.get("terms").and_then(Value::as_array) {
+        if !terms.is_empty() {
+            html.push_str("<h3 class=\"gl\">CONCEPTOS CLAVE</h3>");
+            for term in terms {
+                let title = escape_html(&field_text(term, "title"));
+                let description = escape_html(&field_text(term, "description"));
+                let say = escape_html(&format!(
+                    "{}. {}",
+                    field_text(term, "title"),
+                    field_text(term, "description")
+                ));
+                html.push_str(&format!(
+                    "<div class=\"gb\"><button class=\"spk\" data-say=\"{say}\" aria-label=\"Escuchar {title}\">🔊</button><div><b class=\"gt\">{title}</b>"
+                ));
+                let formula = term
+                    .get("formula")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !formula.is_empty() {
+                    html.push_str(&format!("<code>{}</code>", escape_html(formula)));
+                }
+                html.push_str(&format!("<p>{description}</p></div></div>"));
+            }
+        }
+    }
+    if let Some(facts) = input.get("facts").and_then(Value::as_array) {
+        if !facts.is_empty() {
+            html.push_str("<h3 class=\"gl\">DATOS CURIOSOS</h3>");
+            for fact in facts {
+                html.push_str(&format!(
+                    "<div class=\"gb fact\"><span class=\"gi\">💡</span><p>{}</p></div>",
+                    escape_html(&js_string(fact))
+                ));
+            }
+        }
+    }
+    if let Some(events) = input.get("timeline").and_then(Value::as_array) {
+        if !events.is_empty() {
+            html.push_str("<h3 class=\"gl\">LÍNEA DEL TIEMPO</h3><div class=\"tl2\">");
+            for event in events {
+                let values = event.as_array();
+                let year = values
+                    .and_then(|values| values.first())
+                    .map(js_string)
+                    .unwrap_or_default();
+                let text = values
+                    .and_then(|values| values.get(1))
+                    .map(js_string)
+                    .unwrap_or_default();
+                html.push_str(&format!(
+                    "<div class=\"te\"><span class=\"ty\">{}</span><p>{}</p></div>",
+                    escape_html(&year),
+                    escape_html(&text)
+                ));
+            }
+            html.push_str("</div>");
+        }
+    }
+    if html.is_empty() {
+        html.push_str("<p class=\"aempty\">Nada coincide con tu búsqueda.</p>");
+    }
+    json!(html)
+}
+
+fn render_profile_people_markup(input: &Value) -> String {
+    let items = input
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if items.is_empty() {
+        return format!(
+            "<p class=\"aempty\">{}</p>",
+            escape_html(&field_text(input, "emptyText"))
+        );
+    }
+    let mut html = String::new();
+    for item in items {
+        let id = escape_html(&field_text(&item, "id"));
+        let name = escape_html(&field_text(&item, "name"));
+        let wk = escape_html(&field_text(&item, "wk"));
+        let action = field_text(&item, "action");
+        html.push_str(&format!(
+            "<div class=\"pf\">{}<div class=\"pn\"><b><button class=\"plk\" data-player=\"{id}\">{name}</button> {}</b><small>⚡ {wk} esta semana</small></div>",
+            item.get("avatarHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            item.get("flagHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        ));
+        if action.is_empty() {
+            html.push_str("<span class=\"mu\">✓ Amigos</span>");
+        } else if action == "add" {
+            html.push_str(&format!(
+                "<button class=\"pbtn sm\" data-add=\"{id}\">Agregar amigo</button>"
+            ));
+        } else {
+            let label = if action == "unf" {
+                "Quitar"
+            } else {
+                "Desbloquear"
+            };
+            let attr = if action == "unf" {
+                "data-unf"
+            } else {
+                "data-unb"
+            };
+            html.push_str(&format!(
+                "<button class=\"pbtn sm\" {attr}=\"{id}\">{label}</button>"
+            ));
+        }
+        html.push_str("</div>");
+    }
+    html
+}
+
+pub fn render_profile_people(input: &Value) -> Value {
+    json!(render_profile_people_markup(input))
+}
+
+pub fn render_profile_editor(input: &Value) -> Value {
+    let mut html = format!(
+        "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Editar perfil\"><div class=\"pmc\"><h2>Editar perfil</h2><div class=\"pprev\" style=\"background:{}\">{} </div><label>Nombre<input class=\"inp\" id=\"pn\" maxlength=\"20\" value=\"{}\"></label><label>Usuario<input class=\"inp\" id=\"pu\" maxlength=\"20\" value=\"{}\"></label><label>País (para el ranking nacional)<select class=\"inp\" id=\"pc\">",
+        escape_html(&field_text(input, "bg")),
+        input.get("avatarHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        escape_html(&field_text(input, "name")),
+        escape_html(&field_text(input, "user"))
+    );
+    if let Some(countries) = input.get("countries").and_then(Value::as_array) {
+        for country in countries {
+            let code = escape_html(&field_text(country, "code"));
+            let selected = if country.get("selected").is_some_and(truthy) {
+                " selected"
+            } else {
+                ""
+            };
+            html.push_str(&format!(
+                "<option value=\"{code}\"{selected}>{} {}</option>",
+                country
+                    .get("flagHtml")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                escape_html(&field_text(country, "name"))
+            ));
+        }
+    }
+    html.push_str("</select></label>");
+    for (key, title) in [
+        ("bg", "Fondo"),
+        ("skin", "Piel"),
+        ("hair", "Pelo"),
+        ("style", "Peinado"),
+        ("glass", "Lentes"),
+        ("shirt", "Camiseta"),
+    ] {
+        html.push_str(&format!("<div class=\"pg\"><span>{title}</span>"));
+        if let Some(options) = input
+            .get("options")
+            .and_then(|options| options.get(key))
+            .and_then(Value::as_array)
+        {
+            for option in options {
+                let value = escape_html(&field_text(option, "value"));
+                let selected = option.get("selected").is_some_and(truthy);
+                let class = if selected { " sel" } else { "" };
+                if key == "style" || key == "glass" {
+                    html.push_str(&format!(
+                        "<button class=\"cat{class}\" data-o=\"{key}\" data-v=\"{value}\">{}</button>",
+                        escape_html(&field_text(option, "label"))
+                    ));
+                } else {
+                    html.push_str(&format!(
+                        "<button class=\"sw{class}\" data-o=\"{key}\" data-v=\"{value}\" style=\"background:{value}\" aria-label=\"{key} {value}\"></button>"
+                    ));
+                }
+            }
+        }
+        html.push_str("</div>");
+    }
+    html.push_str("<div class=\"prow\"><button class=\"pbtn\" data-act=\"cancel\">Cancelar</button><button class=\"big\" data-act=\"save\">Guardar</button></div></div></div>");
+    json!(html)
+}
+
+pub fn render_profile(input: &Value) -> Value {
+    let mut html = format!(
+        "<div class=\"pban\" style=\"background:{}\">{}<button class=\"pedit\" data-act=\"edit\" aria-label=\"Editar perfil\">✏️</button></div><div class=\"pid\"><div class=\"prow2\"><h1>{}</h1><span class=\"fgbig\" title=\"{}\">{}</span></div><p class=\"mu\">{}</p><p>Se unió en {}</p><div class=\"prow2\"><span class=\"plinks\"><button data-tab=\"fr\">{} amigos</button>",
+        escape_html(&field_text(input, "bg")),
+        input.get("avatarHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        escape_html(&field_text(input, "name")),
+        escape_html(&field_text(input, "countryName")),
+        input.get("countryFlagHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        escape_html(&field_text(input, "user")),
+        escape_html(&field_text(input, "joined")),
+        escape_html(&field_text(input, "friendsCount"))
+    );
+    if let Some(clan) = input.get("clan").filter(|clan| !clan.is_null()) {
+        html.push_str(&format!(
+            "<button class=\"clchip\" data-clan=\"{}\">{} {}</button>",
+            escape_html(&field_text(clan, "id")),
+            escape_html(&field_text(clan, "emoji")),
+            escape_html(&field_text(clan, "name"))
+        ));
+    } else {
+        html.push_str("<button data-view=\"clans\">Sin clan · unirme</button>");
+    }
+    html.push_str(&format!(
+        "</span><span class=\"pcourse\" title=\"{}\">{}<small>{}</small></span></div></div><hr class=\"phr\"><h2 class=\"ps\">Estadísticas</h2><div class=\"pgrid\">",
+        escape_html(&field_text(input, "courseName")),
+        input.get("courseBadgeHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        escape_html(&field_text(input, "courseName"))
+    ));
+    if let Some(cards) = input.get("stats").and_then(Value::as_array) {
+        for card in cards {
+            html.push_str(&format!(
+                "<div class=\"pst\"><span class=\"pi\">{}</span><div><b>{}</b><small>{}</small></div></div>",
+                card.get("iconHtml")
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| card.get("icon").and_then(Value::as_str).unwrap_or_default()),
+                escape_html(&field_text(card, "value")),
+                escape_html(&field_text(card, "label"))
+            ));
+        }
+    }
+    html.push_str("</div><h2 class=\"ps\">Programas educativos</h2><div class=\"crs-list\">");
+    if let Some(courses) = input.get("courses").and_then(Value::as_array) {
+        for course in courses {
+            html.push_str(&format!(
+                "<div class=\"crow\"><span class=\"cb\">{}</span><div class=\"cm\"><b>{}</b><small>Nivel {} · {} de score</small><div class=\"bar\"><i style=\"width:{}%\"></i></div><small>{} / {} para el nivel {}</small></div><span class=\"lvl\" title=\"Nivel\">{}</span></div>",
+                course.get("badgeHtml")
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| course.get("badge").and_then(Value::as_str).unwrap_or_default()),
+                escape_html(&field_text(course, "name")),
+                escape_html(&field_text(course, "level")),
+                escape_html(&field_text(course, "score")),
+                escape_html(&field_text(course, "percent")),
+                escape_html(&field_text(course, "into")),
+                escape_html(&field_text(course, "need")),
+                escape_html(&field_text(course, "nextLevel")),
+                escape_html(&field_text(course, "level"))
+            ));
+        }
+    }
+    html.push_str("</div><p class=\"mu note\">Cada lección da 10 de score. El nivel 2 cuesta 50; el 3, 60; el 4, 70… (+10 por nivel).</p><h2 class=\"ps\">EXP ganado</h2>");
+    html.push_str(
+        input
+            .get("xpHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    html.push_str("<div class=\"phd\"><h2 class=\"ps\">Logros recientes</h2><button class=\"plink\" data-view=\"achievements\">VER TODOS</button></div><div class=\"alist\">");
+    if let Some(achievements) = input.get("recent").and_then(Value::as_array) {
+        if achievements.is_empty() {
+            html.push_str("<p class=\"aempty\">Aún no tienes logros. ¡Completa una lección!</p>");
+        }
+        for achievement in achievements {
+            html.push_str(&format!(
+                "<article class=\"ach on\" style=\"--dc:{}\"><div class=\"fc\">{}</div><div class=\"am\"><h3>{}</h3><p>{}</p></div><div class=\"ar\"><b>✓ 💎 {}</b></div></article>",
+                escape_html(&field_text(achievement, "color")),
+                achievement.get("faceHtml")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                escape_html(&field_text(achievement, "name")),
+                escape_html(&field_text(achievement, "description")),
+                escape_html(&field_text(achievement, "gems"))
+            ));
+        }
+    }
+    html.push_str(&format!(
+        "</div><div class=\"ptabs\" id=\"ptabs\"><button class=\"{}\" data-tab=\"fr\">AMIGOS · {}</button><button class=\"{}\" data-tab=\"bl\">BLOQUEADOS · {}</button></div><div class=\"plist\">",
+        if field_text(input, "tab") == "fr" { "sel" } else { "" },
+        escape_html(&field_text(input, "friendsCount")),
+        if field_text(input, "tab") == "bl" { "sel" } else { "" },
+        escape_html(&field_text(input, "blockedCount"))
+    ));
+    html.push_str(&render_profile_people_markup(&json!({
+        "items":input.get("people").cloned().unwrap_or_else(|| json!([])),
+        "emptyText":input.get("peopleEmpty").cloned().unwrap_or_else(|| json!(""))
+    })));
+    html.push_str(&format!(
+        "</div><h2 class=\"ps\">Agregar amigos</h2><input class=\"inp wide\" id=\"fq\" placeholder=\"Busca por nombre o usuario…\" value=\"{}\" autocomplete=\"off\" aria-label=\"Buscar amigos\"><div class=\"plist solo\" id=\"fres\"></div><h2 class=\"ps\">Sugerencias de amigos</h2><div class=\"plist solo\">",
+        escape_html(&field_text(input, "query"))
+    ));
+    html.push_str(&render_profile_people_markup(&json!({
+        "items":input.get("suggestions").cloned().unwrap_or_else(|| json!([])),
+        "emptyText":input.get("suggestionsEmpty").cloned().unwrap_or_else(|| json!(""))
+    })));
+    html.push_str("</div>");
+    html.push_str(
+        input
+            .get("editorHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    json!(html)
+}
+
+fn render_shop_item(item: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"ic\" style=\"--rc:{}\"><span class=\"rl\">{}</span><div class=\"ip\">{}</div><b>{}</b><small>{}</small>",
+        escape_html(&field_text(item, "rarityColor")),
+        escape_html(&field_text(item, "rarityName")),
+        item.get("avatarHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        escape_html(&field_text(item, "name")),
+        escape_html(&field_text(item, "type"))
+    );
+    let id = escape_html(&field_text(item, "id"));
+    let button = match field_text(item, "state").as_str() {
+        "equipped" => "<button class=\"sbtn\" disabled>EQUIPADO</button>".to_owned(),
+        "owned" => format!("<button class=\"sbtn on\" data-eq=\"{id}\">EQUIPAR</button>"),
+        "pass" => "<button class=\"sbtn\" disabled>PASE DE BATALLA</button>".to_owned(),
+        _ => format!(
+            "<button class=\"sbtn buy\" data-buy=\"{id}\"{}><span class=\"gm\">💎 {}</span></button>",
+            if item.get("disabled").is_some_and(truthy) {
+                " disabled"
+            } else {
+                ""
+            },
+            escape_html(&field_text(item, "price"))
+        ),
+    };
+    html.push_str(&button);
+    html.push_str("</div>");
+    html
+}
+
+fn render_shop_store(input: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"promo\"><span class=\"tag\">PASE</span><h2>Pase de batalla de {}</h2><p>Sube de nivel con tu EXP y gana skins, gemas y potenciadores.</p><button class=\"big wht\" data-tab=\"p\">VER PASE</button></div>",
+        escape_html(&field_text(input, "month"))
+    );
+    for (title, rows) in [
+        ("Vidas", input.get("lifeRows")),
+        ("Potenciadores", input.get("boostRows")),
+    ] {
+        html.push_str(&format!("<h2 class=\"ps\">{title}</h2><div class=\"sl\">"));
+        if let Some(rows) = rows.and_then(Value::as_array) {
+            for row in rows {
+                html.push_str(&format!(
+                    "<div class=\"srow\"><div class=\"sic\">{}</div><div class=\"sbd\"><h3>{}</h3><p>{}</p>{}</div>",
+                    escape_html(&field_text(row, "icon")),
+                    escape_html(&field_text(row, "title")),
+                    escape_html(&field_text(row, "text")),
+                    if field_text(row, "extra").is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "<b class=\"ok\"{}>{}</b>",
+                            if row.get("clock").is_some_and(truthy) {
+                                " id=\"mtime\""
+                            } else {
+                                ""
+                            },
+                            escape_html(&field_text(row, "extra"))
+                        )
+                    }
+                ));
+                let disabled = if row.get("disabled").is_some_and(truthy) {
+                    " disabled"
+                } else {
+                    ""
+                };
+                let action = field_text(row, "action");
+                if action == "pass-tab" {
+                    if row.get("active").is_some_and(truthy) {
+                        html.push_str("<button class=\"sbtn\" disabled>ACTIVO</button>");
+                    } else {
+                        html.push_str(&format!(
+                            "<button class=\"sbtn pk\" data-tab=\"p\"{disabled}>PRUÉBALO</button>"
+                        ));
+                    }
+                } else {
+                    let button_class = field_text(row, "buttonClass");
+                    let button_class = if button_class.is_empty() {
+                        "sbtn buy".to_owned()
+                    } else {
+                        button_class
+                    };
+                    let text = if field_text(row, "price").is_empty() {
+                        escape_html(&field_text(row, "buttonText"))
+                    } else {
+                        format!(
+                            "{} <span class=\"gm\">💎 {}</span>",
+                            escape_html(&field_text(row, "buttonText")),
+                            escape_html(&field_text(row, "price"))
+                        )
+                    };
+                    html.push_str(&format!(
+                        "<button class=\"{}\" data-act=\"{}\"{disabled}>{text}</button>",
+                        escape_html(&button_class),
+                        escape_html(&action)
+                    ));
+                }
+                html.push_str("</div>");
+            }
+        }
+        html.push_str("</div>");
+    }
+    html
+}
+
+fn render_shop_skins(input: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"stage\"><div class=\"sav\" style=\"background:{}\">{}</div><div><h2>Tu look</h2><p class=\"mu\">Compra atuendos, accesorios y auras. Se equipan al instante en tu perfil.</p><button class=\"pbtn sm\" data-act=\"reset\">QUITAR ACCESORIO Y AURA</button></div></div><h2 class=\"ps\">Destacado</h2><div class=\"igrid one\">",
+        escape_html(&field_text(input, "background")),
+        input.get("avatarHtml")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    );
+    if let Some(featured) = input.get("featured") {
+        html.push_str(&render_shop_item(featured));
+    }
+    html.push_str(&format!(
+        "</div><div class=\"phd\"><h2 class=\"ps\">Tienda diaria</h2><span class=\"tleft\">⏱ {} {}</span></div><div class=\"igrid\">",
+        escape_html(&field_text(input, "hours")),
+        if field_text(input, "hours") == "1" {
+            "HORA"
+        } else {
+            "HORAS"
+        }
+    ));
+    if let Some(daily) = input.get("daily").and_then(Value::as_array) {
+        for item in daily {
+            html.push_str(&render_shop_item(item));
+        }
+    }
+    let owned_count = escape_html(&field_text(input, "ownedCount"));
+    let total_count = escape_html(&field_text(input, "totalCount"));
+    html.push_str(&format!(
+        "</div><h2 class=\"ps\">Mi casillero <small class=\"mu\">{owned_count}/{total_count}</small></h2>"
+    ));
+    if let Some(owned) = input.get("owned").and_then(Value::as_array) {
+        if owned.is_empty() {
+            html.push_str("<p class=\"aempty\">Aún no tienes skins.</p>");
+        } else {
+            html.push_str("<div class=\"igrid\">");
+            for item in owned {
+                html.push_str(&render_shop_item(item));
+            }
+            html.push_str("</div>");
+        }
+    }
+    html
+}
+
+fn render_shop_pass(input: &Value) -> String {
+    let level = escape_html(&field_text(input, "level"));
+    let mut html = format!(
+        "<div class=\"bph\"><div><span class=\"tag\">TEMPORADA · {}</span><h2>Nivel {} <small>/ {}</small></h2><div class=\"bar\"><i style=\"width:{}%\"></i></div><p class=\"mu\">{}</p></div>",
+        escape_html(&field_text(input, "season")),
+        level,
+        escape_html(&field_text(input, "levelCount")),
+        escape_html(&field_text(input, "percent")),
+        escape_html(&field_text(input, "summary"))
+    );
+    if input.get("premium").is_some_and(truthy) {
+        html.push_str("<span class=\"tag ok2\">ÉLITE ACTIVO</span>");
+    } else {
+        let disabled = if input.get("canBuy").is_some_and(truthy) {
+            ""
+        } else {
+            " disabled"
+        };
+        html.push_str(&format!(
+            "<button class=\"big pkb\" data-act=\"passbuy\"{disabled}>Pase Élite · <span class=\"gm\">💎 {}</span></button>",
+            escape_html(&field_text(input, "price"))
+        ));
+    }
+    html.push_str("</div><div class=\"ben\"><h3>Beneficios del Pase Élite</h3><ul><li>💜 Vidas ilimitadas toda la temporada</li><li>🎨 6 skins exclusivas (atuendos, auras y accesorios) que no se venden</li><li>🧪 Multiplicadores de EXP y 🧊 protectores extra</li><li>💎 Más gemas en cada nivel</li></ul></div><div class=\"bpt\"><div class=\"bpr hd\"><b></b><span>GRATIS</span><span>ÉLITE</span></div>");
+    if let Some(rows) = input.get("rows").and_then(Value::as_array) {
+        for row in rows {
+            html.push_str(&format!(
+                "<div class=\"bpr{}\"><b class=\"bpn\">{}</b>",
+                if row.get("active").is_some_and(truthy) {
+                    " on"
+                } else {
+                    ""
+                },
+                escape_html(&field_text(row, "level"))
+            ));
+            if let Some(cells) = row.get("cells").and_then(Value::as_array) {
+                for cell in cells {
+                    let disabled = if cell.get("disabled").is_some_and(truthy) {
+                        " disabled"
+                    } else {
+                        ""
+                    };
+                    let claim = if cell.get("claim").is_some_and(truthy) {
+                        format!(
+                            " data-claim=\"{}\"",
+                            escape_html(&field_text(cell, "claimKey"))
+                        )
+                    } else {
+                        String::new()
+                    };
+                    let cell_class = format!(
+                        "{}{}",
+                        if cell.get("premium").is_some_and(truthy) {
+                            "prem "
+                        } else {
+                            ""
+                        },
+                        escape_html(&field_text(cell, "state"))
+                    );
+                    html.push_str(&format!(
+                        "<button class=\"bpc {cell_class}\"{claim}{disabled}><span class=\"bi\">{}</span><small>{}</small><em>{}</em></button>",
+                        cell.get("iconHtml")
+                            .and_then(Value::as_str)
+                            .unwrap_or_else(|| cell.get("icon").and_then(Value::as_str).unwrap_or_default()),
+                        escape_html(&field_text(cell, "text")),
+                        escape_html(&field_text(cell, "mark"))
+                    ));
+                }
+            }
+            html.push_str("</div>");
+        }
+    }
+    html.push_str("</div></div>");
+    html
+}
+
+pub fn render_shop(input: &Value) -> Value {
+    let tab = field_text(input, "tab");
+    let mut html = String::from("<h1 class=\"ph\">Tienda</h1><div class=\"stabs\">");
+    for (key, title) in [("t", "TIENDA"), ("s", "SKINS"), ("p", "PASE DE BATALLA")] {
+        html.push_str(&format!(
+            "<button class=\"{}\" data-tab=\"{key}\">{title}</button>",
+            if tab == key { "sel" } else { "" }
+        ));
+    }
+    html.push_str("</div>");
+    match tab.as_str() {
+        "s" if input.get("guest").is_some_and(truthy) => html.push_str(
+            input
+                .get("gateHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        ),
+        "s" => html.push_str(&render_shop_skins(
+            input.get("skins").unwrap_or(&Value::Null),
+        )),
+        "p" => html.push_str(&render_shop_pass(input.get("pass").unwrap_or(&Value::Null))),
+        _ => html.push_str(&render_shop_store(
+            input.get("store").unwrap_or(&Value::Null),
+        )),
+    }
+    json!(html)
+}
+
+pub fn render_leagues(input: &Value) -> Value {
+    let mut html = format!(
+        "<h1 class=\"ph\">Ligas</h1><div class=\"lead\"><div class=\"lb bd\">{}</div><div style=\"flex:1\"><h2>Liga {} · División {}</h2><p>El ciclo de {} días termina en <b>{}</b>. Compites con personas reales: al final, los <b>{} primeros</b> ascienden, el resto se mantiene y los últimos {} descienden.</p><div class=\"bar\"><i style=\"width:{}%\"></i></div><div class=\"divs\">",
+        input.get("badgeHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&field_text(input, "league")),
+        escape_html(&field_text(input, "division")),
+        escape_html(&field_text(input, "days")),
+        escape_html(&field_text(input, "timeLeft")),
+        escape_html(&field_text(input, "promote")),
+        escape_html(&field_text(input, "demote")),
+        escape_html(&field_text(input, "cyclePercent"))
+    );
+    if let Some(divisions) = input.get("divisions").and_then(Value::as_array) {
+        for division in divisions {
+            let selected = division.get("selected").is_some_and(truthy);
+            html.push_str(&format!(
+                "<span class=\"dv{}\">{}</span>",
+                if selected { " on" } else { "" },
+                escape_html(&field_text(division, "name"))
+            ));
+        }
+    }
+    html.push_str("</div></div></div><div class=\"stairs\">");
+    if let Some(steps) = input.get("steps").and_then(Value::as_array) {
+        for step in steps {
+            let me = step.get("me").is_some_and(truthy);
+            let locked = step.get("locked").is_some_and(truthy);
+            html.push_str(&format!(
+                "<div class=\"step{}{}\" style=\"--n:{}\"><div class=\"you\">{}</div><div class=\"bd\">{}</div><h3>{}</h3><small>{}</small><div class=\"ped\"></div></div>",
+                if locked { " locked" } else { "" },
+                if me { " me" } else { "" },
+                escape_html(&field_text(step, "index")),
+                if me { "TÚ ESTÁS AQUÍ" } else { "&nbsp;" },
+                step.get("badgeHtml").and_then(Value::as_str).unwrap_or_default(),
+                escape_html(&field_text(step, "name")),
+                if me {
+                    format!("DIV. {}", escape_html(&field_text(step, "division")))
+                } else {
+                    "&nbsp;".to_owned()
+                }
+            ));
+        }
+    }
+    html.push_str("<div class=\"seg tabs3\" role=\"tablist\" aria-label=\"Clasificación\">");
+    if let Some(tabs) = input.get("tabs").and_then(Value::as_array) {
+        for tab in tabs {
+            let key = escape_html(&field_text(tab, "key"));
+            let selected = tab.get("selected").is_some_and(truthy);
+            html.push_str(&format!(
+                "<button role=\"tab\" aria-selected=\"{selected}\" class=\"{}\" data-tab=\"{key}\">{}</button>",
+                if selected { "sel" } else { "" },
+                tab.get("labelHtml").and_then(Value::as_str).unwrap_or_default()
+            ));
+        }
+    }
+    html.push_str("</div><div id=\"rk-area\"></div>");
+    json!(html)
+}
+
+pub fn render_league_group(input: &Value) -> Value {
+    let rows = input
+        .get("rows")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let count = rows.len();
+    let promote = number(input.get("promote")).max(0.0) as usize;
+    let demote = number(input.get("demote")).max(0.0) as usize;
+    let mut html = format!(
+        "<div class=\"sec\">CICLO DE {} DÍAS · TERMINA EN {}</div><div class=\"rks\">",
+        escape_html(&field_text(input, "days")),
+        escape_html(&field_text(input, "timeLeft").to_uppercase())
+    );
+    for (index, row) in rows.iter().enumerate() {
+        if promote > 0 && index == promote {
+            html.push_str("<div class=\"zone up\">▲ ZONA DE ASCENSO ▲</div>");
+        }
+        if demote > 0 && demote < count && index == count - demote {
+            html.push_str("<div class=\"zone down\">▼ ZONA DE DESCENSO ▼</div>");
+        }
+        let me = row.get("me").is_some_and(truthy);
+        let display_name = if me {
+            "Tú".to_owned()
+        } else {
+            field_text(row, "name")
+        };
+        let rank_class = if index < promote {
+            "up"
+        } else if demote > 0 && index >= count.saturating_sub(demote) {
+            "down"
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            "<button class=\"rk rkb{}\" data-player=\"{}\"><span class=\"n {}\">{}</span>{}<span class=\"nm\">{}</span><b>⚡ {}</b></button>",
+            if me { " me" } else { "" },
+            escape_html(&field_text(row, "id")),
+            rank_class,
+            index + 1,
+            row.get("avatarHtml").and_then(Value::as_str).unwrap_or_default(),
+            escape_html(&display_name),
+            escape_html(&field_text(row, "xp"))
+        ));
+    }
+    html.push_str("</div>");
+    if count < 5 {
+        html.push_str("<p class=\"mu note\">Tu grupo se va llenando con personas reales que empiezan en tu liga. Mientras tanto, los ascensos y descensos se ajustan al tamaño del grupo.</p>");
+    }
+    json!(html)
+}
+
+fn render_rank_row(row: &Value) -> String {
+    let display_name = if row.get("me").is_some_and(truthy) {
+        "Tú".to_owned()
+    } else {
+        field_text(row, "name")
+    };
+    format!(
+        "<button class=\"rk rkb{}\" data-player=\"{}\"><span class=\"n\">{}</span>{}<span class=\"nm\">{} {}</span><b>⚡ {}</b></button>",
+        if row.get("me").is_some_and(truthy) {
+            " me"
+        } else {
+            ""
+        },
+        escape_html(&field_text(row, "id")),
+        escape_html(&field_text(row, "rankLabel")),
+        row.get("avatarHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&display_name),
+        row.get("flagHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&field_text(row, "value"))
+    )
+}
+
+pub fn render_league_board(input: &Value) -> Value {
+    let world = input.get("world").is_some_and(truthy);
+    let mut html = String::from("<div class=\"lgsel\" role=\"group\" aria-label=\"Elegir liga\">");
+    if let Some(leagues) = input.get("leagues").and_then(Value::as_array) {
+        for league in leagues {
+            let selected = league.get("selected").is_some_and(truthy);
+            let index = escape_html(&field_text(league, "index"));
+            html.push_str(&format!(
+                "<button class=\"lgc{}\" data-li=\"{index}\" aria-pressed=\"{selected}\" title=\"Liga {}\">{}<small>{}</small></button>",
+                if selected { " on" } else { "" },
+                escape_html(&field_text(league, "name")),
+                league.get("badgeHtml").and_then(Value::as_str).unwrap_or_default(),
+                escape_html(&field_text(league, "name"))
+            ));
+        }
+    }
+    html.push_str("<div class=\"rkctl\">");
+    if !world {
+        html.push_str(&format!(
+            "<label class=\"cpick\">País <select id=\"rk-c\" aria-label=\"País\">"
+        ));
+        if let Some(countries) = input.get("countries").and_then(Value::as_array) {
+            for country in countries {
+                let code = escape_html(&field_text(country, "code"));
+                let selected = if country.get("selected").is_some_and(truthy) {
+                    " selected"
+                } else {
+                    ""
+                };
+                html.push_str(&format!(
+                    "<option value=\"{code}\"{selected}>{} {}</option>",
+                    country
+                        .get("flagHtml")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    escape_html(&field_text(country, "name"))
+                ));
+            }
+        }
+        html.push_str("</select></label>");
+    }
+    let metric = field_text(input, "metric");
+    let rows = input
+        .get("rows")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    html.push_str(&format!(
+        "<div class=\"seg sm\" role=\"tablist\" aria-label=\"Ordenar por\"><button class=\"{}\" data-met=\"total\">EXP TOTAL</button><button class=\"{}\" data-met=\"wk\">ESTA SEMANA</button></div></div><div class=\"sec\">{} · LIGA {}</div><p class=\"rksum mu\">{}</p><div class=\"rks\">",
+        if metric == "total" { "sel" } else { "" },
+        if metric == "wk" { "sel" } else { "" },
+        if world {
+            "🌎 MUNDIAL".to_owned()
+        } else {
+            format!(
+                "{} {}",
+                input.get("countryFlagHtml").and_then(Value::as_str).unwrap_or_default(),
+                escape_html(&field_text(input, "countryName").to_uppercase())
+            )
+        },
+        escape_html(&field_text(input, "league").to_uppercase()),
+        if !rows.is_empty() {
+            if input.get("hasRank").is_some_and(truthy) {
+                let capped = if input.get("capped").is_some_and(truthy) {
+                    "+"
+                } else {
+                    ""
+                };
+                format!(
+                    "Tu puesto: <b>#{}{}</b>",
+                    escape_html(&field_text(input, "meRank")),
+                    capped
+                )
+            } else if input.get("myLeague").is_some_and(truthy) {
+                "Aún sin EXP en esta clasificación".to_owned()
+            } else {
+                "Tú estás en otra liga".to_owned()
+            }
+        } else {
+            String::new()
+        }
+    ));
+    for row in &rows {
+        html.push_str(&render_rank_row(row));
+    }
+    if rows.is_empty() {
+        html.push_str(&format!(
+            "<p class=\"aempty\">{}</p>",
+            escape_html(&field_text(input, "emptyText"))
+        ));
+    }
+    if input.get("cut").is_some_and(truthy) {
+        html.push_str("<div class=\"zone\">· · ·</div>");
+        if let Some(me) = input.get("cutRow") {
+            html.push_str(&render_rank_row(me));
+        }
+    }
+    html.push_str("</div>");
+    if input.get("error").is_some_and(truthy) {
+        html.push_str("<p class=\"aempty\">No se pudo cargar el ranking. Inténtalo de nuevo.</p>");
+    }
+    if input.get("hasMore").is_some_and(truthy) {
+        html.push_str("<button class=\"pbtn more\" data-more>VER MÁS</button>");
+    }
+    json!(html)
+}
+
+fn render_clan_badge(input: &Value, size: usize) -> String {
+    format!(
+        "<span class=\"cbadge\" style=\"--cc:{};width:{size}px;height:{size}px;font-size:{}px\" aria-hidden=\"true\">{}</span>",
+        escape_html(&field_text(input, "color")),
+        size as f64 * 0.5,
+        escape_html(&field_text(input, "emoji"))
+    )
+}
+
+fn render_clan_count(input: &Value) -> String {
+    let full = input.get("full").is_some_and(truthy);
+    format!(
+        "<span class=\"ccount{}\">{}/{}{}</span>",
+        if full { " full" } else { "" },
+        escape_html(&field_text(input, "n")),
+        escape_html(&field_text(input, "max")),
+        if full { " · LLENO" } else { "" }
+    )
+}
+
+fn render_clan_invites(input: &Value) -> String {
+    let invites = input
+        .get("invites")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if invites.is_empty() {
+        return String::new();
+    }
+    let mut html = String::from("<div class=\"sec\">INVITACIONES</div><div class=\"clist\">");
+    for invite in invites {
+        let clan = invite.get("clan").unwrap_or(&Value::Null);
+        html.push_str(&format!(
+            "<div class=\"crow2\">{}<span class=\"cnm2\"><b>{}</b><small>{} te invitó · {}/{}</small></span><button class=\"pbtn sm\" data-a=\"acc\" data-id=\"{}\">Aceptar</button><button class=\"pbtn sm\" data-a=\"dec\" data-id=\"{}\">✕</button></div>",
+            render_clan_badge(clan, 46),
+            escape_html(&field_text(clan, "name")),
+            escape_html(&field_text(&invite, "inviter")),
+            escape_html(&field_text(clan, "n")),
+            escape_html(&field_text(&invite, "max")),
+            escape_html(&field_text(&invite, "id")),
+            escape_html(&field_text(&invite, "id"))
+        ));
+    }
+    html.push_str("</div>");
+    html
+}
+
+fn render_clan_detail(input: &Value) -> String {
+    let mine = input.get("mine").is_some_and(truthy);
+    let leader = input.get("leader").is_some_and(truthy);
+    let open = input.get("open").is_some_and(truthy);
+    let full = input.get("full").is_some_and(truthy);
+    let mut html = String::new();
+    if open {
+        html.push_str("<button class=\"plink back\" data-a=\"back\">← CLANES</button>");
+    }
+    html.push_str(&format!(
+        "<div class=\"chead\">{}<div><h2>{}</h2><p class=\"mu\">{}</p><p class=\"cmeta\">{} · ⚡ {} esta semana · Fundado {}</p></div></div>",
+        render_clan_badge(input, 84),
+        escape_html(&field_text(input, "name")),
+        escape_html(&field_text(input, "description")),
+        render_clan_count(input),
+        escape_html(&field_text(input, "weeklyXp")),
+        escape_html(&field_text(input, "created"))
+    ));
+    if mine {
+        html.push_str("<div class=\"pact\">");
+        if leader {
+            html.push_str(&format!(
+                "<button class=\"big blue wide\" data-a=\"invite\"{}>+ INVITAR</button>",
+                if full { " disabled" } else { "" }
+            ));
+        }
+        html.push_str(&format!(
+            "<button class=\"pbtn danger\" data-a=\"leave\">{}</button></div>",
+            if leader {
+                "DISOLVER CLAN"
+            } else {
+                "SALIR DEL CLAN"
+            }
+        ));
+        html.push_str("<div class=\"seg\" role=\"tablist\" aria-label=\"Secciones del clan\">");
+        let sub = field_text(input, "sub");
+        for (key, label) in [
+            ("members", "MIEMBROS"),
+            ("chat", "💬 CHAT"),
+            ("war", "⚔️ GUERRA"),
+        ] {
+            let selected = sub == key;
+            html.push_str(&format!(
+                "<button role=\"tab\" aria-selected=\"{selected}\" class=\"{}\" data-sub=\"{key}\">{label}</button>",
+                if selected { "sel" } else { "" }
+            ));
+        }
+        html.push_str("</div>");
+    } else {
+        let already_in_clan = input.get("alreadyInClan").is_some_and(truthy);
+        let (disabled, label) = if full {
+            (true, "CLAN LLENO")
+        } else if already_in_clan {
+            (true, "YA ESTÁS EN UN CLAN")
+        } else {
+            (false, "UNIRME AL CLAN")
+        };
+        html.push_str(&format!(
+            "<div class=\"pact\"><button class=\"big wide\" data-a=\"join\" data-id=\"{}\"{}>{label}</button></div>",
+            escape_html(&field_text(input, "id")),
+            if disabled { " disabled" } else { "" }
+        ));
+    }
+    if mine && field_text(input, "sub") != "members" {
+        html.push_str(&format!(
+            "<div id=\"cl-sub\" class=\"cl-sub\" data-panel=\"{}\"></div>",
+            escape_html(&field_text(input, "sub"))
+        ));
+    } else {
+        html.push_str(&format!(
+            "<div class=\"sec\">MIEMBROS · {}/{}</div><div class=\"bar cbar\" aria-label=\"Ocupación del clan\"><i style=\"width:{}%\"></i></div><div class=\"rks\">",
+            escape_html(&field_text(input, "n")),
+            escape_html(&field_text(input, "max")),
+            escape_html(&field_text(input, "occupancy"))
+        ));
+        if let Some(members) = input.get("members").and_then(Value::as_array) {
+            for member in members {
+                let me = member.get("me").is_some_and(truthy);
+                let can_manage = leader && !me;
+                let role = field_text(member, "role");
+                let coleader = role == "coleader";
+                let member_name = if me {
+                    "Tú".to_owned()
+                } else {
+                    field_text(member, "name")
+                };
+                html.push_str(&format!(
+                    "<div class=\"rk rkb2\"><button class=\"rk rkb{}\" data-player=\"{}\"><span class=\"n\">{}</span>{}<span class=\"nm\">{} {}{}</span><b>⚡ {}</b></button>",
+                    if me { " me" } else { "" },
+                    escape_html(&field_text(member, "id")),
+                    escape_html(&field_text(member, "rank")),
+                    member.get("avatarHtml").and_then(Value::as_str).unwrap_or_default(),
+                    escape_html(&member_name),
+                    member.get("flagHtml").and_then(Value::as_str).unwrap_or_default(),
+                    if member.get("leader").is_some_and(truthy) {
+                        "<i title=\"Fundador\">👑</i>"
+                    } else if coleader {
+                        "<i title=\"Colíder\">⭐</i>"
+                    } else {
+                        ""
+                    },
+                    escape_html(&field_text(member, "weeklyXp"))
+                ));
+                if can_manage {
+                    let role_action = if coleader { "member" } else { "coleader" };
+                    let role_title = if coleader {
+                        "Quitar colíder"
+                    } else {
+                        "Nombrar colíder"
+                    };
+                    html.push_str(&format!(
+                        "<button class=\"pbtn sm\" data-a=\"role\" data-id=\"{}\" data-role=\"{role_action}\" title=\"{role_title}\" aria-label=\"{role_title} a {}\">{}</button><button class=\"pbtn sm\" data-a=\"kick\" data-id=\"{}\" aria-label=\"Expulsar a {}\">✕</button>",
+                        escape_html(&field_text(member, "id")),
+                        escape_html(&field_text(member, "name")),
+                        if coleader { "⭐✕" } else { "⭐" },
+                        escape_html(&field_text(member, "id")),
+                        escape_html(&field_text(member, "name"))
+                    ));
+                }
+                html.push_str("</div>");
+            }
+        }
+        html.push_str("</div>");
+    }
+    html
+}
+
+fn render_clan_list(input: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"cfilters\"><input class=\"inp\" id=\"cq\" placeholder=\"Buscar clan…\" value=\"{}\" autocomplete=\"off\" aria-label=\"Buscar clan\"><label class=\"rad\"><input type=\"checkbox\" id=\"co\"{}><span>Solo con espacio</span></label></div><div class=\"sec\">CLANES · POR EXP SEMANAL</div><div class=\"clist\">",
+        escape_html(&field_text(input, "query")),
+        if input.get("onlyOpen").is_some_and(truthy) {
+            " checked"
+        } else {
+            ""
+        }
+    );
+    let clans = input
+        .get("clans")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if clans.is_empty() {
+        html.push_str("<p class=\"aempty\">No hay clanes con ese nombre.</p>");
+    } else {
+        for (index, clan) in clans.iter().enumerate() {
+            html.push_str(&format!(
+                "<button class=\"crow2\" data-open=\"{}\"><span class=\"n\">{}</span>{}<span class=\"cnm2\"><b>{}{}</b><small>{}</small></span><b class=\"mu\">⚡ {}</b></button>",
+                escape_html(&field_text(clan, "id")),
+                index + 1,
+                render_clan_badge(clan, 46),
+                escape_html(&field_text(clan, "name")),
+                if clan.get("mine").is_some_and(truthy) {
+                    " · TU CLAN"
+                } else {
+                    ""
+                },
+                render_clan_count(clan),
+                escape_html(&field_text(clan, "weeklyXp"))
+            ));
+        }
+    }
+    html.push_str("</div>");
+    html
+}
+
+fn render_clan_empty(input: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"cempty\"><div class=\"cbig\">🛡️</div><h2>Aún no tienes clan</h2><p class=\"mu\">Estudia en equipo: un clan reúne hasta {} personas y suma su EXP semanal.</p><button class=\"big wide\" data-a=\"new\">CREAR UN CLAN</button><button class=\"pbtn wide\" data-tab=\"explore\">EXPLORAR CLANES</button></div>",
+        escape_html(&field_text(input, "max"))
+    );
+    html.push_str(&render_clan_invites(input));
+    html
+}
+
+fn render_clan_create_modal(input: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Crear clan\"><div class=\"pmc\"><h2>Crear un clan</h2><p class=\"mu note\">Hasta {} personas por clan. Serás el fundador.</p><label>Nombre<input class=\"inp\" id=\"cnm\" maxlength=\"24\" value=\"{}\" placeholder=\"Ej. Los Integrales\"></label><label>Descripción (opcional)<input class=\"inp\" id=\"cds\" maxlength=\"120\" value=\"{}\" placeholder=\"¿De qué trata tu clan?\"></label><div class=\"pg\"><span>Emblema</span>",
+        escape_html(&field_text(input, "max")),
+        escape_html(&field_text(input, "name")),
+        escape_html(&field_text(input, "description"))
+    );
+    if let Some(emojis) = input.get("emojis").and_then(Value::as_array) {
+        let selected = field_text(input, "emoji");
+        for emoji in emojis {
+            let emoji = js_string(emoji);
+            let value = escape_html(&emoji);
+            html.push_str(&format!(
+                "<button class=\"cat{}\" data-pick=\"emoji\" data-v=\"{value}\">{value}</button>",
+                if emoji == selected { " sel" } else { "" }
+            ));
+        }
+    }
+    html.push_str("</div><div class=\"pg\"><span>Color</span>");
+    if let Some(colors) = input.get("colors").and_then(Value::as_array) {
+        let selected = field_text(input, "color");
+        for color in colors {
+            let value = escape_html(&js_string(color));
+            html.push_str(&format!(
+                "<button class=\"sw{}\" data-pick=\"color\" data-v=\"{value}\" style=\"background:{value}\" aria-label=\"Color {value}\"></button>",
+                if value == selected { " sel" } else { "" }
+            ));
+        }
+    }
+    html.push_str(&format!(
+        "</div><p class=\"rerr\" role=\"alert\">{}</p><div class=\"prow\"><button class=\"pbtn\" data-a=\"cancel\">Cancelar</button><button class=\"big\" data-a=\"create\">Crear clan</button></div></div></div>",
+        escape_html(&field_text(input, "error"))
+    ));
+    html
+}
+
+fn render_clan_invite_modal(input: &Value) -> String {
+    let mut html = format!(
+        "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Invitar\"><div class=\"pmc\"><h2>Invitar al clan</h2><p class=\"mu note\">{}/{} miembros. La persona invitada decide si acepta.</p><input class=\"inp\" id=\"iq\" placeholder=\"Buscar por nombre o usuario…\" value=\"{}\" autocomplete=\"off\" aria-label=\"Buscar jugador\"><div class=\"plist inv\">",
+        escape_html(&field_text(input, "members")),
+        escape_html(&field_text(input, "max")),
+        escape_html(&field_text(input, "query"))
+    );
+    let candidates = input
+        .get("candidates")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if candidates.is_empty() {
+        html.push_str("<p class=\"aempty\">No hay jugadores sin clan con ese nombre.</p>");
+    } else {
+        for candidate in candidates {
+            let id = escape_html(&field_text(&candidate, "id"));
+            html.push_str(&format!(
+                "<div class=\"pf\">{}<div class=\"pn\"><b>{} {}</b><small>{}</small></div><button class=\"pbtn sm\" data-a=\"inv\" data-id=\"{id}\"{}>Invitar</button></div>",
+                candidate.get("avatarHtml").and_then(Value::as_str).unwrap_or_default(),
+                escape_html(&field_text(&candidate, "name")),
+                candidate.get("flagHtml").and_then(Value::as_str).unwrap_or_default(),
+                if candidate.get("friend").is_some_and(truthy) {
+                    "Tu amigo"
+                } else {
+                    "Sin clan"
+                },
+                if input.get("full").is_some_and(truthy) {
+                    " disabled"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    html.push_str(&format!(
+        "</div><p class=\"rerr\" role=\"alert\">{}</p><div class=\"prow\"><button class=\"big\" data-a=\"cancel\">Listo</button></div></div></div>",
+        escape_html(&field_text(input, "error"))
+    ));
+    html
+}
+
+fn render_clan_leave_modal(input: &Value) -> String {
+    let leader = input.get("leader").is_some_and(truthy);
+    format!(
+        "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Salir del clan\"><div class=\"pmc\"><h2>{}</h2><p class=\"mu note\">{}</p><div class=\"prow\"><button class=\"pbtn\" data-a=\"cancel\">Cancelar</button><button class=\"big red\" data-a=\"doleave\">{}</button></div></div></div>",
+        if leader {
+            format!("¿Disolver {}?", escape_html(&field_text(input, "name")))
+        } else {
+            format!("¿Salir de {}?", escape_html(&field_text(input, "name")))
+        },
+        if leader {
+            "Eres el fundador: al salir, el clan se disuelve para todos."
+        } else {
+            "Podrás unirte a otro clan cuando quieras."
+        },
+        if leader { "Disolver" } else { "Salir" }
+    )
+}
+
+pub fn render_clans(input: &Value) -> Value {
+    let mut html = String::from("<h1 class=\"ph\">Clanes</h1>");
+    let open = input.get("open").is_some_and(truthy);
+    let mine = input.get("hasMine").is_some_and(truthy);
+    if !open {
+        let tab = field_text(input, "tab");
+        html.push_str(&format!(
+            "<div class=\"seg\" role=\"tablist\" aria-label=\"Clanes\"><button role=\"tab\" aria-selected=\"{}\" class=\"{}\" data-tab=\"mine\">MI CLAN</button><button role=\"tab\" aria-selected=\"{}\" class=\"{}\" data-tab=\"explore\">EXPLORAR</button></div>",
+            tab == "mine",
+            if tab == "mine" { "sel" } else { "" },
+            tab == "explore",
+            if tab == "explore" { "sel" } else { "" }
+        ));
+        if !mine {
+            html.push_str("<button class=\"pbtn wide newc\" data-a=\"new\">+ CREAR CLAN</button>");
+        }
+    }
+    match field_text(input, "body").as_str() {
+        "detail" => html.push_str(&render_clan_detail(
+            input.get("clan").unwrap_or(&Value::Null),
+        )),
+        "empty" => html.push_str(&render_clan_empty(input)),
+        _ => html.push_str(&render_clan_list(input)),
+    }
+    match field_text(input, "modal").as_str() {
+        "create" => html.push_str(&render_clan_create_modal(
+            input.get("createModal").unwrap_or(&Value::Null),
+        )),
+        "invite" => html.push_str(&render_clan_invite_modal(
+            input.get("inviteModal").unwrap_or(&Value::Null),
+        )),
+        "leave" => html.push_str(&render_clan_leave_modal(
+            input.get("leaveModal").unwrap_or(&Value::Null),
+        )),
+        _ => {}
+    }
+    json!(html)
+}
+
+pub fn render_clan_chat_shell() -> Value {
+    json!("<div class=\"ch-log\" id=\"ch-log\" role=\"log\" aria-live=\"polite\" tabindex=\"0\"></div><p class=\"rerr\" role=\"alert\" id=\"ch-err\"></p><div class=\"ch-in\"><input class=\"inp\" id=\"ch-text\" maxlength=\"500\" placeholder=\"Escribe al clan…\" autocomplete=\"off\" aria-label=\"Mensaje para el clan\"><button class=\"big\" id=\"ch-send\">Enviar</button></div>")
+}
+
+pub fn render_clan_chat_messages(input: &Value) -> Value {
+    let messages = input
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if messages.is_empty() {
+        return json!("<p class=\"aempty\">Aún no hay mensajes. ¡Saluda a tu clan!</p>");
+    }
+    let moderator = input.get("moderator").is_some_and(truthy);
+    let mut html = String::new();
+    for message in messages {
+        if field_text(&message, "kind") == "system" {
+            html.push_str(&format!(
+                "<div class=\"ch-sys\">{}</div>",
+                escape_html(&field_text(&message, "body"))
+            ));
+        } else {
+            let mine = message.get("mine").is_some_and(truthy);
+            let can_delete = field_text(&message, "kind") == "text" && (mine || moderator);
+            html.push_str(&format!(
+                "<div class=\"ch-m{}\" data-id=\"{}\">",
+                if mine { " mine" } else { "" },
+                escape_html(&field_text(&message, "id"))
+            ));
+            if !mine {
+                html.push_str(&format!(
+                    "<button class=\"ch-n plk\" data-player=\"{}\">{}</button>",
+                    escape_html(&field_text(&message, "user")),
+                    escape_html(&field_text(&message, "name"))
+                ));
+            }
+            html.push_str(&format!(
+                "<div class=\"ch-b\"><span>{}</span><small>{}",
+                escape_html(&field_text(&message, "body")),
+                escape_html(&field_text(&message, "time"))
+            ));
+            if can_delete {
+                html.push_str(&format!(
+                    " <button class=\"ch-x\" data-del=\"{}\" aria-label=\"Borrar mensaje\">✕</button>",
+                    escape_html(&field_text(&message, "id"))
+                ));
+            }
+            html.push_str("</small></div></div>");
+        }
+    }
+    json!(html)
+}
+
+fn render_war_side(input: &Value, class: &str) -> String {
+    format!(
+        "<div class=\"wr-side {class}\"><span class=\"wr-em\" style=\"--cc:{}\">{}</span><b>{}</b><div class=\"wr-n\">{}</div><small>lecciones</small></div>",
+        escape_html(&field_text(input, "color")),
+        escape_html(&field_text(input, "emoji")),
+        escape_html(&field_text(input, "name")),
+        escape_html(&field_text(input, "lessons"))
+    )
+}
+
+fn render_war_players(input: &Value, mine: bool) -> String {
+    let mut html = String::from("<ol class=\"wr-pl\">");
+    if let Some(players) = input.get("players").and_then(Value::as_array) {
+        for player in players
+            .iter()
+            .filter(|player| player.get("mine").is_some_and(truthy) == mine)
+        {
+            let display_name = if player.get("me").is_some_and(truthy) {
+                "Tú".to_owned()
+            } else {
+                field_text(player, "name")
+            };
+            html.push_str(&format!(
+                "<li{}><span>{}</span><b>{}</b></li>",
+                if player.get("me").is_some_and(truthy) {
+                    " class=\"me\""
+                } else {
+                    ""
+                },
+                escape_html(&display_name),
+                escape_html(&field_text(player, "lessons"))
+            ));
+        }
+    }
+    html.push_str("</ol>");
+    html
+}
+
+fn render_war_history(input: &Value) -> String {
+    let record = input.get("record").unwrap_or(&Value::Null);
+    let wins = number(record.get("wins")).max(0.0) as usize;
+    let losses = number(record.get("losses")).max(0.0) as usize;
+    let draws = number(record.get("draws")).max(0.0) as usize;
+    if wins + losses + draws == 0 {
+        return String::new();
+    }
+    let mut html = format!(
+        "<div class=\"sec\">HISTORIAL · {wins}G {losses}P {draws}E</div><div class=\"du-hist\">"
+    );
+    if let Some(wars) = input.get("wars").and_then(Value::as_array) {
+        for war in wars.iter().take(5) {
+            let result = field_text(war, "result");
+            let (class, icon) = match result.as_str() {
+                "win" => ("win", "🏆"),
+                "loss" => ("lose", "💥"),
+                _ => ("draw", "🤝"),
+            };
+            html.push_str(&format!(
+                "<div class=\"du-h {class}\"><span>{icon} vs {} ({} vs {})</span><b>{}–{}</b></div>",
+                escape_html(&field_text(war, "opponent")),
+                escape_html(&field_text(war, "size")),
+                escape_html(&field_text(war, "size")),
+                escape_html(&field_text(war, "mine")),
+                escape_html(&field_text(war, "theirs"))
+            ));
+        }
+    }
+    html.push_str("</div>");
+    html
+}
+
+pub fn render_clan_war(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let mut html = String::new();
+    if state.is_null() {
+        html.push_str("<p class=\"mu\">Cargando guerra…</p>");
+    } else if !state.get("ok").is_some_and(truthy) {
+        html.push_str(&format!(
+            "<p class=\"aempty\">{}</p>",
+            escape_html(&field_text(state, "why"))
+        ));
+    } else if let Some(war) = state.get("war").filter(|war| !war.is_null()) {
+        let you = war.get("you").unwrap_or(&Value::Null);
+        let them = war.get("them").unwrap_or(&Value::Null);
+        let you_lessons = number(you.get("lessons")).max(0.0);
+        let them_lessons = number(them.get("lessons")).max(0.0);
+        let total = (you_lessons + them_lessons).max(1.0);
+        let mine = war.get("mine").unwrap_or(&Value::Null);
+        html.push_str(&format!(
+            "<div class=\"wr-board\">{}<div class=\"wr-mid\"><b>VS</b><small>{} vs {}</small></div>{}</div><div class=\"wr-bar\" aria-hidden=\"true\"><i style=\"width:{}%\"></i></div><p class=\"wr-time\">⏱ Termina en <b data-until=\"{}\"></b></p><p class=\"mu wr-help\">Gana el clan que termine <b>más lecciones</b> en Aprender (no cuentan los repasos). Cada integrante aporta hasta {}.</p>",
+            render_war_side(you, "you"),
+            escape_html(&field_text(war, "size")),
+            escape_html(&field_text(war, "size")),
+            render_war_side(them, "them"),
+            you_lessons / total * 100.0,
+            escape_html(&field_text(war, "endsAt")),
+            escape_html(&field_text(mine, "cap"))
+        ));
+        if mine.get("onRoster").is_some_and(truthy) {
+            html.push_str(&format!(
+                "<div class=\"wr-me\">Tu aporte: <b>{}</b> / {} lecciones</div>",
+                escape_html(&field_text(mine, "lessons")),
+                escape_html(&field_text(mine, "cap"))
+            ));
+        } else {
+            html.push_str("<div class=\"wr-me off\">No estás en la lista de esta guerra (participan los más activos del clan).</div>");
+        }
+        html.push_str(&format!(
+            "<div class=\"wr-cols\"><div><div class=\"sec\">TU CLAN</div>{}</div><div><div class=\"sec\">RIVAL</div>{}</div></div>",
+            render_war_players(war, true),
+            render_war_players(war, false)
+        ));
+    } else if let Some(queue) = state.get("queue").filter(|queue| !queue.is_null()) {
+        html.push_str(&format!(
+            "<div class=\"du-wait\"><div class=\"cbig\">🔎</div><h2>Buscando un clan rival…</h2><p class=\"mu\">Guerra de {} contra {}. Se empareja con otro clan que busque el mismo tamaño.</p>{}</div>",
+            escape_html(&field_text(queue, "size")),
+            escape_html(&field_text(queue, "size")),
+            if state.get("canSearch").is_some_and(truthy) {
+                "<button class=\"pbtn wide\" data-w=\"cancel\">CANCELAR BÚSQUEDA</button>"
+            } else {
+                ""
+            }
+        ));
+    } else {
+        if let Some(last) = state.get("last").filter(|last| !last.is_null()) {
+            let winner = field_text(last, "winner");
+            let (icon, title) = match winner.as_str() {
+                "you" => ("🏆", "¡Ganaron la guerra!"),
+                "them" => ("🛡️", "Perdieron la guerra"),
+                _ => ("🤝", "Empate"),
+            };
+            let you = last.get("you").unwrap_or(&Value::Null);
+            let them = last.get("them").unwrap_or(&Value::Null);
+            html.push_str(&format!(
+                "<div class=\"wr-last {}\"><div class=\"cbig\">{icon}</div><h3>{title}</h3><p class=\"mu\">{} {} – {} {}</p></div>",
+                escape_html(&winner),
+                escape_html(&field_text(you, "name")),
+                escape_html(&field_text(you, "lessons")),
+                escape_html(&field_text(them, "lessons")),
+                escape_html(&field_text(them, "name"))
+            ));
+        }
+        html.push_str(&format!(
+            "<div class=\"du-wait\"><div class=\"cbig\">⚔️</div><h2>Guerra de clanes</h2><p class=\"mu\">Dos clanes compiten {} horas: gana el que termine más lecciones. Participan los integrantes más activos de cada clan.</p>",
+            escape_html(&field_text(state, "hours"))
+        ));
+        if state.get("canSearch").is_some_and(truthy) {
+            let selected_size = field_text(input, "size");
+            html.push_str("<div class=\"sec\">TAMAÑO DE LA GUERRA</div><div class=\"du-chips\">");
+            if let Some(sizes) = state.get("sizes").and_then(Value::as_array) {
+                for size in sizes {
+                    let size = js_string(size);
+                    let selected = size == selected_size;
+                    html.push_str(&format!(
+                        "<button class=\"du-chip{}\" data-w=\"size\" data-n=\"{}\">{} vs {}</button>",
+                        if selected { " sel" } else { "" },
+                        escape_html(&size),
+                        escape_html(&size),
+                        escape_html(&size)
+                    ));
+                }
+            }
+            html.push_str(
+                "</div><button class=\"big wide\" data-w=\"search\">⚔️ BUSCAR GUERRA</button>",
+            );
+        } else {
+            html.push_str(
+                "<p class=\"mu\">Solo el fundador y los colíderes pueden buscar guerra.</p>",
+            );
+        }
+        html.push_str("</div>");
+    }
+    html.push_str(&format!(
+        "<p class=\"rerr\" role=\"alert\">{}</p>",
+        escape_html(&field_text(input, "message"))
+    ));
+    html.push_str(&render_war_history(
+        input.get("history").unwrap_or(&Value::Null),
+    ));
+    json!(html)
+}
+
+fn duel_tier_name(tier: &Value) -> &'static str {
+    match number(Some(tier)) as usize {
+        1 => "Básico",
+        2 => "Medio",
+        3 => "Avanzado",
+        _ => "",
+    }
+}
+
+fn duel_program_name(input: &Value, id: &str) -> String {
+    input
+        .get("programs")
+        .and_then(Value::as_array)
+        .and_then(|programs| {
+            programs
+                .iter()
+                .find(|program| field_text(program, "id") == id)
+        })
+        .map(|program| field_text(program, "name"))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| id.to_owned())
+}
+
+fn render_duel_lobby(input: &Value) -> String {
+    let current = input.get("current").unwrap_or(&Value::Null);
+    let programs = input
+        .get("programs")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let program_id = field_text(input, "programId");
+    let selected_tier = number(input.get("tier")) as usize;
+    let mut html = String::new();
+    if let Some(incoming) = current.get("incoming").and_then(Value::as_array) {
+        for invite in incoming {
+            let course_id = field_text(invite, "courseId");
+            let tier = duel_tier_name(invite.get("tier").unwrap_or(&Value::Null));
+            html.push_str(&format!(
+                "<div class=\"du-inc\"><span>⚔️ <b>{}</b> te reta · {} · {tier}</span><button class=\"pbtn sm\" data-a=\"accept\" data-id=\"{}\">Aceptar</button><button class=\"pbtn sm\" data-a=\"decline\" data-id=\"{}\">✕</button></div>",
+                escape_html(&field_text(invite, "from")),
+                escape_html(&duel_program_name(input, &course_id)),
+                escape_html(&field_text(invite, "id")),
+                escape_html(&field_text(invite, "id"))
+            ));
+        }
+    }
+    if let Some(queue) = current.get("queue").filter(|queue| !queue.is_null()) {
+        let course_id = field_text(queue, "courseId");
+        let tier = duel_tier_name(queue.get("tier").unwrap_or(&Value::Null));
+        html.push_str(&format!(
+            "<h1 class=\"ph\">Duelo 1vs1</h1><div class=\"du-wait\"><div class=\"cbig\">🔎</div><h2>Buscando rival…</h2><p class=\"mu\">{} · {tier} · <span data-since=\"{}\"></span></p><button class=\"pbtn wide\" data-a=\"unqueue\">CANCELAR</button></div>",
+            escape_html(&duel_program_name(input, &course_id)),
+            escape_html(&field_text(queue, "since"))
+        ));
+        return html;
+    }
+    if programs.is_empty() {
+        html.push_str("<p class=\"aempty\">Aún no hay duelos disponibles.</p>");
+        return html;
+    }
+    html.push_str(
+        "<h1 class=\"ph\">Duelo 1vs1</h1><p class=\"mu du-intro\">Los dos reciben el mismo problema de tu programa. Gana cada punto quien lo resuelva primero; el mejor de 3 se lleva el duelo. Si fallas, esperas unos segundos antes de intentar otra vez.</p><div class=\"sec\">PROGRAMA</div><div class=\"du-chips\">",
+    );
+    for program in programs {
+        let id = field_text(program, "id");
+        let selected = id == program_id;
+        html.push_str(&format!(
+            "<button class=\"du-chip{}\" data-a=\"prog\" data-id=\"{}\">{} {}</button>",
+            if selected { " sel" } else { "" },
+            escape_html(&id),
+            escape_html(&field_text(program, "badge")),
+            escape_html(&field_text(program, "name"))
+        ));
+    }
+    html.push_str("</div><div class=\"sec\">NIVEL</div><div class=\"du-chips\">");
+    if let Some(program) = programs
+        .iter()
+        .find(|program| field_text(program, "id") == program_id)
+    {
+        if let Some(tiers) = program.get("tiers").and_then(Value::as_array) {
+            for tier in tiers {
+                let tier_number = number(tier.get("tier")) as usize;
+                let selected = tier_number == selected_tier;
+                html.push_str(&format!(
+                    "<button class=\"du-chip{}\" data-a=\"tier\" data-id=\"{}\"><b>{}</b><small>{}</small></button>",
+                    if selected { " sel" } else { "" },
+                    escape_html(&field_text(tier, "tier")),
+                    duel_tier_name(tier.get("tier").unwrap_or(&Value::Null)),
+                    escape_html(&field_text(tier, "label"))
+                ));
+            }
+        }
+    }
+    html.push_str(&format!(
+        "</div><p class=\"rerr\" role=\"alert\">{}</p><button class=\"big wide\" data-a=\"queue\">⚔️ BUSCAR RIVAL</button><button class=\"pbtn wide\" data-a=\"friends\">{}</button>",
+        escape_html(&field_text(input, "message")),
+        if input.get("pick").is_some_and(truthy) {
+            "OCULTAR AMIGOS"
+        } else {
+            "RETAR A UN AMIGO"
+        }
+    ));
+    if input.get("pick").is_some_and(truthy) {
+        let friends = input
+            .get("friends")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if friends.is_empty() {
+            html.push_str("<div class=\"plist inv\"><p class=\"aempty\">Aún no tienes amigos. Agrégalos desde Ligas o desde su perfil.</p></div>");
+        } else {
+            html.push_str("<div class=\"plist inv\">");
+            for friend in friends {
+                let name = field_text(friend, "name");
+                let initial = field_text(friend, "initial");
+                html.push_str(&format!(
+                    "<div class=\"pf\"><span class=\"av\" style=\"background:hsl({} 55% 45%)\">{}</span><div class=\"pn\"><b>{}</b></div><button class=\"pbtn sm\" data-a=\"challenge\" data-id=\"{}\">Retar</button></div>",
+                    escape_html(&field_text(friend, "avatarColor")),
+                    escape_html(&initial),
+                    escape_html(&name),
+                    escape_html(&field_text(friend, "id"))
+                ));
+            }
+            html.push_str("</div>");
+        }
+    }
+    let history = input.get("history").unwrap_or(&Value::Null);
+    let wins = number(history.get("wins")).max(0.0) as usize;
+    let losses = number(history.get("losses")).max(0.0) as usize;
+    let draws = number(history.get("draws")).max(0.0) as usize;
+    if wins + losses + draws > 0 {
+        html.push_str(&format!(
+            "<div class=\"sec\">TUS ÚLTIMOS DUELOS · {wins}G {losses}P {draws}E</div><div class=\"du-hist\">"
+        ));
+        if let Some(recent) = history.get("recent").and_then(Value::as_array) {
+            for match_result in recent {
+                let result = field_text(match_result, "result");
+                let icon = match result.as_str() {
+                    "win" => "🏆",
+                    "lose" => "💥",
+                    _ => "🤝",
+                };
+                html.push_str(&format!(
+                    "<div class=\"du-h {}\"><span>{icon} vs {}</span><b>{}–{}</b></div>",
+                    escape_html(&result),
+                    escape_html(&field_text(match_result, "opponent")),
+                    escape_html(&field_text(match_result, "you")),
+                    escape_html(&field_text(match_result, "them"))
+                ));
+            }
+        }
+        html.push_str("</div>");
+    }
+    html
+}
+
+fn render_duel_header(input: &Value, duel: &Value) -> String {
+    let course_id = field_text(duel, "courseId");
+    let round = number(duel.get("round")).max(0.0) as usize;
+    let base_rounds =
+        number(duel.get("rounds").and_then(|rounds| rounds.get("base"))).max(0.0) as usize;
+    let round_label = if round > base_rounds {
+        format!("desempate {}", round - base_rounds)
+    } else {
+        format!("problema {} de {base_rounds}", round.max(1))
+    };
+    format!(
+        "<div class=\"du-score\"><div><small>TÚ</small><b>{}</b></div><div class=\"du-vs\">VS</div><div><small>{}</small><b>{}</b></div></div><p class=\"mu du-meta\">{} · {} · {round_label}</p>",
+        escape_html(&field_text(duel.get("you").unwrap_or(&Value::Null), "score")),
+        escape_html(&field_text(
+            duel.get("opponent").unwrap_or(&Value::Null),
+            "name"
+        )),
+        escape_html(&field_text(
+            duel.get("opponent").unwrap_or(&Value::Null),
+            "score"
+        )),
+        escape_html(&duel_program_name(input, &course_id)),
+        duel_tier_name(duel.get("tier").unwrap_or(&Value::Null))
+    )
+}
+
+fn render_duel_view(input: &Value, duel: &Value) -> String {
+    let state = field_text(duel, "state");
+    let id = escape_html(&field_text(duel, "id"));
+    let opponent = duel.get("opponent").unwrap_or(&Value::Null);
+    let opponent_name = escape_html(&field_text(opponent, "name"));
+    let header = render_duel_header(input, duel);
+    if state == "pending" {
+        return format!(
+            "{header}<div class=\"du-wait\"><div class=\"cbig\">⏳</div><h2>Esperando a {opponent_name}…</h2><p class=\"mu\">El reto caduca en <span data-until=\"{}\"></span></p><button class=\"pbtn wide\" data-a=\"cancel\" data-id=\"{id}\">CANCELAR RETO</button></div>",
+            escape_html(&field_text(duel, "expiresAt"))
+        );
+    }
+    if state == "active" {
+        let phase = field_text(duel, "phase");
+        if phase == "countdown" {
+            return format!(
+                "{header}<div class=\"du-wait\"><h2>¡Prepárate!</h2><div class=\"du-big\" data-until=\"{}\" data-fmt=\"n\"></div></div><button class=\"pbtn wide danger\" data-a=\"forfeit\" data-id=\"{id}\">ABANDONAR</button>",
+                escape_html(&field_text(duel, "startsAt"))
+            );
+        }
+        if phase == "between" {
+            let history = duel
+                .get("rounds")
+                .and_then(|rounds| rounds.get("history"))
+                .and_then(Value::as_array);
+            let last = history.and_then(|items| items.last());
+            let last_text = match last.map(|round| field_text(round, "winner")) {
+                None => "…".to_string(),
+                Some(winner) if winner == "you" => "✅ ¡Punto para ti!".to_string(),
+                Some(winner) if winner == "opponent" => {
+                    format!("😬 Punto para {opponent_name}")
+                }
+                _ => "⌛ Nadie lo resolvió a tiempo".to_string(),
+            };
+            return format!(
+                "{header}<div class=\"du-wait\"><h2>{last_text}</h2><p class=\"mu\">Siguiente problema en <b data-until=\"{}\" data-fmt=\"n\"></b></p></div><button class=\"pbtn wide danger\" data-a=\"forfeit\" data-id=\"{id}\">ABANDONAR</button>",
+                escape_html(&field_text(duel, "nextStartsAt"))
+            );
+        }
+        let problem = duel.get("problem").unwrap_or(&Value::Null);
+        let server_now = number(input.get("serverNow"));
+        let locked = duel
+            .get("lockedUntil")
+            .is_some_and(|until| !until.is_null() && number(Some(until)) > server_now);
+        return format!(
+            "{header}<div class=\"du-play\"><div class=\"du-timer\">⏱ <b data-until=\"{}\"></b></div><div class=\"du-prompt\" role=\"heading\" aria-level=\"2\">{}</div><input id=\"du-ans\" class=\"inp\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" inputmode=\"{}\" placeholder=\"Tu respuesta\" aria-label=\"Tu respuesta\" aria-describedby=\"du-prev du-hint\"><p class=\"du-prev\" id=\"du-prev\" aria-live=\"polite\"></p><p class=\"mu du-hint\" id=\"du-hint\">{}</p><p class=\"rerr\" role=\"alert\" id=\"du-msg\">{}</p><button class=\"big wide\" data-a=\"send\" id=\"du-send\"{}>{}</button><small class=\"mu\">Intentos restantes: {}</small></div><button class=\"pbtn wide danger\" data-a=\"forfeit\" data-id=\"{id}\">ABANDONAR</button>",
+            escape_html(&field_text(duel, "endsAt")),
+            escape_html(&field_text(problem, "prompt")),
+            if field_text(problem, "kind") == "number" {
+                "decimal"
+            } else {
+                "text"
+            },
+            escape_html(&field_text(problem, "hint")),
+            escape_html(&field_text(input, "message")),
+            if locked { " disabled" } else { "" },
+            if locked { "ESPERA…" } else { "ENVIAR" },
+            escape_html(&field_text(duel, "attemptsLeft"))
+        );
+    }
+    let result = field_text(duel, "result");
+    let rounds = duel
+        .get("rounds")
+        .and_then(|rounds| rounds.get("history"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|round| {
+            let winner = field_text(round, "winner");
+            let time = format!("{:.1}", number(round.get("ms")) / 1000.0);
+            let score_text = match winner.as_str() {
+                "you" => format!("tú {time} s"),
+                "opponent" => format!("{opponent_name} {time} s"),
+                _ => "sin resolver".to_string(),
+            };
+            format!(
+                "<span class=\"du-r {}\">{}: {score_text}</span>",
+                escape_html(&winner),
+                escape_html(&field_text(round, "n"))
+            )
+        })
+        .collect::<String>();
+    let result_end = match result.as_str() {
+        "win" => Some(("🏆", "¡Ganaste el duelo!")),
+        "lose" => Some(("💥", "Perdiste esta vez")),
+        "draw" => Some(("🤝", "Empate")),
+        _ => None,
+    };
+    let mut html = header;
+    if let Some((icon, title)) = result_end {
+        html.push_str(&format!(
+            "<div class=\"du-end {}\"><div class=\"cbig\">{icon}</div><h2>{title}</h2><div class=\"du-rounds\">{rounds}</div></div>",
+            escape_html(&result)
+        ));
+    } else {
+        let title = match state.as_str() {
+            "declined" => "Reto rechazado",
+            "cancelled" => "Reto cancelado",
+            "expired" => "El reto caducó",
+            _ => "Duelo terminado",
+        };
+        html.push_str(&format!(
+            "<div class=\"du-end\"><div class=\"cbig\">⌛</div><h2>{title}</h2></div>"
+        ));
+    }
+    html.push_str("<button class=\"big wide\" data-a=\"again\">LISTO</button>");
+    html
+}
+
+pub fn render_duel(input: &Value) -> Value {
+    match field_text(input, "view").as_str() {
+        "loading" => {
+            return json!(
+                "<button class=\"plink back\" data-a=\"back\">← PRACTICAR</button><p class=\"mu du-load\">Cargando duelos…</p>"
+            )
+        }
+        "error" => {
+            return json!(format!(
+                "<button class=\"plink back\" data-a=\"back\">← PRACTICAR</button><p class=\"aempty\">{}</p>",
+                escape_html(&field_text(input, "message"))
+            ))
+        }
+        _ => {}
+    }
+    let mut html =
+        String::from("<button class=\"plink back\" data-a=\"back\">← PRACTICAR</button>");
+    if let Some(duel) = input.get("duel").filter(|duel| !duel.is_null()) {
+        html.push_str(&render_duel_view(input, duel));
+    } else {
+        html.push_str(&render_duel_lobby(input));
+    }
+    json!(html)
+}
+
+pub fn render_onboarding_step(input: &Value) -> Value {
+    let index = number(input.get("index")).max(0.0) as usize;
+    let steps = number(input.get("steps")).max(1.0) as usize;
+    let big = input.get("big").is_some_and(truthy);
+    let options = input.get("options").and_then(Value::as_array);
+    let mut html = String::new();
+    html.push_str("<div class=\"onbt\">");
+    if index > 0 {
+        html.push_str("<button class=\"back\" aria-label=\"Atrás\">←</button>");
+    } else {
+        html.push_str("<span></span>");
+    }
+    if !big {
+        let progress = (index as f64 / steps.saturating_sub(1).max(1) as f64 * 100.0)
+            .round()
+            .clamp(0.0, 100.0);
+        html.push_str(&format!(
+            "<div class=\"prog\"><i style=\"width:{progress}%\"></i></div>"
+        ));
+    }
+    let mascot = input
+        .get("bullHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    html.push_str(&format!(
+        "</div><div class=\"onbm{}\"><div class=\"onbb\">{mascot}</div><div class=\"onbs\">{}</div></div><div class=\"onbc\">",
+        if big { " onbbig" } else { "" },
+        escape_html(&field_text(input, "say"))
+    ));
+    if let Some(options) = options {
+        html.push_str(&format!(
+            "<div class=\"onbo{}{}\">",
+            if input.get("grid").is_some_and(truthy) {
+                " grid"
+            } else {
+                ""
+            },
+            if input.get("row").is_some_and(truthy) {
+                " row"
+            } else {
+                ""
+            }
+        ));
+        for (index, option) in options.iter().enumerate() {
+            let selected = option.get("selected").is_some_and(truthy);
+            let icon_html = if let Some(bars) = option.get("iconBars").and_then(Value::as_f64) {
+                let rects = (0..4)
+                    .map(|bar| {
+                        format!(
+                            "<rect x=\"{}\" y=\"{}\" width=\"6\" height=\"{}\" rx=\"2\" fill=\"{}\"/>",
+                            bar * 8,
+                            20 - bar * 6,
+                            6 + bar * 6,
+                            if bar as f64 <= bars { "#1cb0f6" } else { "#2b4a5a" }
+                        )
+                    })
+                    .collect::<String>();
+                format!(
+                    "<svg class=\"sig\" width=\"30\" height=\"26\" viewBox=\"0 0 30 26\" aria-hidden=\"true\">{rects}</svg>"
+                )
+            } else {
+                option
+                    .get("iconHtml")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let description = field_text(option, "description");
+            html.push_str(&format!(
+                "<button class=\"onbp{}{}\" data-k=\"{index}\"><span class=\"oi\">{icon_html}</span><span class=\"ot\"><b>{}</b>{}</span></button>",
+                if selected { " sel" } else { "" },
+                if input.get("rich").is_some_and(truthy) {
+                    " rich"
+                } else {
+                    ""
+                },
+                escape_html(&field_text(option, "text")),
+                if description.is_empty() {
+                    String::new()
+                } else {
+                    format!("<small>{}</small>", escape_html(&description))
+                }
+            ));
+        }
+        html.push_str("</div>");
+    }
+    if let Some(info) = input.get("info").and_then(Value::as_array) {
+        html.push_str("<div class=\"onbi\">");
+        for item in info {
+            html.push_str(&format!(
+                "<div><span>{}</span><p><b>{}</b><small>{}</small></p></div>",
+                escape_html(&field_text(item, "icon")),
+                escape_html(&field_text(item, "title")),
+                escape_html(&field_text(item, "description"))
+            ));
+        }
+        html.push_str("</div>");
+    }
+    if input.get("notification").is_some_and(truthy) {
+        html.push_str(&format!(
+            "<div class=\"onbn\"><p>Activa los avisos del navegador para recibir un recordatorio diario.</p><button class=\"pbtn\" data-notif>{}</button></div>",
+            if field_text(input, "notificationState") == "yes" {
+                "✓ ACTIVADOS"
+            } else {
+                "ACTIVAR RECORDATORIOS"
+            }
+        ));
+    }
+    let disabled = input.get("canContinue").is_some_and(|value| !truthy(value));
+    html.push_str(&format!(
+        "</div><div class=\"onbf\"><button class=\"big\"{}>CONTINUAR</button></div>",
+        if disabled { " disabled" } else { "" }
+    ));
+    json!(html)
+}
+
+pub fn render_intro_shell(input: &Value) -> Value {
+    let width = number(input.get("width")).max(1.0) as usize;
+    let height = number(input.get("height")).max(1.0) as usize;
+    json!(format!(
+        "<div class=\"itop\"><button class=\"x\" aria-label=\"Salir\">✕</button><div class=\"idots\"></div><button class=\"ispk\" aria-label=\"Escuchar\">🔊</button></div><div class=\"iw\"><canvas width=\"{width}\" height=\"{height}\" aria-hidden=\"true\"></canvas><canvas class=\"lab\" aria-hidden=\"true\"></canvas></div><div class=\"ibox\"><small></small><h2></h2><p></p></div><div class=\"inav\"><button class=\"iback\">◀ Atrás</button><button class=\"big inext\">Siguiente ▶</button></div>"
+    ))
+}
+
+pub fn render_intro_dots(input: &Value) -> Value {
+    let count = number(input.get("count")).max(0.0).min(100.0) as usize;
+    let index = number(input.get("index")).max(0.0) as usize;
+    json!((0..count)
+        .map(|step| {
+            format!(
+                "<i class=\"{}\"></i>",
+                if step <= index { "on" } else { "" }
+            )
+        })
+        .collect::<String>())
+}
+
+pub fn render_league_result(input: &Value) -> Value {
+    let bull_html = input
+        .get("bullHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let badge_html = input
+        .get("badgeHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    json!(format!(
+        "<div class=\"ovc\"><div class=\"ovb\">{bull_html}</div><div class=\"ovbd\">{badge_html}</div><h2>{}</h2><p>{}</p><small>Nuevo ciclo de 5 días: tu XP del ciclo vuelve a 0.</small><button class=\"big\">Continuar</button></div>",
+        escape_html(&field_text(input, "title")),
+        escape_html(&field_text(input, "text"))
+    ))
+}
+
+pub fn render_score_scene(input: &Value) -> Value {
+    let previous_level = number(input.get("previousLevel"));
+    let level = number(input.get("level"));
+    let need = number(input.get("need"));
+    let into = number(input.get("into"));
+    let previous_pct = number(input.get("previousPct")).clamp(0.0, 100.0);
+    let score_data = json!({"f":input.get("from").unwrap_or(&Value::Null),"t":input.get("to").unwrap_or(&Value::Null)});
+    let score_data = escape_html(&score_data.to_string());
+    let bull_html = input
+        .get("bullHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    json!(format!(
+        "<div class=\"scs-wrap\" data-sc='{score_data}'><div class=\"scp\"><div class=\"scbull\">{bull_html}</div><svg class=\"scpl\" viewBox=\"0 0 200 60\" width=\"230\" height=\"69\" aria-hidden=\"true\"><rect x=\"14\" y=\"26\" width=\"172\" height=\"20\" fill=\"#1899d6\"/><ellipse cx=\"100\" cy=\"46\" rx=\"86\" ry=\"13\" fill=\"#1899d6\"/><ellipse cx=\"100\" cy=\"26\" rx=\"86\" ry=\"13\" fill=\"#1cb0f6\"/></svg></div><div class=\"scn\"><span class=\"crs\">{}</span><b data-n>{}</b></div><h1>{}</h1><p class=\"mu\">{}{}</p><div class=\"bar scbar\"><i data-b style=\"width:{previous_pct}%\"></i></div></div>",
+        escape_html(&field_text(input, "badge")),
+        escape_html(&field_text(input, "from")),
+        escape_html(&field_text(input, "title")),
+        if input.get("up").is_some_and(truthy) || level > previous_level {
+            format!("<b class=\"y\">¡Nivel {}!</b> ", level as i64)
+        } else {
+            format!("Nivel {} · ", level as i64)
+        },
+        format!("faltan {} para el siguiente.", need - into),
+    ))
+}
+
+pub fn render_score_overlay(input: &Value) -> Value {
+    let scene = input
+        .get("sceneHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    json!(format!(
+        "<div class=\"ovc wide\">{scene}<button class=\"big\">Continuar</button></div>"
+    ))
+}
+
+pub fn render_gate(input: &Value) -> Value {
+    json!(format!(
+        "<div class=\"gate\"><div class=\"gbull\">{}</div><h2>{}</h2><p class=\"mu\">{}</p><button class=\"big blue\" data-gate=\"register\">CREAR MI PERFIL</button><button class=\"pbtn\" data-gate=\"login\">YA TENGO UNA CUENTA</button></div>",
+        input.get("bullHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&field_text(input, "title")),
+        escape_html(&field_text(input, "text"))
+    ))
+}
+
+pub fn render_landing(input: &Value) -> Value {
+    let view = field_text(input, "view");
+    let mut html = format!(
+        "<header class=\"ah\">{}<div class=\"ahr\"><div id=\"landing-language-picker\"></div><small id=\"landing-language-note\" class=\"alang-note\">Elige el idioma de la interfaz.</small>{}</div></header><main class=\"am\">",
+        if view == "home" {
+            "<div class=\"alogo\">bibliocode</div>"
+        } else {
+            "<button class=\"aback\" aria-label=\"Volver\">←</button>"
+        },
+        match view.as_str() {
+            "login" => "<button class=\"aout\" data-go=\"register\">REGÍSTRATE</button>",
+            "register" => "<button class=\"aout\" data-go=\"login\">INGRESAR</button>",
+            _ => "",
+        }
+    );
+    if view == "home" {
+        html.push_str(&format!(
+            "<div class=\"ahero\"><div class=\"ahbull\">{}</div><div class=\"ahcol\"><h1>La forma gratuita, divertida y eficaz de aprender ingeniería y cálculo</h1><button class=\"big blue\" data-go=\"register\">COMIENZA YA</button><button class=\"aopt\" data-go=\"login\">YA TENGO UNA CUENTA</button><button class=\"alink\" data-guest>Probar sin cuenta</button></div></div>",
+            input.get("bullHtml").and_then(Value::as_str).unwrap_or_default()
+        ));
+    } else {
+        html.push_str(&format!(
+            "<div class=\"aform\"><h1>{}</h1><p class=\"mu\">Usa tu cuenta de Google: tu progreso, tu liga, tus amigos y tu clan te acompañan en todos tus dispositivos.</p><p class=\"aerr\" role=\"alert\" hidden></p><div id=\"gbtn\" class=\"gbox\"></div><p class=\"alegal\">Al continuar, BiblioCode guarda tu nombre, correo y progreso en su servidor. Puedes borrar tu cuenta cuando quieras desde Preferencias.</p></div>",
+            if view == "register" {
+                "Crea tu perfil"
+            } else {
+                "Ingresar"
+            }
+        ));
+    }
+    html.push_str("</main>");
+    json!(html)
+}
+
+pub fn render_landing_google(input: &Value) -> Value {
+    json!(format!(
+        "<button type=\"button\" class=\"aopt\" disabled>{}<span>CONTINUAR CON GOOGLE</span></button><p class=\"alegal\">El ingreso con Google aún no está configurado en el servidor (GOOGLE_CLIENT_ID).</p>",
+        input.get("googleHtml").and_then(Value::as_str).unwrap_or_default()
+    ))
+}
+
+pub fn render_player(input: &Value) -> Value {
+    match field_text(input, "state").as_str() {
+        "loading" => return json!("<p class=\"aempty\">Cargando…</p>"),
+        "missing" => {
+            return json!(
+                "<button class=\"plink\" data-back>← Volver</button><p class=\"aempty\">No encontramos a este jugador.</p>"
+            )
+        }
+        _ => {}
+    }
+    let blocked = input.get("blocked").is_some_and(truthy);
+    let mut html = String::from("<button class=\"plink back\" data-back>← VOLVER</button>");
+    html.push_str(&format!(
+        "<div class=\"pban\" style=\"background:{}\">{}</div><div class=\"pid\"><div class=\"prow2\"><h1>{}</h1><span class=\"fgbig\" title=\"{}\">{}</span></div><p class=\"mu\">{} · {}</p><p>Se unió en {}</p><p class=\"plinks2\"><span>👥 {} amigos</span>",
+        escape_html(&field_text(input, "background")),
+        input.get("avatarHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&field_text(input, "name")),
+        escape_html(&field_text(input, "countryName")),
+        input.get("countryFlagHtml").and_then(Value::as_str).unwrap_or_default(),
+        escape_html(&field_text(input, "username")),
+        escape_html(&field_text(input, "countryName")),
+        escape_html(&field_text(input, "joined")),
+        escape_html(&field_text(input, "friends"))
+    ));
+    if let Some(clan) = input.get("clan").filter(|clan| !clan.is_null()) {
+        html.push_str(&format!(
+            "<button class=\"clchip\" data-clan=\"{}\">{} {}</button>",
+            escape_html(&field_text(clan, "id")),
+            escape_html(&field_text(clan, "emoji")),
+            escape_html(&field_text(clan, "name"))
+        ));
+    } else {
+        html.push_str("<span class=\"mu\">Sin clan</span>");
+    }
+    html.push_str("</p></div>");
+    if !input.get("isMe").is_some_and(truthy) {
+        html.push_str("<div class=\"pact\">");
+        if !blocked {
+            if input.get("friend").is_some_and(truthy) {
+                html.push_str("<button class=\"pbtn wide\" data-a=\"unfriend\">✓ AMIGOS</button>");
+            } else {
+                html.push_str(
+                    "<button class=\"big blue wide\" data-a=\"friend\">+ AGREGAR AMIGO</button>",
+                );
+            }
+        }
+        html.push_str("<button class=\"pbtn\" data-a=\"report\">⚑ REPORTAR</button>");
+        html.push_str(&format!(
+            "<button class=\"pbtn{}\" data-a=\"{}\">{}</button></div>",
+            if blocked { "" } else { " danger" },
+            if blocked { "unblock" } else { "block" },
+            if blocked {
+                "DESBLOQUEAR"
+            } else {
+                "🚫 BLOQUEAR"
+            }
+        ));
+    }
+    if blocked {
+        html.push_str(&format!(
+            "<div class=\"blk\">🚫 Bloqueaste a {}. No aparece en rankings ni sugerencias.</div>",
+            escape_html(&field_text(input, "name"))
+        ));
+    } else {
+        html.push_str(&format!(
+            "<hr class=\"phr\"><h2 class=\"ps\">Estadísticas</h2><div class=\"rkline\">🌎 <b>#{}</b> mundial · {} <b>#{}</b> en {} · liga {}</div><div class=\"pgrid\">",
+            escape_html(&field_text(input, "worldRank")),
+            input.get("countryFlagHtml").and_then(Value::as_str).unwrap_or_default(),
+            escape_html(&field_text(input, "countryRank")),
+            escape_html(&field_text(input, "countryName")),
+            escape_html(&field_text(input, "league"))
+        ));
+        if let Some(stats) = input.get("stats").and_then(Value::as_array) {
+            for stat in stats {
+                html.push_str(&format!(
+                    "<div class=\"pst\"><span class=\"pi\">{}</span><div><b>{}</b><small>{}</small></div></div>",
+                    stat.get("iconHtml")
+                        .and_then(Value::as_str)
+                        .unwrap_or_else(|| stat.get("icon").and_then(Value::as_str).unwrap_or_default()),
+                    escape_html(&field_text(stat, "value")),
+                    escape_html(&field_text(stat, "label"))
+                ));
+            }
+        }
+        html.push_str("</div><h2 class=\"ps\">Programas educativos</h2>");
+        if let Some(courses) = input.get("courses").and_then(Value::as_array) {
+            if courses.is_empty() {
+                html.push_str("<p class=\"aempty\">Aún no cursa ningún programa educativo.</p>");
+            } else {
+                html.push_str("<div class=\"crs-list\">");
+                for course in courses {
+                    html.push_str(&format!(
+                        "<div class=\"crow\"><span class=\"cb\">{}</span><div class=\"cm\"><b>{}</b><small>Nivel {} · {} de score</small><div class=\"bar\"><i style=\"width:{}%\"></i></div><small>{} / {} para el nivel {}</small></div><span class=\"lvl\" title=\"Nivel\">{}</span></div>",
+                        course.get("badgeHtml").and_then(Value::as_str).unwrap_or_default(),
+                        escape_html(&field_text(course, "name")),
+                        escape_html(&field_text(course, "level")),
+                        escape_html(&field_text(course, "score")),
+                        escape_html(&field_text(course, "percent")),
+                        escape_html(&field_text(course, "into")),
+                        escape_html(&field_text(course, "need")),
+                        escape_html(&field_text(course, "nextLevel")),
+                        escape_html(&field_text(course, "level"))
+                    ));
+                }
+                html.push_str("</div>");
+            }
+        }
+        html.push_str("<h2 class=\"ps\">EXP ganado</h2>");
+        html.push_str(
+            input
+                .get("xpHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
+    }
+    match field_text(input, "modal").as_str() {
+        "report" => {
+            let title = format!("Reportar a {}", escape_html(&field_text(input, "name")));
+            html.push_str(&format!(
+                "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Reportar jugador\"><div class=\"pmc\"><h2>{title}</h2><p class=\"mu note\">Cuéntanos qué pasó. Revisaremos el reporte; la otra persona no verá que fuiste tú.</p><div class=\"rads\">"
+            ));
+            if let Some(reasons) = input.get("reportReasons").and_then(Value::as_array) {
+                for reason in reasons {
+                    html.push_str(&format!(
+                        "<label class=\"rad\"><input type=\"radio\" name=\"rr\" value=\"{}\"><span>{}</span></label>",
+                        escape_html(&field_text(reason, "key")),
+                        escape_html(&field_text(reason, "label"))
+                    ));
+                }
+            }
+            html.push_str(&format!(
+                "</div><label>Detalles (opcional)<textarea class=\"inp\" id=\"rn\" maxlength=\"300\" rows=\"3\" placeholder=\"Describe lo ocurrido…\"></textarea></label><label class=\"rad\"><input type=\"checkbox\" id=\"rb\"><span>Bloquear también a esta persona</span></label><p class=\"rerr\" id=\"rerr\" role=\"alert\">{}</p><div class=\"prow\"><button class=\"pbtn\" data-a=\"cancel\">Cancelar</button><button class=\"big\" data-a=\"send\">Enviar reporte</button></div></div></div>",
+                escape_html(&field_text(input, "reportError"))
+            ));
+        }
+        "block" => html.push_str(&format!(
+            "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Bloquear jugador\"><div class=\"pmc\"><h2>¿Bloquear a {}?</h2><p class=\"mu note\">Dejarás de ver a esta persona en rankings, búsquedas y sugerencias, y se quitará de tus amigos y de tu clan. Puedes desbloquearla cuando quieras.</p><div class=\"prow\"><button class=\"pbtn\" data-a=\"cancel\">Cancelar</button><button class=\"big red\" data-a=\"doblock\">Bloquear</button></div></div></div>",
+            escape_html(&field_text(input, "name"))
+        )),
+        _ => {}
+    }
+    json!(html)
+}
+
+pub fn score_cost(input: &Value) -> Value {
+    json!(50.0 + 10.0 * (number(input.get("level")) - 1.0))
+}
+
+fn js_to_int32(value: Option<&Value>) -> i32 {
+    let value = number(value);
+    if !value.is_finite() || value == 0.0 {
+        return 0;
+    }
+    value.trunc().rem_euclid(4_294_967_296.0) as u32 as i32
+}
+
+pub fn score_level(input: &Value) -> Value {
+    let score = js_to_int32(input.get("score"));
+    let mut remaining = i64::from(score.max(0));
+    let mut level = 1_i64;
+    let mut needed = 50_i64;
+    while remaining >= needed {
+        remaining -= needed;
+        level += 1;
+        needed += 10;
+    }
+    json!({
+        "score":score,
+        "lvl":level,
+        "into":remaining,
+        "need":needed,
+        "pct":remaining as f64 / needed as f64 * 100.0
+    })
+}
+
+pub fn update_score(input: &Value) -> Value {
+    let previous = input
+        .get("score")
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    let amount = input.get("amount").cloned().unwrap_or_else(|| json!(10));
+    let score = js_add(&previous, &amount);
+    let before = score_level(&json!({"score":previous}));
+    let after = score_level(&json!({"score":score}));
+    json!({"score":score,"before":before["lvl"],"after":after["lvl"]})
+}
+
+pub fn pick_questions(input: &Value) -> Value {
+    let questions = input
+        .get("questions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let limit = number(input.get("limit"));
+    let mut random_state = field_number(input, "randomSeed").to_bits();
+    if random_state == 0 {
+        random_state = 0x9e37_79b9_7f4a_7c15;
+    }
+    let mut shuffled = questions
+        .into_iter()
+        .map(|question| (random_unit(&mut random_state), question))
+        .collect::<Vec<_>>();
+    shuffled.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let unique = shuffled
+        .into_iter()
+        .map(|(_, question)| question)
+        .scan(HashSet::<String>::new(), |seen, question| {
+            Some((seen.insert(question_key(&question)), question))
+        })
+        .filter_map(|(is_new, question)| is_new.then_some(question))
+        .collect::<Vec<_>>();
+    let end = if limit.is_nan() || limit == 0.0 {
+        0
+    } else if limit.is_sign_negative() {
+        (unique.len() as f64 + limit.trunc()).clamp(0.0, unique.len() as f64) as usize
+    } else {
+        limit.min(unique.len() as f64).trunc() as usize
+    };
+    Value::Array(unique.into_iter().take(end).collect())
+}
+
+fn question_key(question: &Value) -> String {
+    question
+        .get("q")
+        .map(|value| serde_json::to_string(value).expect("question ID must serialize"))
+        .unwrap_or_else(|| "undefined".to_owned())
+}
+
+pub fn section_skip_plan(input: &Value) -> Value {
+    let mut random_state = field_number(input, "randomSeed").to_bits();
+    if random_state == 0 {
+        random_state = 0x9e37_79b9_7f4a_7c15;
+    }
+    let mut pools = input
+        .get("pools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .map(|questions| {
+            let mut questions = questions
+                .iter()
+                .cloned()
+                .map(|question| (random_unit(&mut random_state), question))
+                .collect::<Vec<_>>();
+            questions.sort_by(|left, right| {
+                left.0
+                    .partial_cmp(&right.0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            questions
+                .into_iter()
+                .map(|(_, question)| question)
+                .collect::<std::collections::VecDeque<_>>()
+        })
+        .filter(|pool| !pool.is_empty())
+        .collect::<Vec<_>>();
+    pools.reverse();
+
+    let target = 4_usize.max((pools.len() * 3).min(10));
+    let mut seen = HashSet::new();
+    let mut selected = Vec::new();
+    while selected.len() < target && pools.iter().any(|pool| !pool.is_empty()) {
+        for pool in &mut pools {
+            while let Some(question) = pool.pop_front() {
+                if seen.insert(question_key(&question)) {
+                    selected.push(question);
+                    break;
+                }
+            }
+            if selected.len() >= target {
+                break;
+            }
+        }
+    }
+    let count = selected.len();
+    json!({
+        "list":selected,
+        "N":count,
+        "maxWrong":1_usize.max(count / 5)
+    })
+}
+
+pub fn normalize_code_output(value: &Value) -> String {
+    let text = if value.is_null() {
+        String::new()
+    } else {
+        js_string(value)
+    };
+    let normalized = text
+        .replace('\r', "")
+        .split('\n')
+        .map(|line| line.trim_end_matches(js_whitespace))
+        .collect::<Vec<_>>()
+        .join("\n");
+    trim_js_whitespace(&normalized).to_owned()
+}
+
+pub fn matches_code_output(output: &Value, expected: &Value) -> bool {
+    let normalized = normalize_code_output(output);
+    let expected = if expected.is_null() {
+        String::new()
+    } else {
+        js_string(expected)
+    };
+    if normalized == expected {
+        return true;
+    }
+    if expected.is_empty() {
+        return false;
+    }
+    normalized.strip_suffix(&expected).is_some_and(|prefix| {
+        prefix
+            .trim_end_matches(js_whitespace)
+            .chars()
+            .last()
+            .is_some_and(|character| matches!(character, ':' | '?'))
+    })
 }
 
 fn js_min(a: f64, b: f64) -> f64 {
@@ -129,6 +3370,698 @@ fn number(value: Option<&Value>) -> f64 {
 
 fn field_number(value: &Value, key: &str) -> f64 {
     number(value.get(key))
+}
+
+fn js_object_key_count(value: Option<&Value>) -> usize {
+    match value {
+        Some(Value::Object(values)) => values.len(),
+        Some(Value::Array(values)) => values.len(),
+        Some(Value::String(value)) => value.encode_utf16().count(),
+        _ => 0,
+    }
+}
+
+fn js_object_values(value: Option<&Value>) -> Vec<Value> {
+    match value {
+        Some(Value::Object(values)) => values.values().cloned().collect(),
+        Some(Value::Array(values)) => values.clone(),
+        Some(Value::String(value)) => value
+            .chars()
+            .map(|character| json!(character.to_string()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn state_counter(state: &Value, key: &str) -> Value {
+    state
+        .get("c")
+        .and_then(|counters| counters.get(key))
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0))
+}
+
+fn state_number_or_zero(state: &Value, key: &str) -> f64 {
+    state
+        .get(key)
+        .filter(|value| truthy(value))
+        .map(|value| number(Some(value)))
+        .unwrap_or(0.0)
+}
+
+pub fn initialize_local_state(input: &Value) -> Value {
+    let mut state = Map::new();
+    state.extend(
+        json!({
+            "wk":0,"wid":"","hp":5,"xp":0,"s":0,"bs":0,"g":0,"ls":0,"ai":0,"xt":0,
+            "pf":0,"dt":"","last":"","cmb":0,"la":0
+        })
+        .as_object()
+        .cloned()
+        .expect("default scalar state must be an object"),
+    );
+    state.extend(
+        json!({
+            "c":{},"dc":{},"dq":{"done":{},"got":{}},"ach":{},"wr":{},"seen":{},
+            "medals":{},"mc":null,"aseen":0,"cw":"","cm":"","me":null,"since":0
+        })
+        .as_object()
+        .cloned()
+        .expect("default progress state must be an object"),
+    );
+    state.extend(
+        json!({
+            "fol":null,"own":{},"prot":0,"mult":0,"bp":null,"pref":null,"pl":{},
+            "eggs":{},"cr":"preescolar","xh":{},"sc":{},
+            "learning":{"version":4,"events":[],"lessonStats":{},"programs":{},"updatedAt":null},
+            "fr":[],"bl":[],"rp":[],"cl":null,"myclan":null
+        })
+        .as_object()
+        .cloned()
+        .expect("default auxiliary state must be an object"),
+    );
+
+    let serialized = input
+        .get("serialized")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let (saved, invalid_serialized) = if serialized.is_empty() {
+        (None, false)
+    } else {
+        match serde_json::from_str::<Value>(serialized) {
+            Ok(Value::Object(saved)) => (Some(saved), false),
+            Ok(_) | Err(_) => (None, true),
+        }
+    };
+    if let Some(saved) = saved {
+        state.extend(saved);
+    }
+    if !state.get("since").is_some_and(truthy) {
+        state.insert(
+            "since".into(),
+            input.get("now").cloned().unwrap_or_else(|| json!(0)),
+        );
+    }
+    json!({
+        "state":Value::Object(state),
+        "invalidSerialized":invalid_serialized
+    })
+}
+
+pub fn achievement_stats(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let week_values = js_object_values(state.get("wr").filter(|value| truthy(value)));
+    let top5 = week_values
+        .iter()
+        .filter(|value| number(Some(value)) < 5.0)
+        .count();
+    let top3 = week_values
+        .iter()
+        .filter(|value| number(Some(value)) < 3.0)
+        .count();
+    let top1 = week_values
+        .iter()
+        .filter(|value| number(Some(value)) < 1.0)
+        .count();
+    let seconds = state_counter(state, "sec");
+    let minutes = (number(Some(&seconds)) / 60.0).floor();
+    let mut stats = Map::new();
+    stats.insert(
+        "egg".into(),
+        json!(js_object_key_count(
+            state.get("eggs").filter(|value| truthy(value))
+        )),
+    );
+    for key in [
+        "les", "path", "prac", "perf", "sprint", "bps", "ok", "ft", "retry", "fast",
+    ] {
+        stats.insert(key.into(), state_counter(state, key));
+    }
+    stats.insert("xp".into(), state.get("xp").cloned().unwrap_or(Value::Null));
+    for key in ["bonus", "mxc", "bd", "bl", "bw"] {
+        stats.insert(key.into(), state_counter(state, key));
+    }
+    stats.insert(
+        "bs".into(),
+        json!(js_max(
+            state_number_or_zero(state, "bs"),
+            state_number_or_zero(state, "s")
+        )),
+    );
+    for key in ["days", "wkc", "mo"] {
+        stats.insert(key.into(), state_counter(state, key));
+    }
+    stats.insert(
+        "lg".into(),
+        input
+            .get("leagueIndex")
+            .cloned()
+            .unwrap_or_else(|| json!(0)),
+    );
+    stats.insert("top5".into(), json!(top5));
+    stats.insert("top3".into(), json!(top3));
+    stats.insert("top1".into(), json!(top1));
+    for key in [
+        "dq", "dqd", "chest", "mon", "gem", "bad", "zero", "refill", "ai",
+    ] {
+        stats.insert(key.into(), state_counter(state, key));
+    }
+    for key in ["t_mc", "t_type", "t_order", "t_slide"] {
+        stats.insert(key.into(), state_counter(state, key));
+    }
+    stats.insert(
+        "min".into(),
+        if minutes.is_finite() {
+            json!(minutes)
+        } else {
+            Value::Null
+        },
+    );
+    for key in ["dawn", "night", "wknd", "mute"] {
+        stats.insert(key.into(), state_counter(state, key));
+    }
+    stats.insert("ach".into(), json!(js_object_key_count(state.get("ach"))));
+    Value::Object(stats)
+}
+
+fn achievement_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.')
+        .try_fold(value, |current, part| current.get(part))
+}
+
+fn achievement_condition_matches(
+    rule: &Value,
+    state: &Value,
+    context: &Value,
+    achievement_count: usize,
+) -> bool {
+    if let Some(all) = rule.get("all").and_then(Value::as_array) {
+        return all.iter().all(|condition| {
+            achievement_condition_matches(condition, state, context, achievement_count)
+        });
+    }
+    if let Some(any) = rule.get("any").and_then(Value::as_array) {
+        return any.iter().any(|condition| {
+            achievement_condition_matches(condition, state, context, achievement_count)
+        });
+    }
+
+    let mut matched = false;
+    if let Some(event) = rule.get("event") {
+        matched = true;
+        if context.get("ev") != Some(event) {
+            return false;
+        }
+    }
+    for field in ["month", "day", "hour", "minute", "weekday"] {
+        if let Some(expected) = rule.get(field) {
+            matched = true;
+            if context.get(field) != Some(expected) {
+                return false;
+            }
+        }
+    }
+    if let Some(limit) = rule.get("minuteLt") {
+        matched = true;
+        let actual = number(context.get("minute"));
+        let threshold = number(Some(limit));
+        if !actual.is_finite() || !threshold.is_finite() || actual >= threshold {
+            return false;
+        }
+    }
+    if let Some(limit) = rule.get("msGt") {
+        matched = true;
+        let actual = number(context.get("ms"));
+        let threshold = number(Some(limit));
+        if !actual.is_finite() || !threshold.is_finite() || actual <= threshold {
+            return false;
+        }
+    }
+
+    if let Some(path) = rule.get("path").and_then(Value::as_str) {
+        let value = achievement_path(state, path);
+        if rule.get("truthy").and_then(Value::as_bool) == Some(true) {
+            matched = true;
+            if !value.is_some_and(truthy) {
+                return false;
+            }
+        }
+        if let Some(expected) = rule.get("gte") {
+            matched = true;
+            let actual = number(value);
+            let threshold = number(Some(expected));
+            if !actual.is_finite() || !threshold.is_finite() || actual < threshold {
+                return false;
+            }
+        }
+        if let Some(minimum) = rule.get("keysGte") {
+            matched = true;
+            let count = js_object_key_count(value);
+            let threshold = if minimum.as_str() == Some("allButOne") {
+                achievement_count.saturating_sub(1)
+            } else {
+                number(Some(minimum)).max(0.0) as usize
+            };
+            if count < threshold {
+                return false;
+            }
+        }
+    }
+
+    matched
+}
+
+pub fn achievement_condition(input: &Value) -> Value {
+    let rule = input.get("rule").unwrap_or(&Value::Null);
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let context = input.get("context").unwrap_or(&Value::Null);
+    let achievement_count = input
+        .get("achievementCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    json!(achievement_condition_matches(
+        rule,
+        state,
+        context,
+        achievement_count
+    ))
+}
+
+pub fn evaluate_achievements(input: &Value) -> Value {
+    let mut state = input
+        .get("state")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut achievements = state
+        .get("ach")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let catalog = input
+        .get("achievements")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let gems = input
+        .get("gems")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let context = input.get("context").unwrap_or(&Value::Null);
+    let achievement_count = input
+        .get("achievementCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(catalog.len() as u64) as usize;
+    let league_index = input
+        .get("leagueIndex")
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    let timestamp = input.get("now").cloned().unwrap_or(Value::Null);
+    let mut fresh = Vec::new();
+
+    for _ in 0..5 {
+        let current_state = Value::Object(state.clone());
+        let mut stats = achievement_stats(&json!({
+            "state":current_state,
+            "leagueIndex":league_index
+        }));
+        let mut unlocked_this_pass = false;
+        for achievement in &catalog {
+            let Some(id) = achievement.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if achievements.get(id).is_some_and(truthy) {
+                continue;
+            }
+            let completed = if let Some(key) = achievement
+                .get("key")
+                .filter(|key| truthy(key))
+                .and_then(Value::as_str)
+            {
+                number(stats.get(key)) >= number(achievement.get("n"))
+            } else if let Some(rule) = achievement.get("rule") {
+                achievement_condition_matches(
+                    rule,
+                    &Value::Object(state.clone()),
+                    context,
+                    achievement_count,
+                )
+            } else {
+                false
+            };
+            if !completed {
+                continue;
+            }
+
+            achievements.insert(id.to_owned(), timestamp.clone());
+            state.insert("ach".to_owned(), Value::Object(achievements.clone()));
+            let difficulty = achievement.get("d").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let reward = gems.get(difficulty).cloned().unwrap_or_else(|| json!(0));
+            let updated_gems = gain_gems(&json!({
+                "state":{
+                    "g":state.get("g").cloned().unwrap_or(Value::Null),
+                    "c":{"gem":state.get("c").and_then(|c|c.get("gem")).cloned().unwrap_or(Value::Null)}
+                },
+                "amount":reward
+            }));
+            state.insert("g".to_owned(), updated_gems["g"].clone());
+            state
+                .entry("c".to_owned())
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .expect("achievement counters must be an object")
+                .insert("gem".to_owned(), updated_gems["gem"].clone());
+
+            if let Some(stats) = stats.as_object_mut() {
+                let current_gems = stats
+                    .get("gem")
+                    .filter(|value| truthy(value))
+                    .cloned()
+                    .unwrap_or_else(|| json!(0));
+                stats.insert("gem".to_owned(), js_add(&current_gems, &reward));
+                stats.insert("ach".to_owned(), json!(number(stats.get("ach")) + 1.0));
+            }
+            fresh.push(json!(id));
+            unlocked_this_pass = true;
+        }
+        if !unlocked_this_pass {
+            break;
+        }
+    }
+
+    state.insert("ach".to_owned(), Value::Object(achievements.clone()));
+    json!({
+        "ach":achievements,
+        "g":state.get("g").cloned().unwrap_or(Value::Null),
+        "gem":state.get("c").and_then(|c|c.get("gem")).cloned().unwrap_or(Value::Null),
+        "fresh":fresh
+    })
+}
+
+fn coach_percentage(value: Option<&Value>) -> Value {
+    let percentage = (number(value).clamp(0.0, 1.0) * 100.0).round();
+    if percentage.is_finite() {
+        json!(percentage)
+    } else {
+        Value::Null
+    }
+}
+
+fn js_utf16_slice(value: &str, length: usize) -> String {
+    String::from_utf16_lossy(&value.encode_utf16().take(length).collect::<Vec<_>>())
+}
+
+pub fn coach_facts(input: &Value) -> Value {
+    let summary = input.get("summary");
+    let theory = input.get("theory");
+    let topics = input
+        .get("topics")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(6)
+        .map(|topic| {
+            let title = topic
+                .get("title")
+                .map(js_string)
+                .unwrap_or_else(|| "undefined".to_owned());
+            let trend = field_number(topic, "trend");
+            let mut fact = Map::new();
+            fact.insert("topic".into(), json!(js_utf16_slice(&title, 60)));
+            fact.insert(
+                "strengthPct".into(),
+                coach_percentage(topic.get("strength")),
+            );
+            fact.insert(
+                "firstTryPct".into(),
+                coach_percentage(topic.get("firstTryRate")),
+            );
+            fact.insert(
+                "trend".into(),
+                json!(if trend > 0.15 {
+                    "up"
+                } else if trend < -0.15 {
+                    "down"
+                } else {
+                    "flat"
+                }),
+            );
+            fact.insert(
+                "slowerThanUsual".into(),
+                json!(field_number(topic, "fluency") < 0.5),
+            );
+            fact.insert(
+                "needsReview".into(),
+                json!(topic.get("due").is_some_and(truthy)),
+            );
+            if let Some(issue) = topic.get("weakness") {
+                fact.insert("issue".into(), issue.clone());
+            }
+            if let Some(answers) = topic.get("evidence") {
+                fact.insert("answers".into(), answers.clone());
+            }
+            Value::Object(fact)
+        })
+        .collect::<Vec<_>>();
+    let mut facts = Map::new();
+    for (source, target) in [
+        ("retainedNow", "retainedNowPct"),
+        ("retainedIn7", "retainedIn7DaysPct"),
+    ] {
+        let value = summary.and_then(|summary| summary.get(source));
+        facts.insert(
+            target.into(),
+            if value.is_some_and(|value| !value.is_null()) {
+                coach_percentage(value)
+            } else {
+                Value::Null
+            },
+        );
+    }
+    facts.insert(
+        "lessonsDueForReview".into(),
+        summary
+            .and_then(|summary| summary.get("due"))
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(|| json!(0)),
+    );
+    facts.insert(
+        "theoryCardsDue".into(),
+        theory
+            .and_then(|theory| theory.get("due"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    );
+    facts.insert(
+        "theoryCardsNew".into(),
+        theory
+            .and_then(|theory| theory.get("fresh"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    );
+    facts.insert("topics".into(), Value::Array(topics));
+    Value::Object(facts)
+}
+
+fn js_interpolation(value: Option<&Value>) -> String {
+    match value {
+        Some(value) => js_string(value),
+        None => "undefined".to_owned(),
+    }
+}
+
+fn js_number_string(value: f64) -> String {
+    if value.is_finite() && value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        value.to_string()
+    }
+}
+
+fn coach_why(issue: &str) -> Option<&'static str> {
+    match issue {
+        "errors" => Some("fallas seguido al primer intento"),
+        "forgetting" => Some("ya se te está olvidando"),
+        "slow" => Some("aciertas, pero con mucho esfuerzo"),
+        "hints" => Some("dependes de las pistas"),
+        "declining" => Some("vas bajando últimamente"),
+        "unsure" => Some("aún hay pocos datos: practica más"),
+        _ => None,
+    }
+}
+
+pub fn local_study_plan(facts: &Value) -> Value {
+    let topics = facts
+        .get("topics")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let due = facts.get("theoryCardsDue");
+    let fresh = facts.get("theoryCardsNew");
+    if topics.is_empty() && !due.is_some_and(truthy) && !fresh.is_some_and(truthy) {
+        return json!(
+            "Completa algunas lecciones en Aprender y aquí aparecerá tu plan personalizado."
+        );
+    }
+
+    let mut lines = Vec::new();
+    if let Some(topic) = topics.first() {
+        let title = js_interpolation(topic.get("topic"));
+        let issue = js_interpolation(topic.get("issue"));
+        let Some(why) = coach_why(&issue) else {
+            return json!({"error":format!("No local coaching copy for issue '{issue}'")});
+        };
+        lines.push(format!(
+            "Empieza por «{title}»: {why} (dominas ~{} %).",
+            js_interpolation(topic.get("strengthPct"))
+        ));
+    }
+    if let Some(topic) = topics.get(1) {
+        lines.push(format!(
+            "Después, «{}» (~{} %).",
+            js_interpolation(topic.get("topic")),
+            js_interpolation(topic.get("strengthPct"))
+        ));
+    }
+    if due.is_some_and(truthy) {
+        let count = js_interpolation(due);
+        let plural = if due.and_then(Value::as_f64) == Some(1.0) {
+            ""
+        } else {
+            "s"
+        };
+        lines.push(format!(
+            "Repasa {count} tarjeta{plural} de teoría que ya tocan: son 3 minutos y fijan lo aprendido."
+        ));
+    } else if fresh.is_some_and(truthy) {
+        let count = number(fresh).min(4.0);
+        lines.push(format!(
+            "Lee y recuerda {} tarjetas nuevas de teoría.",
+            js_number_string(count)
+        ));
+    }
+    let now = facts.get("retainedNowPct");
+    let later = facts.get("retainedIn7DaysPct");
+    if let (Some(now), Some(later)) = (
+        now.filter(|value| !value.is_null()),
+        later.filter(|value| !value.is_null()),
+    ) {
+        let now_number = number(Some(now));
+        let later_number = number(Some(later));
+        if now_number - later_number >= 8.0 {
+            lines.push(format!(
+                "Si hoy no repasas, tu retención bajaría de ~{} % a ~{} % en una semana.",
+                js_interpolation(Some(now)),
+                js_interpolation(Some(later))
+            ));
+        }
+    }
+    json!(lines
+        .into_iter()
+        .map(|line| format!("• {line}"))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+pub fn rollover_state(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let today = input.get("today").cloned().unwrap_or(Value::Null);
+    let week = input.get("week").cloned().unwrap_or(Value::Null);
+    let month = input.get("month").cloned().unwrap_or(Value::Null);
+    let mut patch = Map::new();
+    let mut medals = Map::new();
+    let mut changed = false;
+    let day_changed = state.get("dt") != Some(&today);
+
+    patch.insert(
+        "bs".into(),
+        json!(js_max(
+            state_number_or_zero(state, "bs"),
+            state_number_or_zero(state, "s")
+        )),
+    );
+    if day_changed {
+        if state.get("last").is_some_and(truthy) {
+            let gap = number(input.get("gapDays"));
+            if gap > 1.0 {
+                let need = gap - 1.0;
+                let protection = state_number_or_zero(state, "prot");
+                if protection >= need {
+                    patch.insert("prot".into(), json!(protection - need));
+                } else {
+                    patch.insert("s".into(), json!(0));
+                }
+            }
+        }
+        patch.insert("dt".into(), today);
+        patch.insert("xt".into(), json!(0));
+        patch.insert("ls".into(), json!(0));
+        patch.insert("ai".into(), json!(0));
+        patch.insert("pf".into(), json!(0));
+        patch.insert(
+            "hp".into(),
+            input.get("maxHp").cloned().unwrap_or_else(|| json!(5)),
+        );
+        patch.insert("dc".into(), json!({}));
+        patch.insert("dq".into(), json!({"done":{},"got":{}}));
+        changed = true;
+    }
+
+    if state.get("wid") != Some(&week) {
+        patch.insert("wid".into(), week);
+        changed = true;
+    }
+
+    let current_month = state.get("mc").filter(|value| truthy(value));
+    let month_changed = current_month
+        .and_then(|value| value.get("m"))
+        .is_none_or(|saved_month| saved_month != &month);
+    if month_changed {
+        if let Some(previous) = current_month {
+            let key = previous
+                .get("m")
+                .map(js_property_key)
+                .unwrap_or_else(|| "undefined".to_owned());
+            let mut medal = Map::new();
+            medal.insert(
+                "n".into(),
+                previous.get("n").cloned().unwrap_or(Value::Null),
+            );
+            medal.insert(
+                "goal".into(),
+                previous.get("goal").cloned().unwrap_or(Value::Null),
+            );
+            medal.insert(
+                "done".into(),
+                json!(if previous.get("done").is_some_and(truthy) {
+                    1
+                } else {
+                    0
+                }),
+            );
+            medals.insert(key, Value::Object(medal));
+        }
+        patch.insert(
+            "mc".into(),
+            json!({
+                "m":month,
+                "n":0,
+                "goal":input.get("daysInMonth").cloned().unwrap_or_else(||json!(0)),
+                "done":0
+            }),
+        );
+        changed = true;
+    }
+
+    json!({
+        "patch":Value::Object(patch),
+        "medals":Value::Object(medals),
+        "changed":changed,
+        "dayChanged":day_changed
+    })
 }
 
 fn median(mut values: Vec<f64>) -> Option<f64> {
@@ -652,6 +4585,33 @@ fn id_key(value: &Value) -> String {
     serde_json::to_string(value).expect("IDs must be serializable")
 }
 
+pub fn migrate_xp_history(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let today = input
+        .get("today")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let cutoff = input
+        .get("cutoff")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let original = state.get("xh").and_then(Value::as_object);
+    let mut history = original.cloned().unwrap_or_default();
+
+    if state.get("xt").is_some_and(truthy) && !history.get(today).is_some_and(truthy) {
+        history.insert(
+            today.to_owned(),
+            state.get("xt").cloned().unwrap_or(Value::Null),
+        );
+    }
+    history.retain(|date, _| date.as_str() >= cutoff);
+
+    json!({
+        "history": Value::Object(history.clone()),
+        "changed": original.is_none_or(|previous| previous != &history)
+    })
+}
+
 fn js_property_key(value: &Value) -> String {
     match value {
         Value::String(value) => value.clone(),
@@ -1007,6 +4967,150 @@ fn clean_id(value: Option<&Value>) -> String {
         _ => js_property_key(value),
     };
     value.chars().take(180).collect()
+}
+
+fn json_number_or_null(value: f64) -> Value {
+    if value.is_finite() {
+        json!(value)
+    } else {
+        Value::Null
+    }
+}
+
+fn number_or_zero(value: Option<&Value>) -> f64 {
+    let value = number(value);
+    if value.is_nan() || value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
+fn optional_number(value: Option<&Value>) -> Value {
+    let value = number_or_zero(value);
+    if value == 0.0 {
+        Value::Null
+    } else {
+        json_number_or_null(value)
+    }
+}
+
+pub fn build_learning_event(input: &Value) -> Value {
+    let kind = input.get("kind").and_then(Value::as_str).unwrap_or("");
+    let course_id = input.get("courseId");
+    let lesson_id = input.get("lessonId");
+    if !matches!(kind, "answer" | "hint" | "lesson_completed")
+        || !course_id.is_some_and(truthy)
+        || !lesson_id.is_some_and(truthy)
+    {
+        return Value::Null;
+    }
+
+    let mut event = Map::new();
+    event.insert(
+        "eventId".to_owned(),
+        input.get("eventId").cloned().unwrap_or(Value::Null),
+    );
+    event.insert(
+        "at".to_owned(),
+        input.get("at").cloned().unwrap_or(Value::Null),
+    );
+    event.insert("kind".to_owned(), json!(kind));
+    event.insert("courseId".to_owned(), json!(clean_id(course_id)));
+    event.insert("lessonId".to_owned(), json!(clean_id(lesson_id)));
+    event.insert(
+        "sessionId".to_owned(),
+        json!(clean_id(input.get("sessionId"))),
+    );
+
+    if kind != "hint" {
+        event.insert("unitId".to_owned(), json!(clean_id(input.get("unitId"))));
+        event.insert(
+            "unitNumber".to_owned(),
+            optional_number(input.get("unitNumber")),
+        );
+        event.insert(
+            "sectionId".to_owned(),
+            json!(clean_id(input.get("sectionId"))),
+        );
+        event.insert(
+            "sectionNumber".to_owned(),
+            optional_number(input.get("sectionNumber")),
+        );
+        event.insert(
+            "sectionTitle".to_owned(),
+            json!(clean_id(input.get("sectionTitle"))),
+        );
+        event.insert(
+            "subjectId".to_owned(),
+            json!(clean_id(input.get("subjectId"))),
+        );
+        event.insert(
+            "mode".to_owned(),
+            json!(
+                if input.get("mode").and_then(Value::as_str) == Some("practice") {
+                    "practice"
+                } else {
+                    "lesson"
+                }
+            ),
+        );
+    }
+
+    match kind {
+        "answer" => {
+            event.insert(
+                "exerciseId".to_owned(),
+                json!(clean_id(input.get("exerciseId"))),
+            );
+            event.insert(
+                "correct".to_owned(),
+                json!(input.get("correct").is_some_and(truthy)),
+            );
+            event.insert(
+                "attemptNo".to_owned(),
+                json_number_or_null(number_or_zero(input.get("attemptNo")).max(1.0)),
+            );
+            event.insert(
+                "responseMs".to_owned(),
+                json!(number_or_zero(input.get("responseMs")).clamp(0.0, 600_000.0)),
+            );
+            event.insert("type".to_owned(), json!(clean_id(input.get("type"))));
+        }
+        "lesson_completed" => {
+            event.insert(
+                "questionCount".to_owned(),
+                json!(number_or_zero(input.get("questionCount")).max(0.0)),
+            );
+            event.insert(
+                "firstTryCorrect".to_owned(),
+                json!(number_or_zero(input.get("firstTryCorrect")).max(0.0)),
+            );
+            event.insert(
+                "accuracy".to_owned(),
+                json!(number_or_zero(input.get("accuracy")).clamp(0.0, 100.0)),
+            );
+            event.insert(
+                "durationMs".to_owned(),
+                json!(number_or_zero(input.get("durationMs")).clamp(0.0, 7_200_000.0)),
+            );
+        }
+        _ => {}
+    }
+    Value::Object(event)
+}
+
+pub fn trim_learning_history(input: &Value) -> Value {
+    let mut events = input
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if events.len() > 5_000 {
+        let excess = events.len() - 5_000;
+        events.drain(..excess);
+    }
+    Value::Array(events)
 }
 
 fn empty_lesson_rollup() -> Value {
@@ -1744,8 +5848,12 @@ pub fn course_reports(input: &Value) -> Value {
 }
 
 fn requested_limit(input: &Value, default: f64) -> usize {
+    requested_count(input, "limit", default)
+}
+
+fn requested_count(input: &Value, key: &str, default: f64) -> usize {
     let value = input
-        .get("limit")
+        .get(key)
         .map(|value| number(Some(value)))
         .unwrap_or(default);
     if value.is_finite() {
@@ -1902,6 +6010,1156 @@ pub fn build_weakness_plan(input: &Value) -> Value {
     Value::Array(groups)
 }
 
+pub fn course_outline(input: &Value) -> Value {
+    let course = input.get("course").unwrap_or(&Value::Null);
+    let mut lesson_ids = Vec::new();
+    let mut locations = Vec::new();
+    let mut seen = HashSet::new();
+
+    for unit in course
+        .get("units")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        for node in unit
+            .get("nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if matches!(
+                node.get("kind").and_then(Value::as_str),
+                Some("boss" | "intro")
+            ) {
+                continue;
+            }
+            let ids = match node.get("lessons") {
+                Some(Value::Array(ids)) => ids.clone(),
+                _ => vec![node.get("lessonId").cloned().unwrap_or(Value::Null)],
+            };
+            let count = ids.len();
+            for (index, lesson_id) in ids.iter().enumerate() {
+                if !truthy(lesson_id) || !seen.insert(id_key(lesson_id)) {
+                    continue;
+                }
+                let suffix = if count > 1 {
+                    format!(" · Lección {} de {count}", index + 1)
+                } else {
+                    String::new()
+                };
+                let title = node
+                    .get("title")
+                    .filter(|value| truthy(value))
+                    .or_else(|| unit.get("title"))
+                    .map(js_property_key)
+                    .unwrap_or_default();
+                let subject_id = unit
+                    .get("subjectId")
+                    .filter(|value| truthy(value))
+                    .or_else(|| unit.get("id"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let subject_name = unit
+                    .get("subjectName")
+                    .filter(|value| truthy(value))
+                    .or_else(|| unit.get("subjectId").filter(|value| truthy(value)))
+                    .or_else(|| course.get("name").filter(|value| truthy(value)))
+                    .map(js_property_key)
+                    .unwrap_or_default();
+                let mut location = Map::new();
+                location.insert("lessonId".to_owned(), lesson_id.clone());
+                location.insert(
+                    "unitId".to_owned(),
+                    unit.get("id").cloned().unwrap_or(Value::Null),
+                );
+                for key in ["n", "section", "title"] {
+                    if let Some(value) = unit.get(key) {
+                        let output_key = match key {
+                            "n" => "unitNumber",
+                            "section" => "sectionNumber",
+                            _ => "sectionTitle",
+                        };
+                        location.insert(output_key.to_owned(), value.clone());
+                    }
+                }
+                location.insert("subjectId".to_owned(), subject_id);
+                location.insert("subjectName".to_owned(), json!(subject_name));
+                location.insert(
+                    "nodeId".to_owned(),
+                    node.get("id").cloned().unwrap_or(Value::Null),
+                );
+                location.insert("title".to_owned(), json!(format!("{title}{suffix}")));
+                location.insert("index".to_owned(), json!(index + 1));
+                location.insert("nodeLessonCount".to_owned(), json!(count));
+                lesson_ids.push(lesson_id.clone());
+                locations.push(Value::Object(location));
+            }
+        }
+    }
+    json!({ "lessonIds": lesson_ids, "locations": locations })
+}
+
+fn fresh_theory_card() -> Value {
+    json!({"ef":2.3,"n":0,"ivl":0,"due":0,"lapses":0,"last":0})
+}
+
+pub fn theory_card(exercise: &Value) -> Value {
+    let why = exercise
+        .get("why")
+        .filter(|value| truthy(value))
+        .map(js_string)
+        .unwrap_or_default();
+    let question = exercise
+        .get("q")
+        .filter(|value| truthy(value))
+        .map(js_string)
+        .unwrap_or_default();
+    let why = trim_js_whitespace(&why);
+    let question = trim_js_whitespace(&question);
+    if why.is_empty() || question.is_empty() {
+        return Value::Null;
+    }
+
+    let answer = match exercise.get("t").and_then(Value::as_str) {
+        Some("mc") => {
+            let options = exercise.get("o").and_then(Value::as_array);
+            let index = match exercise.get("a") {
+                Some(Value::Number(value)) => value.as_u64().map(|index| index as usize),
+                Some(Value::String(value)) => value.parse::<usize>().ok(),
+                _ => None,
+            };
+            options
+                .and_then(|options| index.and_then(|index| options.get(index)))
+                .filter(|answer| !answer.is_null())
+                .map(js_string)
+        }
+        Some("type") => exercise
+            .get("a")
+            .and_then(Value::as_array)
+            .and_then(|answers| answers.first())
+            .map(js_string),
+        Some("order") => exercise.get("s").and_then(Value::as_array).map(|steps| {
+            steps
+                .iter()
+                .map(|step| {
+                    if step.is_null() {
+                        String::new()
+                    } else {
+                        js_string(step)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" → ")
+        }),
+        _ => None,
+    };
+    answer.map_or(
+        Value::Null,
+        |answer| json!({"front":question,"answer":answer,"why":why}),
+    )
+}
+
+pub fn review_theory_card(input: &Value) -> Value {
+    let mut card = fresh_theory_card().as_object().cloned().unwrap_or_default();
+    if let Some(overrides) = input.get("card").and_then(Value::as_object) {
+        card.extend(overrides.clone());
+    }
+
+    let grade = field_number(input, "grade");
+    let now = input
+        .get("now")
+        .map(|value| number(Some(value)))
+        .unwrap_or(0.0);
+    let mut ef = field_number(&Value::Object(card.clone()), "ef");
+    let mut n = field_number(&Value::Object(card.clone()), "n");
+    let mut interval = field_number(&Value::Object(card.clone()), "ivl");
+    let mut lapses = field_number(&Value::Object(card.clone()), "lapses");
+
+    if grade <= 1.0 {
+        n = 0.0;
+        interval = 0.0;
+        lapses += 1.0;
+        ef = js_max(1.3, ef - 0.2);
+        card.insert("due".into(), json!(now + 10.0 * 60_000.0));
+    } else {
+        n += 1.0;
+        interval = if n == 1.0 {
+            if grade == 4.0 {
+                3.0
+            } else {
+                1.0
+            }
+        } else if n == 2.0 {
+            if grade == 4.0 {
+                7.0
+            } else {
+                3.0
+            }
+        } else {
+            let multiplier = if grade == 2.0 {
+                0.8
+            } else if grade == 4.0 {
+                1.3
+            } else {
+                1.0
+            };
+            js_max(1.0, (interval * ef * multiplier).round())
+        };
+        ef = js_min(
+            2.8,
+            js_max(
+                1.3,
+                ef + if grade == 2.0 {
+                    -0.15
+                } else if grade == 4.0 {
+                    0.1
+                } else {
+                    0.0
+                },
+            ),
+        );
+        card.insert("due".into(), json!(now + interval * 86_400_000.0));
+    }
+    card.insert("ef".into(), json!(ef));
+    card.insert("n".into(), json!(n));
+    card.insert("ivl".into(), json!(interval));
+    card.insert("lapses".into(), json!(lapses));
+    card.insert("last".into(), json!(now));
+    Value::Object(card)
+}
+
+fn studied_theory_lessons(input: &Value) -> Vec<Value> {
+    let course = input.get("course").unwrap_or(&Value::Null);
+    let course_id = course.get("id");
+    let mut seen = HashSet::new();
+    for event in input
+        .get("events")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if event.get("courseId") == course_id {
+            if let Some(lesson_id) = event.get("lessonId").filter(|id| truthy(id)) {
+                seen.insert(id_key(lesson_id));
+            }
+        }
+    }
+    let completed = input.get("completed");
+    course_outline(&json!({"course":course}))["lessonIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|lesson_id| {
+            seen.contains(&id_key(lesson_id))
+                || completed
+                    .and_then(|completed| completed.get(js_property_key(lesson_id)))
+                    .is_some_and(truthy)
+        })
+        .cloned()
+        .collect()
+}
+
+fn theory_card_id(lesson_id: &Value, index: usize) -> String {
+    format!("{}:{index}", js_property_key(lesson_id))
+}
+
+fn theory_weakness(input: &Value, lesson_id: &Value) -> f64 {
+    input
+        .get("weak")
+        .and_then(|weak| weak.get(js_property_key(lesson_id)))
+        .filter(|value| truthy(value))
+        .map(|value| number(Some(value)))
+        .unwrap_or(0.0)
+}
+
+fn theory_cards_in_lesson<'a>(input: &'a Value, lesson_id: &Value) -> &'a [Value] {
+    input
+        .get("bank")
+        .and_then(|bank| bank.get(js_property_key(lesson_id)))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+pub fn build_theory_session(input: &Value) -> Value {
+    let now = input
+        .get("now")
+        .map(|value| number(Some(value)))
+        .unwrap_or(0.0);
+    let size = requested_count(input, "size", 8.0);
+    let max_new = input
+        .get("maxNew")
+        .map(|value| number(Some(value)))
+        .unwrap_or(4.0);
+    let cards = input.get("cards");
+    let mut due = Vec::new();
+    let mut fresh = Vec::new();
+
+    for lesson_id in studied_theory_lessons(input) {
+        for (index, exercise) in theory_cards_in_lesson(input, &lesson_id).iter().enumerate() {
+            let card = theory_card(exercise);
+            if card.is_null() {
+                continue;
+            }
+            let id = theory_card_id(&lesson_id, index);
+            let state = cards
+                .and_then(|cards| cards.get(&id))
+                .filter(|state| truthy(state))
+                .cloned();
+            let mut item = Map::new();
+            item.insert("id".into(), json!(id));
+            item.insert("lessonId".into(), lesson_id.clone());
+            if let Some(card) = card.as_object() {
+                item.extend(card.clone());
+            }
+            item.insert(
+                "state".into(),
+                state.clone().unwrap_or_else(fresh_theory_card),
+            );
+
+            if let Some(state) = state {
+                let due_at = field_number(&state, "due");
+                if due_at <= now {
+                    let late = (now - due_at) / 86_400_000.0 + theory_weakness(input, &lesson_id);
+                    item.insert("late".into(), json!(late));
+                    due.push(Value::Object(item));
+                }
+            } else {
+                item.insert("late".into(), json!(theory_weakness(input, &lesson_id)));
+                fresh.push(Value::Object(item));
+            }
+        }
+    }
+
+    let sort_late = |left: &Value, right: &Value| {
+        field_number(right, "late")
+            .partial_cmp(&field_number(left, "late"))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    };
+    due.sort_by(sort_late);
+    fresh.sort_by(sort_late);
+    let mut output = due.into_iter().take(size).collect::<Vec<_>>();
+    let mut new_count = output
+        .iter()
+        .filter(|item| {
+            !truthy(
+                item.get("state")
+                    .and_then(|state| state.get("last"))
+                    .unwrap_or(&Value::Null),
+            )
+        })
+        .count();
+    for card in fresh {
+        if output.len() >= size || (new_count as f64) >= max_new {
+            break;
+        }
+        output.push(card);
+        new_count += 1;
+    }
+    Value::Array(output)
+}
+
+pub fn count_theory(input: &Value) -> Value {
+    let now = input
+        .get("now")
+        .map(|value| number(Some(value)))
+        .unwrap_or(0.0);
+    let cards = input.get("cards");
+    let mut due = 0;
+    let mut fresh = 0;
+    for lesson_id in studied_theory_lessons(input) {
+        for (index, exercise) in theory_cards_in_lesson(input, &lesson_id).iter().enumerate() {
+            if theory_card(exercise).is_null() {
+                continue;
+            }
+            let id = theory_card_id(&lesson_id, index);
+            let state = cards
+                .and_then(|cards| cards.get(&id))
+                .filter(|state| truthy(state));
+            if let Some(state) = state {
+                if field_number(state, "due") <= now {
+                    due += 1;
+                }
+            } else {
+                fresh += 1;
+            }
+        }
+    }
+    json!({"due":due,"fresh":fresh,"total":due+fresh})
+}
+
+fn adaptive_rank(exercise: &Value) -> f64 {
+    if exercise.get("challengeId").is_some_and(truthy) {
+        3.0
+    } else if exercise.get("t").and_then(Value::as_str) == Some("mc") {
+        1.0
+    } else {
+        2.0
+    }
+}
+
+pub fn select_adaptive_exercise(input: &Value) -> Value {
+    let Some(session) = input.get("session").and_then(Value::as_array) else {
+        return Value::Null;
+    };
+    let slot = requested_count(input, "slot", 0.0);
+    let Some(current) = session.get(slot) else {
+        return Value::Null;
+    };
+    let code = current.get("t").and_then(Value::as_str) == Some("code");
+    let mut used = HashSet::new();
+    for exercise in session {
+        let question = exercise
+            .get("q")
+            .map(id_key)
+            .unwrap_or_else(|| "undefined".into());
+        used.insert(question);
+    }
+
+    let level = field_number(input, "level");
+    let current_gap = (adaptive_rank(current) - level).abs();
+    let mut candidates = input
+        .get("exercises")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, exercise)| {
+            if (exercise.get("t").and_then(Value::as_str) == Some("code")) != code {
+                return None;
+            }
+            let question = exercise
+                .get("q")
+                .map(id_key)
+                .unwrap_or_else(|| "undefined".into());
+            if used.contains(&question) {
+                return None;
+            }
+            let gap = (adaptive_rank(exercise) - level).abs();
+            Some((index, gap))
+        })
+        .collect::<Vec<_>>();
+    let best = candidates.iter().map(|(_, gap)| *gap).reduce(f64::min);
+    let Some(best) = best else {
+        return Value::Null;
+    };
+    if best > current_gap {
+        return Value::Null;
+    }
+    candidates.retain(|(_, gap)| *gap == best);
+    let seed = field_number(input, "randomSeed");
+    let selected = if seed.is_finite() {
+        ((seed.clamp(0.0, 1.0) * candidates.len() as f64) as usize).min(candidates.len() - 1)
+    } else {
+        0
+    };
+    json!(candidates[selected].0)
+}
+
+pub fn arrange_exercises(input: &Value) -> Value {
+    let Some(items) = input.as_array() else {
+        return Value::Array(Vec::new());
+    };
+    let strip = |item: &Value| {
+        let mut item = item.as_object().cloned().unwrap_or_default();
+        item.remove("_risk");
+        item.remove("_why");
+        Value::Object(item)
+    };
+    if items.len() < 3 {
+        return Value::Array(items.iter().map(strip).collect());
+    }
+    let risk_order = |a: &Value, b: &Value| {
+        field_number(a, "_risk")
+            .partial_cmp(&field_number(b, "_risk"))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    };
+    let mut sorted = items.clone();
+    sorted.sort_by(risk_order);
+    let warm = sorted.remove(0);
+    sorted.sort_by(|a, b| risk_order(b, a));
+    let mut arranged = vec![warm];
+    while !sorted.is_empty() {
+        let last_lesson = arranged.last().and_then(|item| item.get("_lessonId"));
+        let index = sorted
+            .iter()
+            .position(|item| item.get("_lessonId") != last_lesson)
+            .unwrap_or(0);
+        arranged.push(sorted.remove(index));
+    }
+    Value::Array(arranged.iter().map(strip).collect())
+}
+
+struct ClientRng(u64);
+
+impl ClientRng {
+    fn new(seed: f64) -> Self {
+        let seed = if seed.is_finite() {
+            (seed.clamp(0.0, 1.0) * ((1u64 << 53) as f64)) as u64
+        } else {
+            0
+        };
+        Self(seed.wrapping_add(0x9e3779b97f4a7c15))
+    }
+
+    fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+}
+
+pub fn interleave_challenges(input: &Value) -> Value {
+    let items = input
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let regular = items
+        .iter()
+        .filter(|item| !item.get("challengeKind").is_some_and(truthy))
+        .cloned()
+        .collect::<Vec<_>>();
+    let special = items
+        .iter()
+        .filter(|item| item.get("challengeKind").is_some_and(truthy))
+        .cloned()
+        .collect::<Vec<_>>();
+    if special.is_empty() || regular.len() < 2 {
+        return Value::Array(items);
+    }
+
+    let mut rng = ClientRng::new(field_number(input, "randomSeed"));
+    let chosen = if special.len() > 1 && rng.next() >= 0.8 {
+        special
+    } else {
+        let index = (rng.next() * special.len() as f64) as usize;
+        vec![special[index.min(special.len() - 1)].clone()]
+    };
+    let mut gaps = (1..regular.len()).collect::<Vec<_>>();
+    for index in (1..gaps.len()).rev() {
+        let swap = (rng.next() * (index + 1) as f64) as usize;
+        gaps.swap(index, swap.min(index));
+    }
+    let selected_gaps = chosen.len().min(gaps.len());
+    gaps.truncate(selected_gaps);
+    gaps.sort_unstable();
+
+    let mut result = Vec::with_capacity(regular.len() + gaps.len());
+    let mut challenge_index = 0;
+    for (index, item) in regular.into_iter().enumerate() {
+        result.push(item);
+        if gaps.binary_search(&(index + 1)).is_ok() && challenge_index < chosen.len() {
+            result.push(chosen[challenge_index].clone());
+            challenge_index += 1;
+        }
+    }
+    result.extend(chosen.into_iter().skip(challenge_index));
+    Value::Array(result)
+}
+
+struct DailyChallengeRng(u32);
+
+impl DailyChallengeRng {
+    fn new(seed: &str) -> Self {
+        let seed = seed.chars().fold(7u32, |hash, character| {
+            let mut units = [0; 2];
+            hash.wrapping_mul(31)
+                .wrapping_add(character.encode_utf16(&mut units)[0] as u32)
+        });
+        Self(seed)
+    }
+
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x6D2B79F5);
+        let mut value = self.0;
+        value = (value ^ (value >> 15)).wrapping_mul(value | 1);
+        value ^= value.wrapping_add((value ^ (value >> 7)).wrapping_mul(value | 61));
+        (value ^ (value >> 14)) as f64 / 4_294_967_296.0
+    }
+}
+
+pub fn daily_challenge_ids(input: &Value) -> Value {
+    let seed = input
+        .get("seed")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let slots = input
+        .get("slots")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut rng = DailyChallengeRng::new(seed);
+    let mut used = HashSet::new();
+    Value::Array(
+        slots
+            .iter()
+            .map(|slot| {
+                let candidates = slot
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|id| !used.contains(*id))
+                    .collect::<Vec<_>>();
+                let selected = candidates.get((rng.next() * candidates.len() as f64) as usize);
+                if let Some(id) = selected {
+                    used.insert((*id).to_owned());
+                    json!(id)
+                } else {
+                    Value::Null
+                }
+            })
+            .collect(),
+    )
+}
+
+fn daily_challenge_slots() -> Value {
+    json!([
+        ["xp", "time", "les", "ok", "ft", "ai", "prac", "order", "slide", "typed"],
+        [
+            "xp", "time", "combo", "les", "perf", "ok", "ft", "ai", "prac", "fast", "chain",
+            "order", "slide", "typed"
+        ],
+        [
+            "xp", "time", "combo", "les", "perf", "ok", "ft", "ai", "fast", "chain", "order",
+            "slide", "typed"
+        ]
+    ])
+}
+
+fn daily_challenge_target(id: &str, slot: usize) -> Option<f64> {
+    Some(match (id, slot) {
+        ("xp", 0) => 20.0,
+        ("xp", 1) => 40.0,
+        ("xp", 2) => 80.0,
+        ("time", 0) => 3.0,
+        ("time", 1) => 5.0,
+        ("time", 2) => 10.0,
+        ("combo", 1) => 10.0,
+        ("combo", 2) => 15.0,
+        ("les", 0) => 1.0,
+        ("les", 1) => 2.0,
+        ("les", 2) => 3.0,
+        ("perf", 1) => 1.0,
+        ("perf", 2) => 2.0,
+        ("ok", 0) => 8.0,
+        ("ok", 1) => 15.0,
+        ("ok", 2) => 25.0,
+        ("ft", 0) => 5.0,
+        ("ft", 1) => 8.0,
+        ("ft", 2) => 12.0,
+        ("ai", 0) => 1.0,
+        ("ai", 1) => 2.0,
+        ("ai", 2) => 3.0,
+        ("prac", 0) => 1.0,
+        ("prac", 1) => 2.0,
+        ("fast", 1) => 3.0,
+        ("fast", 2) => 5.0,
+        ("chain", 1) => 3.0,
+        ("chain", 2) => 5.0,
+        ("order", 0) => 1.0,
+        ("order", 1) => 2.0,
+        ("order", 2) => 3.0,
+        ("slide", 0) => 1.0,
+        ("slide", 1) => 2.0,
+        ("slide", 2) => 3.0,
+        ("typed", 0) => 1.0,
+        ("typed", 1) => 2.0,
+        ("typed", 2) => 3.0,
+        _ => return None,
+    })
+}
+
+fn daily_challenge_icon(id: &str) -> &'static str {
+    match id {
+        "xp" => "⚡",
+        "time" => "⏱️",
+        "combo" => "🔥",
+        "les" => "📚",
+        "perf" => "🎯",
+        "ok" => "✅",
+        "ft" => "💡",
+        "ai" => "🤖",
+        "prac" => "🏋️",
+        "fast" => "🐆",
+        "chain" => "⛓️",
+        "order" => "🧩",
+        "slide" => "📈",
+        "typed" => "⌨️",
+        _ => "",
+    }
+}
+
+fn daily_challenge_text(id: &str, target: i64) -> String {
+    let plural = |singular: &'static str, plural: &'static str| {
+        if target == 1 {
+            singular
+        } else {
+            plural
+        }
+    };
+    match id {
+        "xp" => format!("Gana {target} EXP"),
+        "time" => format!("Aprende durante {target} minutos"),
+        "combo" => format!("Obtén {target} EXP en bonos por combo"),
+        "les" => format!("Completa {target} {}", plural("lección", "lecciones")),
+        "perf" => format!(
+            "Completa {target} {}",
+            plural("lección sin errores", "lecciones sin errores")
+        ),
+        "ok" => format!("Responde bien {target} ejercicios"),
+        "ft" => format!("Acierta {target} ejercicios a la primera"),
+        "ai" if target == 1 => "Pregunta algo al tutor IA".to_owned(),
+        "ai" => format!("Pregunta {target} veces al tutor IA"),
+        "prac" => format!("Completa {target} {}", plural("práctica", "prácticas")),
+        "fast" => format!("Acierta {target} ejercicios a la primera en menos de 6 s"),
+        "chain" => format!("Encadena {target} aciertos seguidos a la primera"),
+        "order" => format!("Ordena los pasos bien {target} {}", plural("vez", "veces")),
+        "slide" => format!(
+            "Acierta {target} {} con la gráfica",
+            plural("ejercicio", "ejercicios")
+        ),
+        "typed" => format!("Escribe bien {target} {}", plural("derivada", "derivadas")),
+        _ => String::new(),
+    }
+}
+
+fn daily_challenge_progress(state: &Value, id: &str) -> f64 {
+    let counters = state.get("dc").unwrap_or(&Value::Null);
+    let counter = |key| {
+        counters
+            .get(key)
+            .filter(|value| truthy(value))
+            .map(|value| number(Some(value)))
+            .unwrap_or(0.0)
+    };
+    match id {
+        "xp" => number(state.get("xt")),
+        "time" => counter("sec") / 60.0,
+        "combo" => counter("bonus"),
+        "les" => counter("les"),
+        "perf" => counter("perf"),
+        "ok" => counter("ok"),
+        "ft" => counter("ft"),
+        "ai" => counter("ai"),
+        "prac" => counter("prac"),
+        "fast" => counter("fast"),
+        "chain" => counter("mxc"),
+        "order" => counter("t_order"),
+        "slide" => counter("t_slide"),
+        "typed" => counter("t_type"),
+        _ => f64::NAN,
+    }
+}
+
+pub fn daily_quests(input: &Value) -> Value {
+    let selected = daily_challenge_ids(&json!({
+        "seed":input.get("seed").cloned().unwrap_or(Value::Null),
+        "slots":daily_challenge_slots()
+    }));
+    let selected = selected.as_array().cloned().unwrap_or_default();
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let done = state
+        .get("dq")
+        .and_then(|dq| dq.get("done"))
+        .unwrap_or(&Value::Null);
+    let got = state
+        .get("dq")
+        .and_then(|dq| dq.get("got"))
+        .unwrap_or(&Value::Null);
+    let quests = selected
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, selected_id)| {
+            let id = selected_id.as_str()?;
+            let target = daily_challenge_target(id, slot)?;
+            let progress = daily_challenge_progress(state, id);
+            let target_integer = target as i64;
+            let gem_reward = [10, 20, 40][slot];
+            Some(json!({
+                "slot":slot,
+                "id":id,
+                "icon":daily_challenge_icon(id),
+                "text":daily_challenge_text(id,target_integer),
+                "n":target,
+                "v":json_number_or_null(js_min(progress,target)),
+                "shown":json_number_or_null(js_min(progress.floor(),target)),
+                "done":done.get(slot.to_string()).is_some_and(truthy)||progress>=target,
+                "got":got.get(slot.to_string()).is_some_and(truthy),
+                "gems":gem_reward
+            }))
+        })
+        .collect::<Vec<_>>();
+    json!({"quests":quests,"monthGems":60})
+}
+
+fn state_object(state: &Value, key: &str) -> Map<String, Value> {
+    state
+        .get(key)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn js_add(left: &Value, right: &Value) -> Value {
+    if matches!(left, Value::String(_) | Value::Array(_) | Value::Object(_))
+        || matches!(right, Value::String(_) | Value::Array(_) | Value::Object(_))
+    {
+        return json!(format!("{}{}", js_string(left), js_string(right)));
+    }
+    let sum = number(Some(left)) + number(Some(right));
+    if sum.is_finite() {
+        json!(sum)
+    } else {
+        Value::Null
+    }
+}
+
+fn plus_one_or_zero(value: Option<&Value>) -> Value {
+    let base = value
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    js_add(&base, &json!(1))
+}
+
+fn increment_number(value: Option<&Value>) -> Value {
+    let incremented = number(value) + 1.0;
+    if incremented.is_finite() {
+        json!(incremented)
+    } else {
+        Value::Null
+    }
+}
+
+fn increment_progress_counter(
+    state: &mut Map<String, Value>,
+    container: &str,
+    key: &str,
+    amount: &Value,
+) {
+    let counters = state
+        .entry(container.to_owned())
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .expect("progress counters must be an object");
+    let previous = counters
+        .get(key)
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    counters.insert(key.to_owned(), js_add(&previous, amount));
+}
+
+fn raise_progress_peak(state: &mut Map<String, Value>, container: &str, key: &str, value: f64) {
+    let counters = state
+        .entry(container.to_owned())
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .expect("progress counters must be an object");
+    let current = counters
+        .get(key)
+        .filter(|current| truthy(current))
+        .map(|current| number(Some(current)))
+        .unwrap_or(0.0);
+    counters.insert(key.to_owned(), json_number_or_null(js_max(current, value)));
+}
+
+pub fn track_progress(input: &Value) -> Value {
+    let mut state = input
+        .get("state")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+    let mut result = Value::Null;
+    let mut changed = true;
+    let increment_both = |state: &mut Map<String, Value>, key: &str, amount: &Value| {
+        increment_progress_counter(state, "c", key, amount);
+        increment_progress_counter(state, "dc", key, amount);
+    };
+
+    match action {
+        "time" => {
+            let seconds = js_min(number(input.get("ms")), 90_000.0) / 1_000.0;
+            increment_both(&mut state, "sec", &json_number_or_null(seconds));
+        }
+        "right" => {
+            increment_both(&mut state, "ok", &json!(1));
+            let exercise_type = input
+                .get("type")
+                .map(js_property_key)
+                .unwrap_or_else(|| "undefined".to_owned());
+            increment_both(&mut state, &format!("t_{exercise_type}"), &json!(1));
+
+            let tries = input.get("tries").cloned().unwrap_or(Value::Null);
+            let ms = number(input.get("ms"));
+            let mut combo = state
+                .get("cmb")
+                .filter(|value| truthy(value))
+                .cloned()
+                .unwrap_or_else(|| json!(0));
+            let bonus;
+            if !truthy(&tries) {
+                increment_both(&mut state, "ft", &json!(1));
+                combo = js_add(&combo, &json!(1));
+                state.insert("cmb".to_owned(), combo.clone());
+                let combo_number = number(Some(&combo));
+                bonus = if combo_number >= 3.0 {
+                    js_min(5.0, combo_number)
+                } else {
+                    0.0
+                };
+                raise_progress_peak(&mut state, "c", "mxc", combo_number);
+                raise_progress_peak(&mut state, "dc", "mxc", combo_number);
+                if ms < 6_000.0 {
+                    increment_both(&mut state, "fast", &json!(1));
+                }
+                if ms < 1_500.0 {
+                    increment_progress_counter(&mut state, "c", "blink", &json!(1));
+                }
+            } else {
+                increment_progress_counter(&mut state, "c", "retry", &json!(1));
+                if number(Some(&tries)) >= 3.0 {
+                    increment_progress_counter(&mut state, "c", "stub", &json!(1));
+                }
+                bonus = 0.0;
+            }
+            result = json!({"bonus":bonus,"combo":combo});
+        }
+        "wrong" => {
+            increment_progress_counter(&mut state, "c", "bad", &json!(1));
+            state.insert("cmb".to_owned(), json!(0));
+            if !input.get("hp").is_some_and(truthy) {
+                increment_progress_counter(&mut state, "c", "zero", &json!(1));
+            }
+        }
+        "quit" => increment_progress_counter(&mut state, "c", "quit", &json!(1)),
+        "ask" => {
+            increment_both(&mut state, "ai", &json!(1));
+            let previous = state
+                .get("la")
+                .filter(|value| truthy(value))
+                .cloned()
+                .unwrap_or_else(|| json!(0));
+            state.insert("la".to_owned(), js_add(&previous, &json!(1)));
+        }
+        "view" => {
+            let view = input.get("view").map(js_property_key).unwrap_or_default();
+            let seen = state
+                .entry("seen".to_owned())
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .expect("seen views must be an object");
+            if !seen.get(&view).is_some_and(truthy) {
+                seen.insert(view, json!(1));
+            } else {
+                changed = false;
+            }
+        }
+        "mute" => increment_progress_counter(&mut state, "c", "mute", &json!(1)),
+        "poke" => {
+            let key = input.get("key").map(js_property_key).unwrap_or_default();
+            increment_progress_counter(&mut state, "c", &key, &json!(1));
+        }
+        "claimed" | "sync" => {}
+        _ => return json!({"error":"unknown_action"}),
+    }
+
+    json!({"state":state,"result":result,"changed":changed})
+}
+
+pub fn gain_xp(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let amount = input.get("amount").cloned().unwrap_or(Value::Null);
+    let mut history = state_object(state, "xh");
+    let day = input.get("day").and_then(Value::as_str).unwrap_or("");
+    let previous = history
+        .get(day)
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    history.insert(day.to_owned(), js_add(&previous, &amount));
+    json!({
+        "xp":js_add(&state.get("xp").cloned().unwrap_or(Value::Null),&amount),
+        "wk":js_add(&state.get("wk").cloned().unwrap_or(Value::Null),&amount),
+        "xt":js_add(&state.get("xt").cloned().unwrap_or(Value::Null),&amount),
+        "xh":Value::Object(history)
+    })
+}
+
+pub fn gain_gems(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let amount = input.get("amount").cloned().unwrap_or(Value::Null);
+    let counters = state_object(state, "c");
+    let previous = counters
+        .get("gem")
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    json!({
+        "g":js_add(&state.get("g").cloned().unwrap_or(Value::Null),&amount),
+        "gem":js_add(&previous,&amount)
+    })
+}
+
+pub fn ensure_battle_pass(input: &Value) -> Value {
+    let month = input.get("month").cloned().unwrap_or(Value::Null);
+    let current = input.get("pass").filter(|value| truthy(value));
+    if current.is_some_and(|pass| pass.get("m") == Some(&month)) {
+        return json!({"pass":current.cloned().unwrap_or(Value::Null),"reset":false});
+    }
+    json!({
+        "pass":{
+            "m":month,
+            "base":input.get("xp").cloned().unwrap_or(Value::Null),
+            "prem":0,
+            "got":{}
+        },
+        "reset":true
+    })
+}
+
+pub fn sync_daily_quests(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let quests = input
+        .get("quests")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut dq = state_object(state, "dq");
+    let mut done = dq
+        .get("done")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let got = dq
+        .get("got")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut counters = state_object(state, "c");
+    let mut monthly = state
+        .get("mc")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_object)
+        .cloned();
+    let mut gems = state.get("g").cloned().unwrap_or(Value::Null);
+    let mut news = 0usize;
+    let mut changed = false;
+
+    for quest in &quests {
+        let Some(slot) = quest.get("slot").and_then(Value::as_u64) else {
+            continue;
+        };
+        let key = slot.to_string();
+        if quest.get("done").is_some_and(truthy) && !done.get(&key).is_some_and(truthy) {
+            done.insert(key, json!(1));
+            let updated = plus_one_or_zero(counters.get("dq"));
+            counters.insert("dq".into(), updated);
+            if let Some(monthly) = monthly.as_mut() {
+                monthly.insert("n".into(), increment_number(monthly.get("n")));
+            }
+            news += 1;
+            changed = true;
+        }
+    }
+
+    let all_done = quests.iter().all(|quest| {
+        quest.get("done").is_some_and(truthy)
+            || quest
+                .get("slot")
+                .and_then(Value::as_u64)
+                .is_some_and(|slot| done.get(&slot.to_string()).is_some_and(truthy))
+    });
+    if all_done && !dq.get("all").is_some_and(truthy) {
+        dq.insert("all".into(), json!(1));
+        counters.insert("dqd".into(), plus_one_or_zero(counters.get("dqd")));
+        changed = true;
+    }
+    dq.insert("done".into(), Value::Object(done));
+    dq.insert("got".into(), Value::Object(got));
+
+    let mut medal = false;
+    if let Some(monthly) = monthly.as_mut() {
+        if !monthly.get("done").is_some_and(truthy)
+            && number(monthly.get("n")) >= number(monthly.get("goal"))
+        {
+            monthly.insert("done".into(), json!(1));
+            counters.insert("mon".into(), plus_one_or_zero(counters.get("mon")));
+            let reward = input.get("monthGems").cloned().unwrap_or_else(|| json!(60));
+            gems = js_add(&gems, &reward);
+            let current = counters
+                .get("gem")
+                .filter(|value| truthy(value))
+                .cloned()
+                .unwrap_or_else(|| json!(0));
+            counters.insert("gem".into(), js_add(&current, &reward));
+            medal = true;
+            changed = true;
+        }
+    }
+
+    json!({
+        "dq":Value::Object(dq),
+        "c":Value::Object(counters),
+        "mc":monthly.map(Value::Object).unwrap_or(Value::Null),
+        "g":gems,
+        "news":news,
+        "medal":medal,
+        "changed":changed
+    })
+}
+
+pub fn claim_daily_quest(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let Some(slot) = input.get("slot").and_then(Value::as_u64) else {
+        return json!({"claimed":false,"gems":0});
+    };
+    let quests = input
+        .get("quests")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let Some(quest) = quests
+        .iter()
+        .find(|quest| quest.get("slot").and_then(Value::as_u64) == Some(slot))
+    else {
+        return json!({"claimed":false,"gems":0});
+    };
+    if !quest.get("done").is_some_and(truthy) {
+        return json!({"claimed":false,"gems":0});
+    }
+
+    let mut dq = state_object(state, "dq");
+    let mut got = dq
+        .get("got")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let key = slot.to_string();
+    if got.get(&key).is_some_and(truthy) {
+        return json!({"claimed":false,"gems":0});
+    }
+    let reward = quest.get("gems").cloned().unwrap_or_else(|| json!(0));
+    got.insert(key, json!(1));
+    dq.insert("got".into(), Value::Object(got));
+    let mut counters = state_object(state, "c");
+    counters.insert("chest".into(), plus_one_or_zero(counters.get("chest")));
+    let current = counters
+        .get("gem")
+        .filter(|value| truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    counters.insert("gem".into(), js_add(&current, &reward));
+    let gems = js_add(&state.get("g").cloned().unwrap_or(Value::Null), &reward);
+    json!({"claimed":true,"gems":reward,"dq":Value::Object(dq),"c":Value::Object(counters),"g":gems})
+}
+
 pub fn rank_exercises(input: &Value) -> Value {
     let course_id = &input["courseId"];
     let bank = &input["bank"];
@@ -2025,8 +7283,56 @@ fn output_json(value: &Value) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
+    output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn lesson_models_json(pointer: u32, length: u32) -> u64 {
     output_json(&lesson_models(&input_json(pointer, length)))
+}
+
+pub fn weak_topics(input: &Value) -> Value {
+    let Some(topics) = input.get("topics").and_then(Value::as_array) else {
+        return Value::Array(Vec::new());
+    };
+    let limit = input
+        .get("limit")
+        .map(|value| number(Some(value)))
+        .unwrap_or(5.0);
+    let filtered = topics
+        .iter()
+        .filter(|topic| {
+            field_number(topic, "priority") >= 0.36 && field_number(topic, "evidence") >= 3.0
+        })
+        .collect::<Vec<_>>();
+    let end = if limit.is_nan() || limit == 0.0 {
+        0
+    } else if limit.is_sign_negative() {
+        (filtered.len() as f64 + limit.trunc()).clamp(0.0, filtered.len() as f64) as usize
+    } else {
+        limit.min(filtered.len() as f64).trunc() as usize
+    };
+    Value::Array(filtered.into_iter().take(end).cloned().collect())
+}
+
+pub fn due_topics(input: &Value) -> Value {
+    let Some(topics) = input.get("topics").and_then(Value::as_array) else {
+        return Value::Array(Vec::new());
+    };
+    Value::Array(
+        topics
+            .iter()
+            .filter(|topic| {
+                topic.get("due").is_some_and(truthy)
+                    && field_number(topic, "priority") < 0.36
+                    && field_number(topic, "evidence") >= 3.0
+            })
+            .cloned()
+            .collect(),
+    )
 }
 
 #[no_mangle]
@@ -2034,6 +7340,20 @@ pub unsafe extern "C" fn lesson_models_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn build_topics_json(pointer: u32, length: u32) -> u64 {
     output_json(&build_topics(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn weak_topics_json(pointer: u32, length: u32) -> u64 {
+    output_json(&weak_topics(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn due_topics_json(pointer: u32, length: u32) -> u64 {
+    output_json(&due_topics(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -2060,6 +7380,20 @@ pub unsafe extern "C" fn apply_learning_event_json(pointer: u32, length: u32) ->
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn build_learning_event_json(pointer: u32, length: u32) -> u64 {
+    output_json(&build_learning_event(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn trim_learning_history_json(pointer: u32, length: u32) -> u64 {
+    output_json(&trim_learning_history(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn rebuild_learning_rollups_json(pointer: u32, length: u32) -> u64 {
     output_json(&rebuild_learning_rollups(&input_json(pointer, length)))
 }
@@ -2081,8 +7415,202 @@ pub unsafe extern "C" fn grade_exercise_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn normalize_code_output_json(pointer: u32, length: u32) -> u64 {
+    output_json(&json!(normalize_code_output(&input_json(pointer, length))))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn fresh_theory_card_json(pointer: u32, length: u32) -> u64 {
+    let _ = input_json(pointer, length);
+    output_json(&fresh_theory_card())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn theory_card_json(pointer: u32, length: u32) -> u64 {
+    output_json(&theory_card(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn review_theory_card_json(pointer: u32, length: u32) -> u64 {
+    output_json(&review_theory_card(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn build_theory_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&build_theory_session(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn count_theory_json(pointer: u32, length: u32) -> u64 {
+    output_json(&count_theory(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn select_adaptive_exercise_json(pointer: u32, length: u32) -> u64 {
+    output_json(&select_adaptive_exercise(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn achievement_stats_json(pointer: u32, length: u32) -> u64 {
+    output_json(&achievement_stats(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn initialize_local_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&initialize_local_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn achievement_condition_json(pointer: u32, length: u32) -> u64 {
+    output_json(&achievement_condition(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn evaluate_achievements_json(pointer: u32, length: u32) -> u64 {
+    output_json(&evaluate_achievements(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn coach_facts_json(pointer: u32, length: u32) -> u64 {
+    output_json(&coach_facts(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn local_study_plan_json(pointer: u32, length: u32) -> u64 {
+    output_json(&local_study_plan(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn rollover_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&rollover_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn migrate_xp_history_json(pointer: u32, length: u32) -> u64 {
+    output_json(&migrate_xp_history(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn matches_code_output_json(pointer: u32, length: u32) -> u64 {
+    let input = input_json(pointer, length);
+    output_json(&json!(matches_code_output(
+        input.get("output").unwrap_or(&Value::Null),
+        input.get("expected").unwrap_or(&Value::Null)
+    )))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn course_reports_json(pointer: u32, length: u32) -> u64 {
     output_json(&course_reports(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn course_outline_json(pointer: u32, length: u32) -> u64 {
+    output_json(&course_outline(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn arrange_exercises_json(pointer: u32, length: u32) -> u64 {
+    output_json(&arrange_exercises(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn interleave_challenges_json(pointer: u32, length: u32) -> u64 {
+    output_json(&interleave_challenges(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn daily_challenge_ids_json(pointer: u32, length: u32) -> u64 {
+    output_json(&daily_challenge_ids(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn daily_quests_json(pointer: u32, length: u32) -> u64 {
+    output_json(&daily_quests(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn sync_daily_quests_json(pointer: u32, length: u32) -> u64 {
+    output_json(&sync_daily_quests(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn claim_daily_quest_json(pointer: u32, length: u32) -> u64 {
+    output_json(&claim_daily_quest(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn gain_xp_json(pointer: u32, length: u32) -> u64 {
+    output_json(&gain_xp(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn gain_gems_json(pointer: u32, length: u32) -> u64 {
+    output_json(&gain_gems(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn track_progress_json(pointer: u32, length: u32) -> u64 {
+    output_json(&track_progress(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn ensure_battle_pass_json(pointer: u32, length: u32) -> u64 {
+    output_json(&ensure_battle_pass(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -2104,6 +7632,368 @@ pub unsafe extern "C" fn build_weakness_plan_json(pointer: u32, length: u32) -> 
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn rank_exercises_json(pointer: u32, length: u32) -> u64 {
     output_json(&rank_exercises(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn score_config_json(pointer: u32, length: u32) -> u64 {
+    let _ = input_json(pointer, length);
+    output_json(&score_config())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_app_shell_json(pointer: u32, length: u32) -> u64 {
+    let _ = input_json(pointer, length);
+    output_json(&render_app_shell())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_stats_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_stats(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_banner_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_banner(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_quests_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_quests(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_league_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_league(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_path_pop_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_path_pop(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_path_skip_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_path_skip(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_quiz_question_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_quiz_question(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_quiz_feedback_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_quiz_feedback(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_quiz_finish_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_quiz_finish(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_theory_card_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_theory_card(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_theory_end_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_theory_end(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_skip_intro_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_skip_intro(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_path_unit_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_path_unit(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_next_stage_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_next_stage(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_previous_stage_json(pointer: u32, length: u32) -> u64 {
+    let input = input_json(pointer, length);
+    output_json(&render_previous_stage(
+        input.get("stage").unwrap_or(&Value::Null),
+    ))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_practice_home_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_practice_home(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_challenges_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_challenges(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_achievements_shell_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_achievements_shell(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_achievement_results_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_achievement_results(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_settings_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_settings(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_guide_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_guide(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_guide_body_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_guide_body(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_profile_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_profile(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_profile_people_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_profile_people(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_profile_editor_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_profile_editor(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_shop_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_shop(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_leagues_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_leagues(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_league_group_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_league_group(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_league_board_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_league_board(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_clans_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_clans(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_clan_chat_shell_json(_pointer: u32, _length: u32) -> u64 {
+    output_json(&render_clan_chat_shell())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_clan_chat_messages_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_clan_chat_messages(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_clan_war_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_clan_war(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_duel_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_duel(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_onboarding_step_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_onboarding_step(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_intro_shell_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_intro_shell(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_intro_dots_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_intro_dots(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_league_result_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_league_result(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_score_scene_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_score_scene(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_score_overlay_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_score_overlay(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_gate_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_gate(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_landing_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_landing(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_landing_google_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_landing_google(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_player_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_player(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn score_cost_json(pointer: u32, length: u32) -> u64 {
+    output_json(&score_cost(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn score_level_json(pointer: u32, length: u32) -> u64 {
+    output_json(&score_level(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
+    output_json(&update_score(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn pick_questions_json(pointer: u32, length: u32) -> u64 {
+    output_json(&pick_questions(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn section_skip_plan_json(pointer: u32, length: u32) -> u64 {
+    output_json(&section_skip_plan(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -2135,16 +8025,567 @@ pub unsafe extern "C" fn normalize(pointer: u32, length: u32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_learning_event, bkt_update, days_until_recall, lesson_models, lesson_statistics,
-        next_half_life, normalize_answer, recall_at,
+        achievement_condition, achievement_stats, apply_learning_event, arrange_exercises,
+        bkt_update, build_learning_event, build_theory_session, claim_daily_quest, coach_facts,
+        count_theory, course_outline, daily_challenge_ids, daily_quests, days_until_recall,
+        due_topics, ensure_battle_pass, evaluate_achievements, fresh_theory_card, gain_gems,
+        gain_xp, initialize_local_state, interleave_challenges, lesson_models, lesson_statistics,
+        local_study_plan, matches_code_output, migrate_xp_history, next_half_life,
+        normalize_answer, normalize_code_output, pick_questions, recall_at,
+        render_achievement_results, render_achievements_shell, render_app_shell, render_banner,
+        render_challenges, render_duel, render_league, render_next_stage, render_path_pop,
+        render_intro_dots, render_intro_shell, render_league_result, render_onboarding_step,
+        render_path_skip, render_path_unit, render_practice_home, render_previous_stage,
+        render_quests, render_quiz_feedback, render_quiz_finish, render_quiz_question,
+        render_score_overlay, render_score_scene, render_skip_intro, render_stats,
+        render_theory_card, render_theory_end, review_theory_card, rollover_state, score_level,
+        section_skip_plan, select_adaptive_exercise, sync_daily_quests, theory_card, track_progress,
+        trim_learning_history, update_score, weak_topics,
     };
-    use serde_json::json;
+    use serde_json::{json, Value};
+    use std::collections::HashSet;
+
+    #[test]
+    fn normalizes_learning_events_and_caps_the_local_history() {
+        let event = build_learning_event(&json!({
+            "kind":"answer",
+            "eventId":"event-1",
+            "at":123,
+            "courseId":"c".repeat(181),
+            "lessonId":"lesson",
+            "unitNumber":"0",
+            "sectionNumber":"2",
+            "sessionId":"session",
+            "exerciseId":"exercise",
+            "correct":false,
+            "attemptNo":"0",
+            "responseMs":700_000,
+            "mode":"unknown",
+            "type":"mc",
+            "answerText":"must not persist"
+        }));
+        assert_eq!(event["courseId"].as_str().unwrap().len(), 180);
+        assert_eq!(event["unitNumber"], Value::Null);
+        assert_eq!(event["sectionNumber"], 2.0);
+        assert_eq!(event["attemptNo"], 1.0);
+        assert_eq!(event["responseMs"], 600_000.0);
+        assert_eq!(event["mode"], "lesson");
+        assert!(event.get("answerText").is_none());
+        let hint = build_learning_event(&json!({
+            "kind":"hint","eventId":"hint-1","at":124,
+            "courseId":"math","lessonId":"lesson","sessionId":"session"
+        }));
+        assert_eq!(hint["kind"], "hint");
+        assert!(hint.get("unitNumber").is_none());
+        let completion = build_learning_event(&json!({
+            "kind":"lesson_completed","eventId":"complete-1","at":125,
+            "courseId":"math","lessonId":"lesson","questionCount":-2,
+            "firstTryCorrect":"3","accuracy":120,"durationMs":-5,"mode":"practice"
+        }));
+        assert_eq!(completion["questionCount"], 0.0);
+        assert_eq!(completion["firstTryCorrect"], 3.0);
+        assert_eq!(completion["accuracy"], 100.0);
+        assert_eq!(completion["durationMs"], 0.0);
+        assert_eq!(completion["mode"], "practice");
+        assert_eq!(
+            build_learning_event(&json!({"kind":"hint","courseId":"c"})),
+            Value::Null
+        );
+
+        let events = (0..5_001).map(|id| json!(id)).collect::<Vec<_>>();
+        let trimmed = trim_learning_history(&json!({"events":events}));
+        assert_eq!(trimmed.as_array().unwrap().len(), 5_000);
+        assert_eq!(trimmed[0], 1);
+        assert_eq!(trimmed[4_999], 5_000);
+    }
+
+    #[test]
+    fn filters_weak_and_due_topics_with_legacy_thresholds_and_limits() {
+        let topics = json!([
+            {"id":"weak","priority":0.36,"evidence":3},
+            {"id":"strong","priority":0.35,"evidence":3,"due":true},
+            {"id":"not-due","priority":0.2,"evidence":3,"due":false},
+            {"id":"little-evidence","priority":0.9,"evidence":2}
+        ]);
+        assert_eq!(
+            weak_topics(&json!({"topics":topics,"limit":1})),
+            json!([{"id":"weak","priority":0.36,"evidence":3}])
+        );
+        assert_eq!(weak_topics(&json!({"topics":topics,"limit":-1})), json!([]));
+        assert_eq!(
+            due_topics(&json!({"topics":topics})),
+            json!([{"id":"strong","priority":0.35,"evidence":3,"due":true}])
+        );
+    }
 
     #[test]
     fn matches_the_javascript_answer_normalizer() {
         assert_eq!(normalize_answer(" 3 · X² + 1.0 "), "3x^2+10");
         assert_eq!(normalize_answer("A\tB\nX³+Y⁴"), "abx^3+y^4");
         assert_eq!(normalize_answer("\u{0085}A\u{0085}"), "\u{0085}a\u{0085}");
+    }
+
+    #[test]
+    fn initializes_local_state_defaults_and_overlays_saved_fields() {
+        let migrated = initialize_local_state(&json!({
+            "serialized":r#"{"xp":42,"c":{"les":3},"learning":{"version":3},"custom":true}"#,
+            "now":1234
+        }));
+        assert_eq!(migrated["state"]["xp"], 42);
+        assert_eq!(migrated["state"]["c"]["les"], 3);
+        assert_eq!(migrated["state"]["learning"]["version"], 3);
+        assert_eq!(migrated["state"]["learning"]["events"], Value::Null);
+        assert_eq!(migrated["state"]["custom"], true);
+        assert_eq!(migrated["state"]["since"], 1234);
+        assert_eq!(migrated["invalidSerialized"], false);
+
+        let existing_since = initialize_local_state(&json!({
+            "serialized":r#"{"since":9876}"#,
+            "now":1234
+        }));
+        assert_eq!(existing_since["state"]["since"], 9876);
+
+        let invalid = initialize_local_state(&json!({"serialized":"{","now":1234}));
+        assert_eq!(invalid["state"]["xp"], 0);
+        assert_eq!(invalid["state"]["since"], 1234);
+        assert_eq!(invalid["invalidSerialized"], true);
+    }
+
+    #[test]
+    fn syncs_daily_quest_completion_monthly_medal_and_claims_idempotently() {
+        let quests = json!([
+            {"slot":0,"done":true},
+            {"slot":1,"done":true},
+            {"slot":2,"done":true}
+        ]);
+        let synced = sync_daily_quests(&json!({
+            "state":{
+                "dq":{"done":{},"got":{}},
+                "c":{"dq":0,"dqd":0,"mon":0,"gem":8},
+                "mc":{"n":0,"goal":3,"done":0},
+                "g":8
+            },
+            "quests":quests,
+            "monthGems":60
+        }));
+        assert_eq!(synced["news"], 3);
+        assert_eq!(synced["medal"], true);
+        assert_eq!(synced["dq"]["all"], 1);
+        assert_eq!(synced["c"]["dq"], json!(3.0));
+        assert_eq!(synced["c"]["dqd"], json!(1.0));
+        assert_eq!(synced["c"]["mon"], json!(1.0));
+        assert_eq!(synced["c"]["gem"], json!(68.0));
+        assert_eq!(synced["g"], json!(68.0));
+        assert_eq!(synced["mc"]["n"], json!(3.0));
+
+        let repeated = sync_daily_quests(&json!({
+            "state":{
+                "dq":synced["dq"],
+                "c":synced["c"],
+                "mc":synced["mc"],
+                "g":synced["g"]
+            },
+            "quests":quests,
+            "monthGems":60
+        }));
+        assert_eq!(repeated["news"], 0);
+        assert_eq!(repeated["medal"], false);
+        assert_eq!(repeated["changed"], false);
+
+        let claim_input = json!({
+            "state":{"dq":{"done":{"2":1},"got":{}},"c":{"chest":1,"gem":8},"g":20},
+            "quests":[{"slot":2,"done":true,"gems":40}],
+            "slot":2
+        });
+        let claimed = claim_daily_quest(&claim_input);
+        assert_eq!(claimed["claimed"], true);
+        assert_eq!(claimed["gems"], 40);
+        assert_eq!(claimed["c"]["chest"], json!(2.0));
+        assert_eq!(claimed["c"]["gem"], json!(48.0));
+        assert_eq!(claimed["g"], json!(60.0));
+        let duplicate = claim_daily_quest(&json!({
+            "state":{"dq":claimed["dq"],"c":claimed["c"],"g":claimed["g"]},
+            "quests":[{"slot":2,"done":true,"gems":40}],
+            "slot":2
+        }));
+        assert_eq!(duplicate["claimed"], false);
+    }
+
+    #[test]
+    fn applies_xp_and_gem_rewards_to_local_state() {
+        let xp = gain_xp(&json!({
+            "state":{"xp":10,"wk":4,"xt":2,"xh":{"2026-01-01":5}},
+            "amount":3.5,
+            "day":"2026-01-01"
+        }));
+        assert_eq!(xp["xp"], json!(13.5));
+        assert_eq!(xp["wk"], json!(7.5));
+        assert_eq!(xp["xt"], json!(5.5));
+        assert_eq!(xp["xh"]["2026-01-01"], json!(8.5));
+
+        let gems = gain_gems(&json!({
+            "state":{"g":100,"c":{"gem":12}},
+            "amount":5
+        }));
+        assert_eq!(gems["g"], json!(105.0));
+        assert_eq!(gems["gem"], json!(17.0));
+    }
+
+    #[test]
+    fn keeps_or_resets_the_monthly_battle_pass() {
+        let current = ensure_battle_pass(&json!({
+            "pass":{"m":"2026-12","base":10,"prem":1,"got":{"g1":1}},
+            "month":"2026-12",
+            "xp":50
+        }));
+        assert_eq!(current["reset"], false);
+        assert_eq!(current["pass"]["base"], 10);
+        assert_eq!(current["pass"]["got"]["g1"], 1);
+
+        let next = ensure_battle_pass(&json!({
+            "pass":{"m":"2026-12","base":10,"prem":1,"got":{"g1":1}},
+            "month":"2027-01",
+            "xp":50
+        }));
+        assert_eq!(next["reset"], true);
+        assert_eq!(next["pass"]["m"], "2027-01");
+        assert_eq!(next["pass"]["base"], 50);
+        assert_eq!(next["pass"]["prem"], 0);
+        assert_eq!(next["pass"]["got"], json!({}));
+    }
+
+    #[test]
+    fn normalizes_and_matches_code_output_like_javascript() {
+        assert_eq!(
+            normalize_code_output(&json!(" \u{feff}Hola  \r\nmundo\t\n")),
+            "Hola\nmundo"
+        );
+        assert_eq!(normalize_code_output(&json!(null)), "");
+        assert!(matches_code_output(&json!(" 42 \r\n"), &json!("42")));
+        assert!(matches_code_output(
+            &json!("Ingresa un número: 42\n"),
+            &json!("42")
+        ));
+        assert!(matches_code_output(&json!("¿Cuánto? 42"), &json!("42")));
+        assert!(!matches_code_output(
+            &json!("El resultado es 42"),
+            &json!("42")
+        ));
+        assert!(!matches_code_output(&json!("prompt: "), &json!("")));
+    }
+
+    #[test]
+    fn aggregates_achievement_metrics_like_the_client() {
+        let stats = achievement_stats(&json!({
+            "state":{
+                "eggs":{"a":true,"b":true},
+                "c":{"les":4,"gem":12,"sec":3599,"dawn":0},
+                "xp":900,
+                "bs":8,
+                "s":5,
+                "wr":{"week-a":0,"week-b":2,"week-c":4,"week-d":5},
+                "ach":{"one":1,"two":2}
+            },
+            "leagueIndex":3
+        }));
+        assert_eq!(stats["egg"], 2);
+        assert_eq!(stats["les"], 4);
+        assert_eq!(stats["xp"], 900);
+        assert_eq!(stats["bs"], 8.0);
+        assert_eq!(stats["top5"], 3);
+        assert_eq!(stats["top3"], 2);
+        assert_eq!(stats["top1"], 1);
+        assert_eq!(stats["gem"], 12);
+        assert_eq!(stats["min"], 59.0);
+        assert_eq!(stats["dawn"], 0);
+        assert_eq!(stats["ach"], 2);
+        assert_eq!(stats["lg"], 3);
+    }
+
+    #[test]
+    fn evaluates_achievement_rules_against_state_and_local_event_context() {
+        let input = json!({
+            "rule": {
+                "all": [
+                    {"path":"c.t_mc","gte":1},
+                    {"path":"seen.practice","truthy":true}
+                ]
+            },
+            "state":{"c":{"t_mc":1},"seen":{"practice":1}},
+            "achievementCount":12
+        });
+        assert_eq!(achievement_condition(&input), json!(true));
+
+        let dated = json!({
+            "rule":{"event":"lesson","month":3,"day":14,"hour":0,"minuteLt":10},
+            "context":{"ev":"lesson","month":3,"day":14,"hour":0,"minute":9}
+        });
+        assert_eq!(achievement_condition(&dated), json!(true));
+        let wrong_local_date = json!({
+            "rule":{"event":"lesson","month":3,"day":14},
+            "context":{"ev":"lesson","month":3,"day":15}
+        });
+        assert_eq!(achievement_condition(&wrong_local_date), json!(false));
+        let all_but_one = json!({
+            "rule":{"path":"ach","keysGte":"allButOne"},
+            "state":{"ach":{"a":1,"b":1}},
+            "achievementCount":3
+        });
+        assert_eq!(achievement_condition(&all_but_one), json!(true));
+    }
+
+    #[test]
+    fn unlocks_achievements_and_rechecks_after_gem_rewards() {
+        let output = evaluate_achievements(&json!({
+            "state":{"xp":10,"g":0,"ach":{},"c":{"gem":5},"eggs":{},"wr":{},"dc":{}},
+            "achievements":[
+                {"id":"xp-10","key":"xp","n":10,"d":0},
+                {"id":"gem-10","key":"gem","n":10,"d":0},
+                {"id":"xp-20","key":"xp","n":20,"d":0}
+            ],
+            "gems":[5,10,20,40,75,150],
+            "context":{},
+            "achievementCount":3,
+            "leagueIndex":0,
+            "now":1234
+        }));
+        assert_eq!(output["fresh"], json!(["xp-10", "gem-10"]));
+        assert_eq!(output["ach"]["xp-10"], 1234);
+        assert_eq!(output["ach"]["gem-10"], 1234);
+        assert_eq!(output["g"], 10.0);
+        assert_eq!(output["gem"], 15.0);
+    }
+
+    #[test]
+    fn updates_answer_and_general_progress_counters_in_rust() {
+        let first = track_progress(&json!({
+            "action":"right","type":"mc","tries":0,"ms":1000,
+            "state":{"c":{},"dc":{},"cmb":2}
+        }));
+        assert_eq!(first["result"], json!({"bonus":3.0,"combo":3.0}));
+        assert_eq!(first["state"]["c"]["ok"], 1.0);
+        assert_eq!(first["state"]["dc"]["ft"], 1.0);
+        assert_eq!(first["state"]["c"]["blink"], 1.0);
+        assert_eq!(first["state"]["dc"]["mxc"], 3.0);
+
+        let retried = track_progress(&json!({
+            "action":"right","type":"type","tries":3,"ms":1000,
+            "state":first["state"]
+        }));
+        assert_eq!(retried["state"]["c"]["retry"], 1.0);
+        assert_eq!(retried["state"]["c"]["stub"], 1.0);
+        assert_eq!(retried["state"]["dc"]["fast"], 1.0);
+
+        let wrong = track_progress(&json!({
+            "action":"wrong","hp":0,"state":retried["state"]
+        }));
+        assert_eq!(wrong["state"]["c"]["bad"], 1.0);
+        assert_eq!(wrong["state"]["c"]["zero"], 1.0);
+        assert_eq!(wrong["state"]["cmb"], 0);
+
+        let asked = track_progress(&json!({"action":"ask","state":wrong["state"]}));
+        assert_eq!(asked["state"]["c"]["ai"], 1.0);
+        assert_eq!(asked["state"]["dc"]["ai"], 1.0);
+        assert_eq!(asked["state"]["la"], 1.0);
+
+        let viewed = track_progress(&json!({"action":"view","view":"practice","state":{}}));
+        assert_eq!(viewed["state"]["seen"]["practice"], 1);
+        assert_eq!(viewed["changed"], true);
+        let repeated_view =
+            track_progress(&json!({"action":"view","view":"practice","state":viewed["state"]}));
+        assert_eq!(repeated_view["changed"], false);
+    }
+
+    #[test]
+    fn converts_and_reviews_theory_cards() {
+        assert_eq!(
+            theory_card(&json!({
+                "t":"mc","q":" ¿Cuánto es 2+2? ","o":["3","4"],"a":1,"why":" Suma. "
+            })),
+            json!({"front":"¿Cuánto es 2+2?","answer":"4","why":"Suma."})
+        );
+        assert_eq!(
+            theory_card(&json!({"t":"order","q":"Pasos","s":["uno",null,"tres"],"why":"Explica."})),
+            json!({"front":"Pasos","answer":"uno →  → tres","why":"Explica."})
+        );
+        assert_eq!(
+            theory_card(&json!({"t":"slide","q":"x","why":"y"})),
+            Value::Null
+        );
+
+        let now = 1_000_000.0;
+        let fresh = fresh_theory_card();
+        let first = review_theory_card(&json!({"card":fresh,"grade":3,"now":now}));
+        assert_eq!(first["ivl"], 1.0);
+        let second = review_theory_card(&json!({"card":first,"grade":3,"now":now}));
+        assert_eq!(second["ivl"], 3.0);
+        let lapse = review_theory_card(&json!({"card":second,"grade":1,"now":now}));
+        assert_eq!(lapse["n"], 0.0);
+        assert_eq!(lapse["lapses"], 1.0);
+        assert_eq!(lapse["due"], now + 10.0 * 60_000.0);
+    }
+
+    #[test]
+    fn schedules_due_theory_before_a_limited_number_of_new_cards() {
+        let now = 10.0 * 86_400_000.0;
+        let input = json!({
+            "course":{"id":"math","units":[{"id":"unit","nodes":[{"lessons":["a","b"]}]}]},
+            "bank":{
+                "a":[{"t":"type","q":"Question A","a":["Answer A"],"why":"Why A"}],
+                "b":[{"t":"type","q":"Question B","a":["Answer B"],"why":"Why B"}]
+            },
+            "events":[],
+            "completed":{"a":true,"b":true},
+            "weak":{"a":0.1,"b":0.8},
+            "cards":{"a:0":{"ef":2.3,"n":1,"ivl":3,"due":now-2.0*86_400_000.0,"lapses":0,"last":now-5.0*86_400_000.0}},
+            "now":now,
+            "size":3,
+            "maxNew":1
+        });
+        let session = build_theory_session(&input);
+        assert_eq!(session.as_array().unwrap().len(), 2);
+        assert_eq!(session[0]["id"], "a:0");
+        assert_eq!(session[1]["id"], "b:0");
+        assert_eq!(count_theory(&input), json!({"due":1,"fresh":1,"total":2}));
+    }
+
+    #[test]
+    fn selects_adaptive_exercises_without_repeating_questions_or_changing_language_kind() {
+        let input = json!({
+            "session":[
+                {"t":"mc","q":"current","_lessonId":"a"},
+                {"t":"type","q":"next","_lessonId":"a"}
+            ],
+            "exercises":[
+                {"t":"mc","q":"current","challengeId":"challenge"},
+                {"t":"mc","q":"choice"},
+                {"t":"type","q":"written"},
+                {"t":"code","q":"program"}
+            ],
+            "slot":0,
+            "level":2,
+            "randomSeed":0.0
+        });
+        assert_eq!(select_adaptive_exercise(&input), json!(2));
+
+        let no_better_match = json!({
+            "session":[{"t":"mc","q":"current"}],
+            "exercises":[{"t":"type","q":"written"}],
+            "slot":0,
+            "level":1,
+            "randomSeed":0.0
+        });
+        assert_eq!(select_adaptive_exercise(&no_better_match), Value::Null);
+    }
+
+    #[test]
+    fn coach_facts_are_aggregated_and_local_plan_uses_only_the_sanitized_payload() {
+        let facts = coach_facts(&json!({
+            "topics":[{
+                "title":"Límites","strength":0.45,"firstTryRate":0.62,"trend":-0.2,
+                "fluency":0.4,"due":true,"weakness":"errors","evidence":8,
+                "lessonIds":["private-lesson"],"responseText":"private-answer"
+            }],
+            "summary":{"retainedNow":0.9,"retainedIn7":0.75,"due":2},
+            "theory":{"due":1,"fresh":3}
+        }));
+        assert_eq!(facts["retainedNowPct"], 90.0);
+        assert_eq!(facts["retainedIn7DaysPct"], 75.0);
+        assert_eq!(
+            facts["topics"][0],
+            json!({
+                "topic":"Límites","strengthPct":45.0,"firstTryPct":62.0,"trend":"down",
+                "slowerThanUsual":true,"needsReview":true,"issue":"errors","answers":8
+            })
+        );
+        let encoded = facts.to_string();
+        assert!(!encoded.contains("private-lesson"));
+        assert!(!encoded.contains("private-answer"));
+        let plan = local_study_plan(&json!({
+            "topics":[
+                {"topic":"Límites","issue":"errors","strengthPct":45},
+                {"topic":"Derivadas","strengthPct":80}
+            ],
+            "theoryCardsDue":2,"theoryCardsNew":3,
+            "retainedNowPct":90,"retainedIn7DaysPct":75
+        }));
+        assert_eq!(
+            plan,
+            json!(
+                "• Empieza por «Límites»: fallas seguido al primer intento (dominas ~45 %).\n\
+             • Después, «Derivadas» (~80 %).\n\
+             • Repasa 2 tarjetas de teoría que ya tocan: son 3 minutos y fijan lo aprendido.\n\
+             • Si hoy no repasas, tu retención bajaría de ~90 % a ~75 % en una semana."
+            )
+        );
+    }
+
+    #[test]
+    fn rolls_local_daily_weekly_and_monthly_state_with_streak_protection() {
+        let input = json!({
+            "state":{
+                "bs":4,"s":7,"dt":"yesterday","last":"last-study-day","prot":2,
+                "wid":"old-week","mc":{"m":"2026-11","n":8,"goal":30,"done":true}
+            },
+            "today":"today","week":"new-week","month":"2026-12",
+            "daysInMonth":31,"gapDays":4,"maxHp":5
+        });
+        let result = rollover_state(&input);
+        assert_eq!(result["changed"], true);
+        assert_eq!(result["dayChanged"], true);
+        assert_eq!(result["patch"]["bs"], 7.0);
+        assert_eq!(result["patch"]["s"], 0);
+        assert_eq!(result["patch"].get("prot"), None);
+        assert_eq!(result["patch"]["dt"], "today");
+        assert_eq!(result["patch"]["hp"], 5);
+        assert_eq!(result["patch"]["dc"], json!({}));
+        assert_eq!(result["patch"]["dq"], json!({"done":{},"got":{}}));
+        assert_eq!(result["patch"]["wid"], "new-week");
+        assert_eq!(
+            result["patch"]["mc"],
+            json!({"m":"2026-12","n":0,"goal":31,"done":0})
+        );
+        assert_eq!(
+            result["medals"]["2026-11"],
+            json!({"n":8,"goal":30,"done":1})
+        );
+
+        let protected = rollover_state(&json!({
+            "state":{"s":7,"dt":"yesterday","last":"last-study-day","prot":3,"wid":"w","mc":{"m":"2026-12"}},
+            "today":"today","week":"w","month":"2026-12","daysInMonth":31,"gapDays":4,"maxHp":5
+        }));
+        assert_eq!(protected["patch"].get("s"), None);
+        assert_eq!(protected["patch"]["prot"], 0.0);
+        assert_eq!(protected["changed"], true);
+
+        let unchanged = rollover_state(&json!({
+            "state":{"s":7,"bs":5,"dt":"today","wid":"w","mc":{"m":"2026-12"}},
+            "today":"today","week":"w","month":"2026-12","daysInMonth":31,"maxHp":5
+        }));
+        assert_eq!(unchanged["changed"], false);
+        assert_eq!(unchanged["patch"]["bs"], 7.0);
+    }
+
+    #[test]
+    fn migrates_and_prunes_local_xp_history() {
+        let migrated = migrate_xp_history(&json!({
+            "state":{
+                "xt":12,
+                "xh":{"2026-01-01":4,"2026-12-30":0,"2026-12-31":7}
+            },
+            "today":"2026-12-30",
+            "cutoff":"2026-01-02"
+        }));
+        assert_eq!(migrated["history"], json!({"2026-12-30":12,"2026-12-31":7}));
+        assert_eq!(migrated["changed"], true);
+
+        let unchanged = migrate_xp_history(&json!({
+            "state":{"xt":12,"xh":{"2026-12-30":12}},
+            "today":"2026-12-30",
+            "cutoff":"2026-12-30"
+        }));
+        assert_eq!(unchanged["changed"], false);
+        assert_eq!(unchanged["history"], json!({"2026-12-30":12}));
     }
 
     #[test]
@@ -2218,5 +8659,529 @@ mod tests {
         assert_eq!(stats["firstTryAccuracy"], 100.0);
         assert_eq!(stats["averageResponseMs"], 1200.0);
         assert_eq!(stats["lastAt"].as_f64(), Some(10.0));
+    }
+
+    #[test]
+    fn extracts_course_lesson_metadata_in_stable_order() {
+        let outline = course_outline(&json!({
+            "course": {
+                "name":"Programa",
+                "units":[
+                    {"id":"u1","n":1,"section":2,"title":"Unidad","subjectId":"math",
+                     "nodes":[
+                        {"id":"node1","title":"Tema","lessons":["a","b"]},
+                        {"kind":"boss","lessonId":"boss-1"},
+                        {"kind":"intro","lessonId":"intro-1"},
+                        {"id":"node2","lessonId":"a"}
+                     ]}
+                ]
+            }
+        }));
+        assert_eq!(outline["lessonIds"], json!(["a", "b"]));
+        assert_eq!(outline["locations"][0]["title"], "Tema · Lección 1 de 2");
+        assert_eq!(outline["locations"][0]["subjectName"], "math");
+        assert_eq!(outline["locations"][0]["index"], 1);
+        assert_eq!(outline["locations"][1]["nodeLessonCount"], 2);
+    }
+
+    #[test]
+    fn arranges_practice_with_warmup_and_alternates_lessons() {
+        let arranged = arrange_exercises(&json!([
+            {"_lessonId":"a","_risk":0.9,"_why":"x","id":"a1"},
+            {"_lessonId":"a","_risk":0.8,"_why":"x","id":"a2"},
+            {"_lessonId":"b","_risk":0.6,"_why":"x","id":"b1"},
+            {"_lessonId":"c","_risk":0.2,"_why":"x","id":"c1"}
+        ]));
+        assert_eq!(
+            arranged
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["c1", "a1", "b1", "a2"]
+        );
+        assert!(arranged
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item.get("_risk").is_none() && item.get("_why").is_none()));
+    }
+
+    #[test]
+    fn interleaves_challenges_without_reordering_regular_exercises() {
+        let items = json!([
+            {"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},
+            {"id":"depth","challengeKind":"depth"},
+            {"id":"counter","challengeKind":"counterintuitive"}
+        ]);
+        let mut saw_one = false;
+        let mut saw_both = false;
+        for seed in (0..100).map(|i| f64::from(i) / 100.0) {
+            let output = interleave_challenges(&json!({"items":items,"randomSeed":seed}));
+            let rows = output.as_array().unwrap();
+            let regular = rows
+                .iter()
+                .filter(|item| item.get("challengeKind").is_none())
+                .map(|item| item["id"].as_str().unwrap())
+                .collect::<Vec<_>>();
+            let challenges = rows
+                .iter()
+                .filter(|item| item.get("challengeKind").is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(regular, ["a", "b", "c", "d"]);
+            assert!((1..=2).contains(&challenges.len()));
+            let positions = rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, item)| item.get("challengeKind").map(|_| index))
+                .collect::<Vec<_>>();
+            assert!(positions[0] > 0 && *positions.last().unwrap() < rows.len() - 1);
+            assert!(positions.len() < 2 || positions[1] - positions[0] > 1);
+            saw_one |= challenges.len() == 1;
+            saw_both |= challenges.len() == 2;
+        }
+
+        assert!(saw_one && saw_both);
+        let unchanged = json!([
+            {"id":"challenge","challengeKind":"depth"},
+            {"id":"regular"}
+        ]);
+        assert_eq!(
+            interleave_challenges(&json!({"items":unchanged,"randomSeed":0.4})),
+            unchanged
+        );
+    }
+
+    #[test]
+    fn selects_daily_challenges_with_the_legacy_seeded_order() {
+        let slots = json!([
+            ["xp", "time", "les", "ok", "ft", "ai", "prac", "order", "slide", "typed"],
+            [
+                "xp", "time", "combo", "les", "perf", "ok", "ft", "ai", "prac", "fast", "chain",
+                "order", "slide", "typed"
+            ],
+            [
+                "xp", "time", "combo", "les", "perf", "ok", "ft", "ai", "fast", "chain", "order",
+                "slide", "typed"
+            ]
+        ]);
+        assert_eq!(
+            daily_challenge_ids(&json!({"seed":"2026-12-31","slots":slots})),
+            json!(["xp", "prac", "time"])
+        );
+        assert_eq!(
+            daily_challenge_ids(&json!({
+                "seed":"2027-01-01",
+                "slots":[
+                    ["xp","time","les","ok","ft","ai","prac","order","slide","typed"],
+                    ["xp","time","combo","les","perf","ok","ft","ai","prac","fast","chain","order","slide","typed"],
+                    ["xp","time","combo","les","perf","ok","ft","ai","fast","chain","order","slide","typed"]
+                ]
+            })),
+            json!(["slide", "ai", "chain"])
+        );
+    }
+
+    #[test]
+    fn builds_daily_quest_cards_and_progress_in_rust() {
+        let output = daily_quests(&json!({
+            "seed":"2026-12-31",
+            "state":{
+                "xt":20,
+                "dc":{"prac":1,"sec":300},
+                "dq":{"done":{"0":1},"got":{}}
+            }
+        }));
+        let quests = output["quests"].as_array().unwrap();
+        assert_eq!(quests.len(), 3);
+        assert_eq!(
+            quests
+                .iter()
+                .map(|quest| quest["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["xp", "prac", "time"]
+        );
+        assert_eq!(quests[0]["text"], "Gana 20 EXP");
+        assert_eq!(quests[0]["done"], true);
+        assert_eq!(quests[1]["text"], "Completa 2 prácticas");
+        assert_eq!(quests[1]["shown"], 1.0);
+        assert_eq!(quests[1]["done"], false);
+        assert_eq!(quests[2]["shown"], 5.0);
+        assert_eq!(
+            quests
+                .iter()
+                .map(|quest| quest["gems"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [10, 20, 40]
+        );
+        assert_eq!(output["monthGems"], 60);
+    }
+
+    #[test]
+    fn calculates_score_levels_and_preserves_javascript_addition() {
+        assert_eq!(
+            score_level(&json!({"score":50})),
+            json!({"score":50,"lvl":2,"into":0,"need":60,"pct":0.0})
+        );
+        assert_eq!(score_level(&json!({"score":-2}))["lvl"], 1);
+        assert_eq!(score_level(&json!({"score":4_294_967_297_u64}))["score"], 1);
+        let updated = update_score(&json!({"score":49,"amount":10}));
+        assert_eq!(updated["score"].as_f64(), Some(59.0));
+        assert_eq!(updated["before"], 1);
+        assert_eq!(updated["after"], 2);
+        assert_eq!(
+            update_score(&json!({"score":"5","amount":10}))["score"],
+            "510"
+        );
+    }
+
+    #[test]
+    fn picks_questions_without_repeated_question_ids() {
+        let picked = pick_questions(&json!({
+            "questions":[
+                {"q":"same","id":1},
+                {"q":"same","id":2},
+                {"q":"other","id":3},
+                {"q":"third","id":4}
+            ],
+            "limit":2,
+            "randomSeed":0
+        }));
+        let picked = picked.as_array().unwrap();
+        assert_eq!(picked.len(), 2);
+        assert_ne!(picked[0]["q"], picked[1]["q"]);
+    }
+
+    #[test]
+    fn plans_section_skip_questions_across_nonempty_pools() {
+        let plan = section_skip_plan(&json!({
+            "pools":[
+                [{"q":"a1"},{"q":"a2"},{"q":"shared"}],
+                [{"q":"b1"},{"q":"shared"},{"q":"b2"}],
+                [{"q":"c1"},{"q":"c2"}]
+            ],
+            "randomSeed":0
+        }));
+        let questions = plan["list"].as_array().unwrap();
+        let ids = questions
+            .iter()
+            .map(|question| question["q"].as_str().unwrap())
+            .collect::<HashSet<_>>();
+        assert_eq!(plan["N"], 7);
+        assert_eq!(questions.len(), 7);
+        assert_eq!(ids.len(), 7);
+        assert_eq!(plan["maxWrong"], 1);
+        assert_eq!(
+            section_skip_plan(&json!({"pools":[],"randomSeed":0})),
+            json!({"list":[],"N":0,"maxWrong":1})
+        );
+    }
+
+    #[test]
+    fn renders_the_application_shell_with_all_view_mount_points() {
+        let shell = render_app_shell();
+        let shell = shell.as_str().unwrap();
+        for id in [
+            "app",
+            "view-learn",
+            "view-practice",
+            "view-leagues",
+            "view-challenges",
+            "view-achievements",
+            "view-profile",
+            "view-clans",
+            "view-player",
+            "view-shop",
+            "view-settings",
+            "view-guide",
+            "lesson",
+            "tutor",
+            "toasts",
+            "done",
+        ] {
+            assert!(shell.contains(&format!("id=\"{id}\"")));
+        }
+    }
+
+    #[test]
+    fn renders_quiz_theory_and_section_skip_templates_safely() {
+        let question = render_quiz_question(&json!({
+            "total":8,"done":3,"title":"<Quiz>","question":"<prompt>",
+            "bullHtml":"<svg></svg>"
+        }));
+        let question = question.as_str().unwrap();
+        assert!(question.contains("width:38%"));
+        assert!(question.contains("&lt;Quiz&gt;"));
+        assert!(question.contains("&lt;prompt&gt;"));
+        assert!(question.contains("<svg></svg>"));
+
+        let feedback = render_quiz_feedback(&json!({
+            "correct":false,"why":"<unsafe>"
+        }));
+        assert!(feedback.as_str().unwrap().contains("&lt;unsafe&gt;"));
+        assert!(render_quiz_finish(&json!({"bullHtml":"<svg></svg>"}))
+            .as_str()
+            .unwrap()
+            .contains("<svg></svg>"));
+
+        let theory = render_theory_card(&json!({
+            "total":2,"done":1,"shown":true,"question":"<question>",
+            "answer":"<answer>","why":"reason",
+            "grades":[{"g":1,"label":"Again","hint":"<soon>"}]
+        }));
+        let theory = theory.as_str().unwrap();
+        assert!(theory.contains("&lt;question&gt;"));
+        assert!(theory.contains("&lt;answer&gt;"));
+        assert!(theory.contains("data-g=\"1\""));
+        assert!(theory.contains("&lt;soon&gt;"));
+        assert!(render_theory_end(&json!({"total":1,"repeated":1}))
+            .as_str()
+            .unwrap()
+            .contains("Repasaste 1 tarjeta. 1 volverán pronto."));
+
+        let skip = render_skip_intro(&json!({
+            "name":"Unidad <two>","total":4,"maxWrong":2,
+            "bullHtml":"<svg></svg>"
+        }));
+        let skip = skip.as_str().unwrap();
+        assert!(skip.contains("Unidad &lt;two&gt;"));
+        assert!(skip.contains("máximo 2 errores"));
+        assert!(skip.contains("<svg></svg>"));
+    }
+
+    #[test]
+    fn renders_duel_lobby_and_play_state_with_escaped_values() {
+        assert!(render_duel(&json!({"view":"loading"}))
+            .as_str()
+            .unwrap()
+            .contains("Cargando duelos"));
+        assert!(render_duel(&json!({"view":"error","message":"<offline>"}))
+            .as_str()
+            .unwrap()
+            .contains("&lt;offline&gt;"));
+
+        let lobby = render_duel(&json!({
+            "current":{"incoming":[{"id":"invite\"&","from":"<rival>","courseId":"math","tier":2}]},
+            "programs":[{
+                "id":"math","name":"<math>","badge":"📘",
+                "tiers":[{"tier":1,"label":"Base"},{"tier":2,"label":"<medio>"}]
+            }],
+            "programId":"math","tier":2,"message":"<error>","pick":true,
+            "friends":[{"id":"friend","name":"<friend>","initial":"<","avatarColor":30}]
+        }));
+        let lobby = lobby.as_str().unwrap();
+        assert!(lobby.contains("data-id=\"invite&quot;&amp;\""));
+        assert!(lobby.contains("<b>&lt;rival&gt;</b> te reta · &lt;math&gt; · Medio"));
+        assert!(lobby.contains("&lt;medio&gt;"));
+        assert!(lobby.contains("&lt;friend&gt;"));
+
+        let active = render_duel(&json!({
+            "programs":[{"id":"math","name":"Math"}],"serverNow":100,
+            "message":"<wrong>",
+            "duel":{
+                "id":"d","state":"active","phase":"play","courseId":"math",
+                "tier":1,"round":1,"rounds":{"base":3,"history":[]},
+                "you":{"score":1},"opponent":{"name":"<rival>","score":0},
+                "lockedUntil":200,"endsAt":500,"attemptsLeft":2,
+                "problem":{"kind":"number","prompt":"<x>","hint":"<hint>"}
+            }
+        }));
+        let active = active.as_str().unwrap();
+        assert!(active.contains("&lt;rival&gt;"));
+        assert!(active.contains("inputmode=\"decimal\""));
+        assert!(active.contains("ESPERA…"));
+        assert!(active.contains("&lt;wrong&gt;"));
+        assert!(active.contains("data-a=\"forfeit\" data-id=\"d\""));
+    }
+
+    #[test]
+    fn renders_sidebar_and_banner_markup_with_escaped_dynamic_text() {
+        let stats = render_stats(&json!({
+            "badge":"<img src=x>",
+            "level":3,
+            "streak":2,
+            "gems":10,
+            "hp":4,
+            "infinite":false
+        }));
+        assert!(stats.as_str().unwrap().contains("&lt;img src=x&gt;"));
+
+        let banner = render_banner(&json!({
+            "etapa":1,
+            "n":2,
+            "section":3,
+            "title":"<script>alert(1)</script>",
+            "id":"a\"b"
+        }));
+        let banner = banner.as_str().unwrap();
+        assert!(banner.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(banner.contains("data-guide=\"a&quot;b\""));
+
+        let quests = render_quests(&json!({"quests":[{
+            "icon":"✨",
+            "text":"<b>inseguro</b>",
+            "done":true,
+            "v":1,
+            "n":2
+        }]}));
+        let quests = quests.as_str().unwrap();
+        assert!(quests.contains("&lt;b&gt;inseguro&lt;/b&gt; ✓"));
+        assert!(quests.contains("width:50%"));
+        assert!(quests.contains(";background:var(--g)"));
+
+        let league = render_league(&json!({
+            "badgeHtml":"<svg aria-hidden=\"true\"></svg>",
+            "league":"Bronce",
+            "division":"II",
+            "from":4,
+            "rows":[{"id":"x\" onfocus=\"bad","n":"<img>","xp":12,"me":true}]
+        }));
+        let league = league.as_str().unwrap();
+        assert!(league.contains("<svg aria-hidden=\"true\"></svg>"));
+        assert!(league.contains("data-player=\"x&quot; onfocus=&quot;bad\""));
+        assert!(league.contains("&lt;img&gt;"));
+        assert!(league.contains("<span>#5</span>"));
+        assert!(league.contains("lrb me"));
+
+        let pop = render_path_pop(&json!({
+            "locked":false,
+            "title":"Tema <avanzado>",
+            "id":"node",
+            "introNode":false,
+            "introUnseen":true,
+            "boss":false,
+            "real":false,
+            "hasLessons":true,
+            "completedCount":1,
+            "lessonCount":3,
+            "exerciseCount":4,
+            "done":false
+        }));
+        let pop = pop.as_str().unwrap();
+        assert!(pop.contains("Tema &lt;avanzado&gt;"));
+        assert!(pop.contains("Cinemática introductoria · historia y conceptos"));
+        assert!(pop.contains("EMPEZAR +70 EXP"));
+
+        let locked = render_path_pop(&json!({
+            "locked":true,
+            "title":"Bloqueado",
+            "id":"locked",
+            "description":"<script>"
+        }));
+        assert!(locked.as_str().unwrap().contains("&lt;script&gt;"));
+
+        let skip = render_path_skip(&json!({"n":2,"section":3}));
+        assert!(skip
+            .as_str()
+            .unwrap()
+            .contains("aria-label=\"Saltar a la Unidad 2, Sección 3 con una prueba\""));
+
+        let next = render_next_stage(&json!({
+            "isOpen":false,
+            "name":"Etapa <dos>",
+            "about":"Descripción",
+        }));
+        assert!(next.as_str().unwrap().contains("🔒 Etapa &lt;dos&gt;"));
+        assert!(next.as_str().unwrap().contains("¿SALTAR AQUÍ?"));
+        let unit = render_path_unit(&json!({
+            "place":"<lugar>",
+            "hero":"héroe",
+            "note":"nota",
+            "nodes":[{}, {}, {}]
+        }));
+        let unit = unit.as_str().unwrap();
+        assert!(unit.contains("&lt;lugar&gt; · héroe"));
+        assert_eq!(unit.matches("class=\"nw\"").count(), 3);
+        assert!(unit.contains("margin-left:-90px"));
+        assert_eq!(
+            render_previous_stage(&json!(3)),
+            " <button class=\"prevstage\">← Etapa 3</button>".trim()
+        );
+
+        let practice = render_practice_home(&json!({
+            "title":"<Repaso>",
+            "subtitle":"Subtítulo",
+            "hasWeaknesses":true,
+            "active":true,
+            "lowHealth":true,
+            "guest":false,
+            "duelEnabled":true,
+            "theoryTotal":2,
+            "theoryDue":1,
+            "theoryFresh":3,
+            "planText":"Plan local",
+            "showRetention":true,
+            "retainedNow":0.5,
+            "retainedIn7":0.25,
+            "coachBusy":false,
+            "aiPlan":false,
+            "weak":[{"title":"<Tema>","explanation":"Explicación","icon":"✨","strength":0.75,"lessonIds":["a","b"]}]
+        }));
+        let practice = practice.as_str().unwrap();
+        assert!(practice.contains("&lt;Repaso&gt;"));
+        assert!(practice.contains("data-review-lessons=\"a,b\""));
+        assert!(practice.contains("width:50%"));
+        assert!(practice.contains("dominas ~75 %"));
+    }
+
+    #[test]
+    fn renders_challenge_and_achievement_screens_with_escaped_user_content() {
+        let challenges = render_challenges(&json!({
+            "month":{
+                "name":"Diciembre","next":"Enero","left":1,"goal":10,
+                "n":5,"done":false,"color":"#ffc800"
+            },
+            "timeLeft":"3 HORAS",
+            "clockHtml":"<svg class=\"clock\"></svg>",
+            "currentMedalHtml":"<svg class=\"current\"></svg>",
+            "quests":[{
+                "state":"ready","done":true,"icon":"🎯","text":"<reto>",
+                "n":2,"shown":2,"v":2,"gems":20,"slot":1,
+                "title":"Abrir cofre: +20 gemas","chestHtml":"<svg class=\"chest\"></svg>"
+            }],
+            "medals":[
+                {"next":true,"medalHtml":"<svg></svg>","title":"Próxima"},
+                {"title":"En curso","subtitle":"En curso · 5 / 10"}
+            ]
+        }));
+        let main = challenges["main"].as_str().unwrap();
+        assert!(main.contains("1 DÍA"));
+        assert!(main.contains("aria-valuenow=\"5\""));
+        assert!(main.contains("&lt;reto&gt;"));
+        assert!(main.contains("class=\"chest ready\""));
+        assert!(challenges["medals"]
+            .as_str()
+            .unwrap()
+            .contains("class=\"mr next\""));
+
+        let shell = render_achievements_shell(&json!({
+            "doneText":"1","totalText":"2","gemsText":"5","percent":50,
+            "query":"<busca>",
+            "difficulties":[{"index":0,"color":"#fff","name":"Fácil","won":1,"total":2,"selected":true,"faceHtml":"<svg></svg>"}],
+            "categories":[{"key":"all","name":"Todos","icon":"✨","count":2,"selected":true}]
+        }));
+        let shell = shell.as_str().unwrap();
+        assert!(shell.contains("value=\"&lt;busca&gt;\""));
+        assert!(shell.contains("data-diff=\"0\""));
+        assert!(shell.contains("data-cat=\"all\""));
+
+        let results = render_achievement_results(&json!({
+            "empty":false,
+            "remaining":3,
+            "items":[{
+                "hidden":false,"unlocked":false,"isNew":false,"color":"#58cc02",
+                "faceHtml":"<svg></svg>","name":"<logro>","description":"Descripción",
+                "difficulty":"Normal","gems":10,
+                "progress":{"max":10,"value":2,"width":25,"valueText":"2","maxText":"10"}
+            }]
+        }));
+        let list = results["list"].as_str().unwrap();
+        assert!(list.contains("&lt;logro&gt;"));
+        assert!(list.contains("width:25%"));
+        assert!(results["more"]
+            .as_str()
+            .unwrap()
+            .contains("Mostrar más (3)"));
     }
 }

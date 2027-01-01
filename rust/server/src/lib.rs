@@ -6,6 +6,7 @@ pub mod duels;
 pub mod google;
 pub mod league;
 pub mod limiter;
+pub mod maintenance;
 pub mod profile;
 pub mod sessions;
 pub mod state;
