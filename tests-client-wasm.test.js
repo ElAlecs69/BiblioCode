@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -378,4 +378,30 @@ test('XP synchronization queue, frozen batches and acknowledgements run in Rust/
   const discarded=settleXpBatch({queue:large.queue,seq:1});
   assert.equal(discarded.inflight,null);
   assert.equal(discarded.pending,650);
+});
+
+test('guest detection, local session keys and Google session projection run in Rust/WASM',()=>{
+  assert.equal(isGuestSession(null),true);
+  assert.equal(isGuestSession({id:'guest'}),true);
+  assert.equal(isGuestSession({provider:'guest',id:'temporary'}),true);
+  assert.equal(isGuestSession({id:'user-1',provider:'google'}),false);
+  assert.equal(sessionStoreKey(null),'cq2');
+  assert.equal(sessionStoreKey({id:'guest'}),'cq2');
+  assert.equal(sessionStoreKey({id:'user-1'}),'cq2_user-1');
+  assert.equal(sessionStoreKey({}),'cq2_undefined');
+
+  assert.deepEqual(googleClientSession({
+    user:{
+      id:'user-1',
+      name:'',
+      email:'learner@example.test',
+      picture:'https://example.test/avatar.png'
+    }
+  }),{
+    id:'user-1',
+    name:'learner@example.test',
+    email:'learner@example.test',
+    pic:'https://example.test/avatar.png',
+    provider:'google'
+  });
 });
