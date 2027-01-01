@@ -2,24 +2,23 @@ import {ai} from '../../services/ai.js';
 // Ejercicio de código: elegir lenguaje, escribir, ejecutar y comparar la salida.
 import {LANGUAGES,normalizeOutput,matchesOutput} from '../../services/languages.js';
 import {runCode} from '../../services/runner.js';
+import {renderCodeExercise} from '../../wasm/client-logic.js';
 const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
-const el=(t,text,style)=>{const n=document.createElement(t);if(text!=null)n.textContent=text;if(style)n.style.cssText=style;return n};
 export const codeType={
   render(e,box,api){
-    const root=el('div',null,'display:flex;flex-direction:column;gap:8px;text-align:left');root.dataset.noTranslate='true';
-    const sel=el('select');sel.className='inp';sel.setAttribute('aria-label','Lenguaje que quieres aprender');
-    sel.add(new Option('Elige el lenguaje que quieres aprender…',''));
-    for(const [id,[name]] of Object.entries(LANGUAGES))sel.add(new Option(name,id));
-    const area=el('textarea',null,'font-family:monospace;min-height:220px;tab-size:2;white-space:pre');area.className='inp';area.spellcheck=false;area.setAttribute('aria-label','Editor de código');
-    const run=el('button','▶ Ejecutar');run.type='button';run.className='opt';
-    const out=el('pre',null,'white-space:pre-wrap;max-height:160px;overflow:auto;margin:0');
-    // Terminal interactiva: pide un dato cada vez, como una consola.
-    const term=el('div',null,'font-family:monospace;background:#05080a;color:#9df59d;border-radius:14px;padding:12px;min-height:96px;max-height:240px;overflow:auto');
-    const screen=el('span',null,'white-space:pre-wrap');
-    const line=el('input',null,'font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid #9df59d;outline:0;width:12ch;caret-color:#9df59d');
-    line.setAttribute('aria-label','Terminal: escribe un dato y pulsa Enter');line.hidden=true;term.append(screen,line);term.onclick=()=>line.focus();
+    const root=document.createElement('div');
+    root.innerHTML=renderCodeExercise({
+      hasCases:!!e.cases,
+      languages:Object.entries(LANGUAGES).map(([id,[name]])=>({id,name}))
+    });
+    root.dataset.noTranslate='true';
+    const sel=root.querySelector('select'),area=root.querySelector('textarea'),
+      run=root.querySelector('button'),out=root.querySelector('.code-output'),
+      term=root.querySelector('.term'),screen=root.querySelector('.term-screen'),
+      line=root.querySelector('.term-line');
     let waiting=null;
-    line.onkeydown=ev=>{ev.stopPropagation();if(ev.key==='Enter'&&waiting&&line.value.trim()){ev.preventDefault();const v=line.value.trim();line.value='';line.hidden=true;const f=waiting;waiting=null;f(v)}};
+    if(line)line.onkeydown=ev=>{ev.stopPropagation();if(ev.key==='Enter'&&waiting&&line.value.trim()){ev.preventDefault();const v=line.value.trim();line.value='';line.hidden=true;const f=waiting;waiting=null;f(v)}};
+    if(term)term.onclick=()=>line.focus();
     const ask=()=>new Promise(f=>{waiting=f;line.hidden=false;line.focus();term.scrollTop=term.scrollHeight});
     // El ejecutor corre el programa de una vez, así que se repite con los datos ya escritos.
     // Lo que coincide con y sin un dato extra es lo impreso antes de pedirlo.
@@ -42,9 +41,9 @@ export const codeType={
         values.push(v);screen.textContent+=v+'\n';
       }
     };
-    const load=()=>{session++;waiting=null;line.hidden=true;screen.textContent='';const l=LANGUAGES[sel.value];area.disabled=run.disabled=!l;area.value=l?l[2]:'';out.textContent='';api.set(null,false)};
+    const load=()=>{session++;waiting=null;if(line)line.hidden=true;if(screen)screen.textContent='';const l=LANGUAGES[sel.value];area.disabled=run.disabled=!l;area.value=l?l[2]:'';out.textContent='';api.set(null,false)};
     sel.onchange=()=>{store.set('bc-code-lang',sel.value);load()};
-    area.oninput=()=>{if(waiting){session++;waiting=null;line.hidden=true;run.disabled=false}api.set(null,false)};
+    area.oninput=()=>{if(waiting){session++;waiting=null;if(line)line.hidden=true;run.disabled=false}api.set(null,false)};
     // Las teclas del editor no deben llegar a los atajos de la lección.
     area.onkeydown=ev=>{ev.stopPropagation();if(ev.key==='Tab'&&!ev.shiftKey){ev.preventDefault();area.setRangeText('  ',area.selectionStart,area.selectionEnd,'end');area.oninput()}};
     const text=r=>`${r.out}${r.err?`\nError:\n${r.err}`:''}`;
@@ -82,8 +81,7 @@ export const codeType={
       api.set(good?result:null,good);
     };
     sel.value=LANGUAGES[store.get('bc-code-lang')]?store.get('bc-code-lang'):'';
-    const note=el('small',e.cases?'Pulsa Ejecutar y escribe en la terminal cada dato cuando se pida. En JavaScript llegan en el texto «entrada». HTML no puede leer datos.':'');
-    root.append(note,sel,area,run,...(e.cases?[term]:[]),out);box.appendChild(root);load();
+    box.appendChild(root);load();
   },
   ok:(e,v)=>v!=null&&normalizeOutput(v)===e.expect
 };

@@ -8,6 +8,7 @@
     "ia": "cargo run --release --manifest-path ai-rs/Cargo.toml",
     "tutor": "cargo run --release --manifest-path rust/server/Cargo.toml --bin tutor",
     "start": "node server/src/index.js",
+    "start:rust": "cargo run --release --manifest-path rust/server/Cargo.toml --bin bibliocode-server",
     "worker": "cargo run --release --manifest-path rust/server/Cargo.toml --bin worker",
     "migrate": "cargo run --release --manifest-path rust/server/Cargo.toml --bin migrate"
   },

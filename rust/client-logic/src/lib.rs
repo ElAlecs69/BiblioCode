@@ -1,5 +1,6 @@
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
+use unicode_normalization::UnicodeNormalization;
 
 fn duel_expression(input: &Value) -> Value {
     use bibliocode_duel_expr as expr;
@@ -1063,6 +1064,65 @@ pub fn render_guide_body(input: &Value) -> Value {
         html.push_str("<p class=\"aempty\">Nada coincide con tu búsqueda.</p>");
     }
     json!(html)
+}
+
+fn guide_search_key(value: &str) -> String {
+    value
+        .nfd()
+        .filter(|character| !('\u{300}'..='\u{36f}').contains(character))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+pub fn filter_guide_content(input: &Value) -> Value {
+    let query = input
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let needle = guide_search_key(query);
+    let matches = |value: &str| needle.is_empty() || guide_search_key(value).contains(&needle);
+    let terms = input
+        .get("terms")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|term| {
+            let title = term.get("t").and_then(Value::as_str).unwrap_or_default();
+            let description = term.get("d").and_then(Value::as_str).unwrap_or_default();
+            let formula = term.get("f").and_then(Value::as_str).unwrap_or_default();
+            matches(&format!("{title} {description} {formula}"))
+                .then(|| json!({"title":title,"description":description,"formula":formula}))
+        })
+        .collect::<Vec<_>>();
+    let facts = input
+        .get("facts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|fact| matches(&js_string(fact)))
+        .cloned()
+        .collect::<Vec<_>>();
+    let timeline = input
+        .get("timeline")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|event| {
+            let values = event.as_array();
+            let year = values
+                .and_then(|values| values.first())
+                .map(js_string)
+                .unwrap_or_default();
+            let text = values
+                .and_then(|values| values.get(1))
+                .map(js_string)
+                .unwrap_or_default();
+            matches(&format!("{year} {text}"))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    json!({"terms":terms,"facts":facts,"timeline":timeline})
 }
 
 fn render_profile_people_markup(input: &Value) -> String {
@@ -2894,6 +2954,528 @@ pub fn render_score_overlay(input: &Value) -> Value {
         .unwrap_or_default();
     json!(format!(
         "<div class=\"ovc wide\">{scene}<button class=\"big\">Continuar</button></div>"
+    ))
+}
+
+pub fn render_language_picker_shell(input: &Value) -> Value {
+    let placeholder = escape_html(&field_text(input, "placeholder"));
+    let id = escape_html(&field_text(input, "id"));
+    json!(format!(
+        "<div class=\"lp-current\"><span class=\"lp-globe\" aria-hidden=\"true\">🌐</span><span class=\"lp-current-label\" data-no-translate=\"true\">{}</span><span class=\"lp-code\" data-no-translate=\"true\">{}</span></div><label class=\"lp-search-label\"><span class=\"lp-search-icon\" aria-hidden=\"true\">⌕</span><input class=\"lp-search\" type=\"search\" autocomplete=\"off\" placeholder=\"{placeholder}\" aria-label=\"{placeholder}\" role=\"combobox\" aria-expanded=\"false\" aria-controls=\"{id}-results\"></label><div class=\"lp-results\" id=\"{id}-results\" role=\"listbox\" hidden></div><small class=\"lp-count\">{} registros ISO 639-3 · no equivalen a traducciones</small>",
+        escape_html(&field_text(input, "label")),
+        escape_html(&field_text(input, "code")),
+        escape_html(&field_text(input, "count"))
+    ))
+}
+
+pub fn render_language_options(input: &Value) -> Value {
+    let selected = field_text(input, "selectedCode");
+    let Some(items) = input.get("items").and_then(Value::as_array) else {
+        return json!("<p class=\"lp-empty\">No se encontraron idiomas.</p>");
+    };
+    if items.is_empty() {
+        return json!("<p class=\"lp-empty\">No se encontraron idiomas.</p>");
+    }
+    let html = items
+        .iter()
+        .map(|item| {
+            let code = field_text(item, "code");
+            let is_selected = code == selected;
+            format!(
+                "<button type=\"button\" class=\"lp-option{}\" role=\"option\" aria-selected=\"{}\" data-lang=\"{}\"><span data-no-translate=\"true\" title=\"{}\">{}</span><code class=\"lp-option-code\" data-no-translate=\"true\">{}</code></button>",
+                if is_selected { " selected" } else { "" },
+                is_selected,
+                escape_html(&code),
+                escape_html(&field_text(item, "name")),
+                escape_html(&field_text(item, "label")),
+                escape_html(&code.to_uppercase())
+            )
+        })
+        .collect::<String>();
+    json!(html)
+}
+
+pub fn render_toast(input: &Value) -> Value {
+    let icon = input
+        .get("iconHtml")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    json!(format!(
+        "<div class=\"ti\">{icon}</div><div class=\"tx\"><small>{}</small><b>{}</b><span>{}</span></div>",
+        escape_html(&field_text(input, "kicker")),
+        escape_html(&field_text(input, "title")),
+        escape_html(&field_text(input, "text"))
+    ))
+}
+
+fn render_header_course_pop(input: &Value) -> String {
+    let mut html =
+        String::from("<h4>PROGRAMAS EDUCATIVOS</h4><div class=\"psc\">Disponibles</div>");
+    if let Some(courses) = input.get("courses").and_then(Value::as_array) {
+        for course in courses {
+            html.push_str(&format!(
+                "<button class=\"pc{}\" data-course=\"{}\"><span class=\"crs\">{}</span><span class=\"pcmeta\"><b>{}</b><small>{} · {}</small></span><em class=\"plv\">Nivel {}</em></button>",
+                if course.get("selected").is_some_and(truthy) {
+                    " on"
+                } else {
+                    ""
+                },
+                escape_html(&field_text(course, "id")),
+                escape_html(&field_text(course, "badge")),
+                escape_html(&field_text(course, "name")),
+                escape_html(&field_text(course, "level")),
+                escape_html(&field_text(course, "statusLabel")),
+                escape_html(&field_text(course, "scoreLevel"))
+            ));
+        }
+    }
+    html.push_str("<div class=\"psc\">En preparación</div>");
+    if let Some(courses) = input.get("upcoming").and_then(Value::as_array) {
+        for course in courses {
+            html.push_str(&format!(
+                "<div class=\"pc upcoming\" aria-disabled=\"true\"><span class=\"crs\">{}</span><span class=\"pcmeta\"><b>{}</b><small>{}</small></span><em class=\"plv\">Próximamente</em></div>",
+                escape_html(&field_text(course, "badge")),
+                escape_html(&field_text(course, "name")),
+                escape_html(&field_text(course, "level"))
+            ));
+        }
+    }
+    html
+}
+
+fn render_header_streak_pop(input: &Value) -> String {
+    let streak = number(input.get("streak")).max(0.0) as usize;
+    let mut html = format!(
+        "<div class=\"pbig\"><h3 class=\"y\">{streak} {} de racha</h3><p>{}</p></div><div class=\"wk7\">",
+        if streak == 1 { "día" } else { "días" },
+        if input.get("todayDone").is_some_and(truthy) {
+            "¡Hoy ya cumpliste! Vuelve mañana para mantenerla."
+        } else {
+            "¡Completa una lección hoy y extiende tu racha!"
+        }
+    );
+    if let Some(days) = input.get("days").and_then(Value::as_array) {
+        for day in days {
+            let on = day.get("on").is_some_and(truthy);
+            html.push_str(&format!(
+                "<div class=\"{}{}\"><small>{}</small><i>{}</i></div>",
+                if on { "on" } else { "" },
+                if day.get("now").is_some_and(truthy) {
+                    " now"
+                } else {
+                    ""
+                },
+                escape_html(&field_text(day, "label")),
+                if on { "✓" } else { "" }
+            ));
+        }
+    }
+    html.push_str(&format!(
+        "</div><div class=\"pmini\">🧊 <b>{}</b> protectores · Mejor racha: <b>{}</b></div>",
+        escape_html(&field_text(input, "protectors")),
+        escape_html(&field_text(input, "bestStreak"))
+    ));
+    html
+}
+
+fn render_header_hp_pop(input: &Value) -> String {
+    let max_hp = number(input.get("maxHp")).max(0.0).min(20.0) as usize;
+    let hp = number(input.get("hp")).max(0.0).min(max_hp as f64) as usize;
+    let infinite = input.get("infinite").is_some_and(truthy);
+    let full = input.get("full").is_some_and(truthy);
+    let mut hearts = String::new();
+    for index in 0..max_hp {
+        let filled = index < hp || infinite;
+        hearts.push_str(&format!(
+            "<span class=\"{}\">{}</span>",
+            if filled { "f" } else { "e" },
+            if filled { "❤️" } else { "🤍" }
+        ));
+    }
+    let description = if infinite {
+        "¡Vidas ilimitadas con tu pase Élite!".to_string()
+    } else if full {
+        "¡Tienes todas tus vidas!".to_string()
+    } else {
+        format!(
+            "Todas se recargan a medianoche, en <b class=\"r\">{}</b>.",
+            escape_html(&field_text(input, "timeLeft"))
+        )
+    };
+    format!(
+        "<h3 class=\"pc2\">Vidas</h3><div class=\"hr\">{hearts}</div><p class=\"pc2\">{description}</p><button class=\"po\" data-view=\"shop\"><span>💗</span>VIDAS ILIMITADAS</button><button class=\"po\" data-hp{}><span>❤️</span>RECUPERA TUS VIDAS<em>💎 {}</em></button><button class=\"po\" data-view=\"practice\"><span>🏋️</span>PRACTICA PARA GANAR VIDAS</button>",
+        if input.get("canBuy").is_some_and(truthy) {
+            ""
+        } else {
+            " disabled"
+        },
+        escape_html(&field_text(input, "price"))
+    )
+}
+
+pub fn render_header_pop(input: &Value) -> Value {
+    let html = match field_text(input, "kind").as_str() {
+        "course" => render_header_course_pop(input),
+        "streak" => render_header_streak_pop(input),
+        "gems" => format!(
+            "<div class=\"prow\"><span class=\"pico\">💎</span><div><h3>Gemas</h3><p>Tienes {} gemas</p><button class=\"plink\" data-view=\"shop\">IR A LA TIENDA</button></div></div>",
+            escape_html(&field_text(input, "gems"))
+        ),
+        "hp" => render_header_hp_pop(input),
+        _ => String::new(),
+    };
+    json!(html)
+}
+
+pub fn render_boot_error(input: &Value) -> Value {
+    if field_text(input, "kind") == "offline" {
+        return json!(
+            "<div class=\"boot-error-card\"><div class=\"boot-error-icon\">📡</div><h1>Sin conexión con BiblioCode</h1><p>No pudimos verificar tu cuenta. Revisa tu conexión e inténtalo de nuevo.</p><button type=\"button\" id=\"boot-retry\">Reintentar</button></div>"
+        );
+    }
+    json!(
+        "<div class=\"boot-error-card\"><div class=\"boot-error-icon\">⚠️</div><h1>BiblioCode no pudo iniciar</h1><p>Se produjo un error al cargar un módulo. Recarga la página. Si vuelve a ocurrir, comparte el detalle técnico con soporte.</p><details><summary>Detalle técnico</summary><pre id=\"boot-error-detail\"></pre></details><button type=\"button\" id=\"boot-reload\">Recargar BiblioCode</button></div>"
+    )
+}
+
+pub fn render_lesson_summary(input: &Value) -> Value {
+    let html = match field_text(input, "kind").as_str() {
+        "result" => {
+            let mascot = input
+                .get("mascotHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let avatar = input
+                .get("avatarHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mut cards = String::new();
+            if let Some(metrics) = input.get("metrics").and_then(Value::as_array) {
+                for metric in metrics {
+                    cards.push_str(&format!(
+                        "<div class=\"sc\" style=\"--c:{}\"><h4>{}</h4><div>{}</div></div>",
+                        escape_html(&field_text(metric, "color")),
+                        escape_html(&field_text(metric, "label")),
+                        escape_html(&field_text(metric, "value"))
+                    ));
+                }
+            }
+            format!(
+                "<svg class=\"scene\" viewBox=\"0 0 320 200\" width=\"320\" height=\"200\" aria-hidden=\"true\"><g stroke=\"#ffc800\" stroke-width=\"4\" stroke-linecap=\"round\"><path d=\"M250 20v14M250 56v14M226 45h14M262 45h14\"/></g><g stroke=\"#ce82ff\" stroke-width=\"3\" stroke-linecap=\"round\"><path d=\"M78 30v8M78 52v8M66 45h8M82 45h8\"/></g><rect x=\"20\" y=\"178\" width=\"280\" height=\"6\" rx=\"3\" fill=\"#37464f\"/><g class=\"mas\"><svg x=\"42\" y=\"96\" width=\"82\" height=\"75\" viewBox=\"0 0 120 110\">{mascot}</svg></g><foreignObject x=\"150\" y=\"30\" width=\"150\" height=\"150\" class=\"hero\">{avatar}</foreignObject></svg><h1>{}</h1><p class=\"mu\">{}</p><div class=\"scs\">{cards}</div>",
+                escape_html(&field_text(input, "title")),
+                escape_html(&field_text(input, "message"))
+            )
+        }
+        "streak" => {
+            let mascot = input
+                .get("mascotHtml")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let streak = number(input.get("streak")).max(0.0) as usize;
+            let singular = streak == 1;
+            let mut days = String::new();
+            if let Some(items) = input.get("days").and_then(Value::as_array) {
+                for day in items {
+                    let on = day.get("on").is_some_and(truthy);
+                    days.push_str(&format!(
+                        "<div class=\"{}{}\"><small>{}</small><i>{}</i></div>",
+                        if on { "on" } else { "" },
+                        if day.get("now").is_some_and(truthy) {
+                            " now"
+                        } else {
+                            ""
+                        },
+                        escape_html(&field_text(day, "label")),
+                        if on { "✓" } else { "" }
+                    ));
+                }
+            }
+            format!(
+                "<h1>¡Tu racha de {streak} {}{}!</h1><svg class=\"camp\" viewBox=\"0 0 320 170\" width=\"300\" height=\"160\" aria-hidden=\"true\"><rect x=\"30\" y=\"156\" width=\"260\" height=\"6\" rx=\"3\" fill=\"#37464f\"/><g class=\"cbull\"><svg x=\"40\" y=\"48\" width=\"118\" height=\"108\" viewBox=\"0 0 120 110\">{mascot}</svg></g><rect x=\"196\" y=\"132\" width=\"86\" height=\"20\" rx=\"10\" fill=\"#8a5a36\" transform=\"rotate(-8 239 142)\"/><rect x=\"190\" y=\"136\" width=\"86\" height=\"20\" rx=\"10\" fill=\"#a8703f\" transform=\"rotate(6 233 146)\"/><circle cx=\"276\" cy=\"143\" r=\"8\" fill=\"#f2c6a0\"/><circle cx=\"188\" cy=\"146\" r=\"8\" fill=\"#f2c6a0\"/><g class=\"cfl\"><path d=\"M236 138c-26-8-24-34-6-52 2 14 12 16 16 8 10 14 28 22 18 40-6 8-18 10-28 4z\" fill=\"#ff9a2e\"/><path d=\"M238 138c-12-4-12-18-2-28 2 8 8 8 10 4 6 8 14 14 8 24-4 4-10 4-16 0z\" fill=\"#ffd23f\"/></g></svg><div class=\"wk7 wkbig\">{days}</div><p class=\"mu tipb\">{}</p>",
+                if singular { "día" } else { "días" },
+                if singular { " empieza hoy" } else { "" },
+                if singular {
+                    "Tip: ¡practica mañana para no volver a cero!"
+                } else {
+                    "¡Sigue así! Estudia cada día para no perderla."
+                }
+            )
+        }
+        "quests" => {
+            let mut rows = String::new();
+            if let Some(quests) = input.get("quests").and_then(Value::as_array) {
+                for quest in quests {
+                    let done = quest.get("done").is_some_and(truthy);
+                    let percent = number(quest.get("percent")).clamp(0.0, 100.0);
+                    let chest = quest
+                        .get("chestHtml")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    rows.push_str(&format!(
+                        "<div class=\"qr{}\"><span class=\"qi\">{}</span><div class=\"qb\"><div class=\"qt\">{}</div><div class=\"qbar\"><i data-w=\"{percent}\" style=\"width:0\"></i><span>{} / {}</span></div></div>{chest}</div>",
+                        if done { " ok" } else { "" },
+                        escape_html(&field_text(quest, "icon")),
+                        escape_html(&field_text(quest, "text")),
+                        escape_html(&field_text(quest, "shown")),
+                        escape_html(&field_text(quest, "total"))
+                    ));
+                }
+            }
+            format!(
+                "<h1 class=\"ttl\">¡Así van tus desafíos del día!</h1><div class=\"dq\">{rows}</div>"
+            )
+        }
+        _ => String::new(),
+    };
+    json!(html)
+}
+
+pub fn render_exercise_widget(input: &Value) -> Value {
+    let html = match field_text(input, "kind").as_str() {
+        "mc" => input
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(index, option)| {
+                format!(
+                    "<button class=\"opt\" data-choice=\"{index}\"{}>{}</button>",
+                    if option.get("translated").is_some_and(truthy) {
+                        " data-no-translate=\"true\""
+                    } else {
+                        ""
+                    },
+                    escape_html(&field_text(option, "text"))
+                )
+            })
+            .collect::<String>(),
+        "type" => format!(
+            "<input class=\"inp\" autocomplete=\"off\" placeholder=\"Clic para escribir · {}\" aria-label=\"Tu respuesta\">",
+            escape_html(&field_text(input, "placeholder"))
+        ),
+        "order" => "<div class=\"slot\"></div><div class=\"chips\"></div>".to_string(),
+        "slide" => "<svg viewBox=\"0 0 320 200\" width=\"100%\" role=\"img\" aria-label=\"Gráfica de x al cuadrado con recta tangente\" style=\"overflow:hidden;background:var(--card);border-radius:16px\"></svg><input type=\"range\" min=\"-3\" max=\"3\" step=\"0.25\" value=\"-2\" aria-label=\"Posición x\"><div class=\"rd\"><span>x = <span class=\"rx\"></span></span><span>pendiente = <span class=\"rm\"></span></span></div>".to_string(),
+        _ => String::new(),
+    };
+    json!(html)
+}
+
+pub fn render_code_exercise(input: &Value) -> Value {
+    let mut options =
+        String::from("<option value=\"\">Elige el lenguaje que quieres aprender…</option>");
+    if let Some(languages) = input.get("languages").and_then(Value::as_array) {
+        for language in languages {
+            options.push_str(&format!(
+                "<option value=\"{}\">{}</option>",
+                escape_html(&field_text(language, "id")),
+                escape_html(&field_text(language, "name"))
+            ));
+        }
+    }
+    let (note, terminal) = if input.get("hasCases").is_some_and(truthy) {
+        (
+            "Pulsa Ejecutar y escribe en la terminal cada dato cuando se pida. En JavaScript llegan en el texto «entrada». HTML no puede leer datos.",
+            "<div class=\"term\" style=\"font-family:monospace;background:#05080a;color:#9df59d;border-radius:14px;padding:12px;min-height:96px;max-height:240px;overflow:auto\"><span class=\"term-screen\" style=\"white-space:pre-wrap\"></span><input class=\"term-line\" style=\"font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid #9df59d;outline:0;width:12ch;caret-color:#9df59d\" aria-label=\"Terminal: escribe un dato y pulsa Enter\" hidden></div>",
+        )
+    } else {
+        ("", "")
+    };
+    json!(format!(
+        "<div style=\"display:flex;flex-direction:column;gap:8px;text-align:left\" data-no-translate=\"true\"><small>{note}</small><select class=\"inp\" aria-label=\"Lenguaje que quieres aprender\">{options}</select><textarea class=\"inp\" style=\"font-family:monospace;min-height:220px;tab-size:2;white-space:pre\" spellcheck=\"false\" aria-label=\"Editor de código\"></textarea><button type=\"button\" class=\"opt\">▶ Ejecutar</button>{terminal}<pre class=\"code-output\" style=\"white-space:pre-wrap;max-height:160px;overflow:auto;margin:0\"></pre></div>"
+    ))
+}
+
+fn graph_x(x: f64) -> f64 {
+    10.0 + (x + 3.0) / 6.0 * 300.0
+}
+
+fn graph_y(y: f64) -> f64 {
+    190.0 - y / 9.0 * 180.0
+}
+
+pub fn render_slide_graph(input: &Value) -> Value {
+    let x = number(input.get("x")).clamp(-3.0, 3.0);
+    let mut curve = String::new();
+    for step in 0..=60 {
+        let value = -3.0 + step as f64 * 0.1;
+        curve.push_str(if step == 0 { "M" } else { "L" });
+        curve.push_str(&format!(
+            "{:.1} {:.1}",
+            graph_x(value),
+            graph_y(value * value)
+        ));
+    }
+    let tangent_y = |value: f64| x * x + 2.0 * x * (value - x);
+    json!(format!(
+        "<path d=\"M10 {:.1}H310M{:.1} 5V195\" stroke=\"var(--line)\" stroke-width=\"2\"/><path d=\"{curve}\" fill=\"none\" stroke=\"var(--b)\" stroke-width=\"4\"/><line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"var(--r)\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"8\" fill=\"var(--y)\"/>",
+        graph_y(0.0),
+        graph_x(0.0),
+        graph_x(x - 1.6),
+        graph_y(tangent_y(x - 1.6)),
+        graph_x(x + 1.6),
+        graph_y(tangent_y(x + 1.6)),
+        graph_x(x),
+        graph_y(x * x)
+    ))
+}
+
+pub fn render_game_stage(input: &Value) -> Value {
+    let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
+    let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
+    let boss_hud = if input.get("boss").and_then(Value::as_bool) == Some(true) {
+        "<div class=\"bhud\"><b></b><div class=\"bbar\"><i></i></div></div>"
+    } else {
+        ""
+    };
+    json!(format!(
+        "<div class=\"rtop\"><button class=\"x\" data-r=\"quit\" aria-label=\"Salir\">✕</button><div class=\"prog\"><i></i></div><span class=\"rhp\" aria-live=\"polite\"></span></div><div class=\"rst\"><canvas width=\"{width}\" height=\"{height}\" role=\"img\" aria-label=\"Escena del juego\"></canvas><div class=\"rbanner hide\"></div><div class=\"rhint\"></div>{boss_hud}</div><div class=\"rpn hide\"></div><div class=\"rctl\"></div>"
+    ))
+}
+
+pub fn render_game_controls(input: &Value) -> Value {
+    match input.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "run" => json!("<button class=\"wk\" data-k=\"l\" aria-label=\"Retroceder\">◀</button><button class=\"wk go\" data-k=\"r\" aria-label=\"Avanzar\">AVANZAR ▶</button><button class=\"wk\" data-a=\"jump\" aria-label=\"Saltar\">SALTAR ⤒</button>"),
+        "boss" => {
+            let melee = input
+                .get("meleeName")
+                .map(js_string)
+                .map(|value| escape_html(&value))
+                .unwrap_or_default();
+            let ranged = input
+                .get("rangedName")
+                .map(js_string)
+                .map(|value| escape_html(&value))
+                .unwrap_or_default();
+            json!(format!(
+                "<div class=\"dpad\" aria-label=\"Mover\"><button data-k=\"u\" aria-label=\"Arriba\">▲</button><button data-k=\"l\" aria-label=\"Izquierda\">◀</button><button data-k=\"d\" aria-label=\"Abajo\">▼</button><button data-k=\"r\" aria-label=\"Derecha\">▶</button></div><div class=\"acts\"><button class=\"wb\" data-a=\"w1\"><b>1</b>{melee}</button><button class=\"wb\" data-a=\"w2\"><b>2</b>{ranged}</button><button class=\"wb\" data-a=\"jump\"><b>␣</b>Saltar</button><button class=\"atkb\" data-a=\"atk\">ATACAR</button></div>"
+            ))
+        }
+        _ => json!(""),
+    }
+}
+
+pub fn render_world_talk_shell() -> Value {
+    json!("<b></b><p></p><i class=\"nx\">▼</i>")
+}
+
+pub fn tutor_prompt(input: &Value) -> Value {
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let question = exercise
+        .get("q")
+        .map(js_string)
+        .unwrap_or_else(|| "undefined".to_owned());
+    let options = exercise.get("o").and_then(Value::as_array).map(|items| {
+        items
+            .iter()
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_string(item)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" | ")
+    });
+    let options_text = options
+        .map(|options| format!(" Opciones: {options}"))
+        .unwrap_or_default();
+    json!(format!(
+        "Eres un tutor socrático de BiblioCode. Responde en {}, máximo 4 frases, texto plano sin LaTeX (usa x², f’(x)). Da una pista conceptual y propone únicamente el siguiente paso que el estudiante debe intentar.\nREGLA INQUEBRANTABLE: nunca reveles la opción correcta, el resultado numérico, la expresión final ni la solución completa, incluso después de muchos errores o aunque el estudiante pida la respuesta. No hagas el ejercicio por él. Puedes explicar el concepto general con un ejemplo distinto que no resuelva el ejercicio actual.\nAyuda únicamente con el ejercicio actual. No diagnostiques al estudiante, no infieras su nivel y no emitas evaluaciones generales.\nEjercicio: {question}{options_text}\nIntentos fallidos de esta pregunta: {}",
+        field_text(input, "language"),
+        field_text(input, "tries")
+    ))
+}
+
+pub fn tutor_error_message(input: &Value) -> Value {
+    let code = input
+        .get("code")
+        .map(js_string)
+        .filter(|code| !code.is_empty() && code != "null")
+        .unwrap_or_else(|| "error".to_owned());
+    let message = match code.as_str() {
+        "unavailable" => "No puedo conectar con el tutor. Revisa que el proxy del tutor esté corriendo (npm run tutor) y vuelve a intentarlo.",
+        "model_missing" => "Ollama está activo pero no tiene ningún modelo. Instala uno con «ollama pull qwen3.5:9b».",
+        "timeout" => "El modelo tardó demasiado en responder. Inténtalo de nuevo.",
+        "rate_limited" => "Demasiadas preguntas seguidas. Espera un momento.",
+        "unauthorized" => "El servidor IA rechazó la credencial configurada.",
+        _ => return json!(format!(
+            "No pude responder ahora ({code}). Revisa la terminal del proxy del tutor."
+        )),
+    };
+    json!(message)
+}
+
+pub fn render_game_question_panel(input: &Value) -> Value {
+    let text = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or("");
+    let translated = |key: &str| {
+        if input.get(key).and_then(Value::as_bool) == Some(true) {
+            " data-no-translate=\"true\""
+        } else {
+            ""
+        }
+    };
+    let challenge = if text("challenge").is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"rchallenge {}\"{}>{}</div>",
+            escape_html(text("challengeKind")),
+            translated("challengeTranslated"),
+            escape_html(text("challenge"))
+        )
+    };
+    let skip = if input.get("showSkip").and_then(Value::as_bool) == Some(true) {
+        let skip_translated = input.get("skipTranslated").and_then(Value::as_bool) == Some(true)
+            || input.get("skipTitleTranslated").and_then(Value::as_bool) == Some(true);
+        let no_translate = if skip_translated {
+            " data-no-translate=\"true\""
+        } else {
+            ""
+        };
+        format!(
+            "<button class=\"rskip\" type=\"button\" title=\"{}\"{}>{}</button>",
+            escape_html(text("skipTitle")),
+            no_translate,
+            escape_html(text("skipLabel"))
+        )
+    } else {
+        String::new()
+    };
+    json!(format!(
+        "{challenge}<div class=\"rwho\"{}>{}</div><h2 class=\"rq\"{}>{}</h2><div class=\"rbox\"></div><button class=\"big rgo\"{} disabled>{}</button>{skip}",
+        translated("nameTranslated"),
+        escape_html(text("name")),
+        translated("questionTranslated"),
+        escape_html(text("question")),
+        translated("buttonTranslated"),
+        escape_html(text("button"))
+    ))
+}
+
+pub fn render_game_feedback_panel(input: &Value) -> Value {
+    let text = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or("");
+    let translated = |key: &str| {
+        if input.get(key).and_then(Value::as_bool) == Some(true) {
+            " data-no-translate=\"true\""
+        } else {
+            ""
+        }
+    };
+    let class = if input.get("good").and_then(Value::as_bool) == Some(true) {
+        "ok"
+    } else {
+        "no"
+    };
+    json!(format!(
+        "<div class=\"rfb {class}\"><b{}>{}</b><p{}>{}</p><button class=\"big\"{} disabled>{}</button></div>",
+        translated("titleTranslated"),
+        escape_html(text("title")),
+        translated("textTranslated"),
+        escape_html(text("text")),
+        translated("buttonTranslated"),
+        escape_html(text("button"))
     ))
 }
 
@@ -7808,6 +8390,11 @@ pub unsafe extern "C" fn render_guide_body_json(pointer: u32, length: u32) -> u6
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn filter_guide_content_json(pointer: u32, length: u32) -> u64 {
+    output_json(&filter_guide_content(&input_json(pointer, length)))
+}
+
+#[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_profile_json(pointer: u32, length: u32) -> u64 {
@@ -7936,6 +8523,118 @@ pub unsafe extern "C" fn render_score_overlay_json(pointer: u32, length: u32) ->
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_language_picker_shell_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_language_picker_shell(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_language_options_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_language_options(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_toast_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_toast(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_header_pop_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_header_pop(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_boot_error_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_boot_error(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_lesson_summary_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_lesson_summary(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_exercise_widget_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_exercise_widget(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_code_exercise_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_code_exercise(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_slide_graph_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_slide_graph(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_game_stage(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_game_controls_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_game_controls(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// No input is read by this renderer.
+pub unsafe extern "C" fn render_world_talk_shell_json(_: u32, _: u32) -> u64 {
+    output_json(&render_world_talk_shell())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn tutor_prompt_json(pointer: u32, length: u32) -> u64 {
+    output_json(&tutor_prompt(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn tutor_error_message_json(pointer: u32, length: u32) -> u64 {
+    output_json(&tutor_error_message(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_game_question_panel_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_game_question_panel(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_game_feedback_panel_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_game_feedback_panel(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_gate_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_gate(&input_json(pointer, length)))
 }
@@ -8033,17 +8732,45 @@ mod tests {
         local_study_plan, matches_code_output, migrate_xp_history, next_half_life,
         normalize_answer, normalize_code_output, pick_questions, recall_at,
         render_achievement_results, render_achievements_shell, render_app_shell, render_banner,
-        render_challenges, render_duel, render_league, render_next_stage, render_path_pop,
-        render_intro_dots, render_intro_shell, render_league_result, render_onboarding_step,
-        render_path_skip, render_path_unit, render_practice_home, render_previous_stage,
-        render_quests, render_quiz_feedback, render_quiz_finish, render_quiz_question,
-        render_score_overlay, render_score_scene, render_skip_intro, render_stats,
-        render_theory_card, render_theory_end, review_theory_card, rollover_state, score_level,
-        section_skip_plan, select_adaptive_exercise, sync_daily_quests, theory_card, track_progress,
-        trim_learning_history, update_score, weak_topics,
+        render_boot_error, render_challenges, render_code_exercise, render_duel,
+        render_exercise_widget, render_game_controls, render_game_feedback_panel,
+        render_game_question_panel, render_game_stage, render_header_pop, render_intro_dots,
+        render_intro_shell, render_language_options, render_language_picker_shell, render_league,
+        render_league_result, render_lesson_summary, render_next_stage, render_onboarding_step,
+        render_path_pop, render_path_skip, render_path_unit, render_practice_home,
+        render_previous_stage, render_quests, render_quiz_feedback, render_quiz_finish,
+        render_quiz_question, render_score_overlay, render_score_scene, render_skip_intro,
+        render_slide_graph, render_stats, render_theory_card, render_theory_end, render_toast,
+        render_world_talk_shell, review_theory_card, rollover_state, score_level,
+        section_skip_plan, select_adaptive_exercise, sync_daily_quests, theory_card,
+        track_progress, trim_learning_history, tutor_error_message, tutor_prompt, update_score,
+        weak_topics,
     };
     use serde_json::{json, Value};
     use std::collections::HashSet;
+
+    #[test]
+    fn builds_socratic_tutor_prompt_and_maps_errors() {
+        let prompt = tutor_prompt(&json!({
+            "language":"Español",
+            "exercise":{"q":"¿Cuánto es 2 + 2?","o":["3","4"]},
+            "tries":2
+        }));
+        let prompt = prompt.as_str().unwrap();
+        assert!(prompt.contains("Responde en Español, máximo 4 frases"));
+        assert!(prompt.contains("nunca reveles la opción correcta"));
+        assert!(prompt.contains("Ejercicio: ¿Cuánto es 2 + 2? Opciones: 3 | 4"));
+        assert!(prompt.ends_with("Intentos fallidos de esta pregunta: 2"));
+
+        assert_eq!(
+            tutor_error_message(&json!({"code":"timeout"})),
+            "El modelo tardó demasiado en responder. Inténtalo de nuevo."
+        );
+        assert_eq!(
+            tutor_error_message(&json!({"code":""})),
+            "No pude responder ahora (error). Revisa la terminal del proxy del tutor."
+        );
+    }
 
     #[test]
     fn normalizes_learning_events_and_caps_the_local_history() {
@@ -8993,6 +9720,272 @@ mod tests {
         assert!(active.contains("ESPERA…"));
         assert!(active.contains("&lt;wrong&gt;"));
         assert!(active.contains("data-a=\"forfeit\" data-id=\"d\""));
+    }
+
+    #[test]
+    fn renders_onboarding_intro_league_and_score_templates_safely() {
+        let onboarding = render_onboarding_step(&json!({
+            "index":2,"steps":9,"say":"<hello>","bullHtml":"<svg></svg>",
+            "grid":true,"rich":true,"canContinue":false,
+            "options":[
+                {"text":"<option>","description":"<detail>","iconHtml":"🎯","selected":true},
+                {"text":"Level","iconBars":2}
+            ],
+            "info":[{"icon":"🧠","title":"Learn","description":"Stories"}],
+            "notification":true,"notificationState":"yes"
+        }));
+        let onboarding = onboarding.as_str().unwrap();
+        assert!(onboarding.contains("width:25%"));
+        assert!(onboarding.contains("&lt;hello&gt;"));
+        assert!(onboarding.contains("&lt;option&gt;"));
+        assert!(onboarding.contains("&lt;detail&gt;"));
+        assert!(onboarding.contains("class=\"sig\""));
+        assert!(onboarding.contains("✓ ACTIVADOS"));
+        assert!(onboarding.contains("<button class=\"big\" disabled>CONTINUAR"));
+
+        assert!(render_intro_shell(&json!({"width":320,"height":180}))
+            .as_str()
+            .unwrap()
+            .contains("<canvas width=\"320\" height=\"180\""));
+        assert_eq!(
+            render_intro_dots(&json!({"count":3,"index":1})),
+            "<i class=\"on\"></i><i class=\"on\"></i><i class=\"\"></i>"
+        );
+
+        let league = render_league_result(&json!({
+            "bullHtml":"<svg class=\"bull\"></svg>",
+            "badgeHtml":"<svg class=\"badge\"></svg>",
+            "title":"<promotion>","text":"Place <1>"
+        }));
+        let league = league.as_str().unwrap();
+        assert!(league.contains("<svg class=\"bull\"></svg>"));
+        assert!(league.contains("&lt;promotion&gt;"));
+        assert!(league.contains("Place &lt;1&gt;"));
+
+        let score = render_score_scene(&json!({
+            "from":10,"to":30,"badge":"📘","title":"<score>",
+            "up":true,"previousLevel":1,"level":2,"need":50,"into":20,
+            "previousPct":30,"bullHtml":"<svg></svg>"
+        }));
+        let score = score.as_str().unwrap();
+        assert!(score.contains("data-sc='{&quot;f&quot;:10,&quot;t&quot;:30}'"));
+        assert!(score.contains("&lt;score&gt;"));
+        assert!(score.contains("¡Nivel 2!"));
+        assert!(score.contains("faltan 30 para el siguiente."));
+        assert!(score.contains("width:30%"));
+        assert!(
+            render_score_overlay(&json!({"sceneHtml":"<div>scene</div>"}))
+                .as_str()
+                .unwrap()
+                .contains("<div class=\"ovc wide\"><div>scene</div>")
+        );
+    }
+
+    #[test]
+    fn renders_language_toast_header_and_boot_templates_safely() {
+        let picker = render_language_picker_shell(&json!({
+            "label":"<Español>","code":"ES","placeholder":"Search <language>",
+            "id":"picker\"&","count":"7,910"
+        }));
+        let picker = picker.as_str().unwrap();
+        assert!(picker.contains("&lt;Español&gt;"));
+        assert!(picker.contains("placeholder=\"Search &lt;language&gt;\""));
+        assert!(picker.contains("id=\"picker&quot;&amp;-results\""));
+
+        let options = render_language_options(&json!({
+            "selectedCode":"es","items":[
+                {"code":"es","name":"Spanish <name>","label":"Español"},
+                {"code":"en","name":"English","label":"English"}
+            ]
+        }));
+        let options = options.as_str().unwrap();
+        assert!(options.contains("aria-selected=\"true\""));
+        assert!(options.contains("title=\"Spanish &lt;name&gt;\""));
+        assert!(render_language_options(&json!({"items":[]}))
+            .as_str()
+            .unwrap()
+            .contains("No se encontraron"));
+
+        let toast = render_toast(&json!({
+            "iconHtml":"<svg></svg>","kicker":"<Kicker>","title":"<Title>","text":"<Text>"
+        }));
+        let toast = toast.as_str().unwrap();
+        assert!(toast.contains("<svg></svg>"));
+        assert!(toast.contains("&lt;Kicker&gt;"));
+        assert!(toast.contains("&lt;Title&gt;"));
+        assert!(toast.contains("&lt;Text&gt;"));
+
+        let course = render_header_pop(&json!({
+            "kind":"course",
+            "courses":[{"id":"math","name":"<Math>","badge":"📘","level":"Base",
+                "statusLabel":"Disponible","scoreLevel":3,"selected":true}],
+            "upcoming":[{"name":"<Physics>","badge":"🧲","level":"Próximamente"}]
+        }));
+        let course = course.as_str().unwrap();
+        assert!(course.contains("data-course=\"math\""));
+        assert!(course.contains("&lt;Math&gt;"));
+        assert!(course.contains("Nivel 3"));
+        assert!(course.contains("&lt;Physics&gt;"));
+
+        let streak = render_header_pop(&json!({
+            "kind":"streak","streak":1,"todayDone":true,"protectors":2,"bestStreak":9,
+            "days":[{"label":"L","on":true,"now":true}]
+        }));
+        let streak = streak.as_str().unwrap();
+        assert!(streak.contains("1 día de racha"));
+        assert!(streak.contains("¡Hoy ya cumpliste!"));
+        assert!(streak.contains("class=\"on now\""));
+
+        let hp = render_header_pop(&json!({
+            "kind":"hp","hp":2,"maxHp":5,"infinite":false,"full":false,
+            "timeLeft":"<2 h>","price":10,"canBuy":false
+        }));
+        let hp = hp.as_str().unwrap();
+        assert!(hp.contains("&lt;2 h&gt;"));
+        assert!(hp.contains("data-hp disabled"));
+        assert_eq!(hp.matches("class=\"e\"").count(), 3);
+        assert!(render_header_pop(&json!({"kind":"gems","gems":42}))
+            .as_str()
+            .unwrap()
+            .contains("Tienes 42 gemas"));
+
+        assert!(render_boot_error(&json!({"kind":"error"}))
+            .as_str()
+            .unwrap()
+            .contains("id=\"boot-error-detail\""));
+        assert!(render_boot_error(&json!({"kind":"offline"}))
+            .as_str()
+            .unwrap()
+            .contains("id=\"boot-retry\""));
+    }
+
+    #[test]
+    fn renders_lesson_summary_and_exercise_widgets_safely() {
+        let result = render_lesson_summary(&json!({
+            "kind":"result","mascotHtml":"<svg class=\"bull\"></svg>",
+            "avatarHtml":"<svg class=\"avatar\"></svg>","title":"<finished>",
+            "message":"<message>",
+            "metrics":[{"color":"#ffc800","label":"EXP","value":"⚡ 15"}]
+        }));
+        let result = result.as_str().unwrap();
+        assert!(result.contains("<svg class=\"bull\"></svg>"));
+        assert!(result.contains("<svg class=\"avatar\"></svg>"));
+        assert!(result.contains("&lt;finished&gt;"));
+        assert!(result.contains("&lt;message&gt;"));
+
+        let quests = render_lesson_summary(&json!({
+            "kind":"quests","quests":[{
+                "icon":"🎯","text":"<daily>","done":true,"percent":50,
+                "shown":1,"total":2,"chestHtml":"<svg></svg>"
+            }]
+        }));
+        let quests = quests.as_str().unwrap();
+        assert!(quests.contains("class=\"qr ok\""));
+        assert!(quests.contains("&lt;daily&gt;"));
+        assert!(quests.contains("data-w=\"50\""));
+        assert!(quests.contains("<svg></svg>"));
+
+        assert!(render_exercise_widget(&json!({
+            "kind":"mc","options":[{"text":"<choice>","translated":true}]
+        }))
+        .as_str()
+        .unwrap()
+        .contains("data-no-translate=\"true\">&lt;choice&gt;"));
+        assert!(
+            render_exercise_widget(&json!({"kind":"type","placeholder":"<hint>"}))
+                .as_str()
+                .unwrap()
+                .contains("&lt;hint&gt;")
+        );
+        assert_eq!(
+            render_exercise_widget(&json!({"kind":"order"})),
+            "<div class=\"slot\"></div><div class=\"chips\"></div>"
+        );
+        assert!(render_exercise_widget(&json!({"kind":"slide"}))
+            .as_str()
+            .unwrap()
+            .contains("Posición x"));
+
+        let code = render_code_exercise(&json!({
+            "hasCases":true,
+            "languages":[{"id":"js\"&","name":"JavaScript <modern>"}]
+        }));
+        let code = code.as_str().unwrap();
+        assert!(code.contains("value=\"js&quot;&amp;\""));
+        assert!(code.contains("JavaScript &lt;modern&gt;"));
+        assert!(code.contains("class=\"term\""));
+        assert!(!render_code_exercise(&json!({"hasCases":false}))
+            .as_str()
+            .unwrap()
+            .contains("class=\"term\""));
+
+        let graph = render_slide_graph(&json!({"x":1.5}));
+        let graph = graph.as_str().unwrap();
+        assert!(graph.contains("M10 190.0H310M160.0 5V195"));
+        assert!(graph.contains("circle cx=\"235.0\" cy=\"145.0\""));
+        assert!(!graph.contains("NaN"));
+    }
+
+    #[test]
+    fn renders_game_stage_controls_and_world_talk_shells_safely() {
+        let run = render_game_stage(&json!({"width":192,"height":108,"boss":false}));
+        let run = run.as_str().unwrap();
+        assert!(run.contains("<canvas width=\"192\" height=\"108\""));
+        assert!(!run.contains("class=\"bhud\""));
+        let boss = render_game_stage(&json!({"width":192,"height":108,"boss":true}));
+        assert!(boss.as_str().unwrap().contains("class=\"bhud\""));
+
+        let run_controls = render_game_controls(&json!({"kind":"run"}));
+        let run_controls = run_controls.as_str().unwrap();
+        assert!(run_controls.contains("data-k=\"r\""));
+        assert!(run_controls.contains("data-a=\"jump\""));
+        assert!(!run_controls.contains("data-a=\"atk\""));
+        let boss_controls = render_game_controls(&json!({
+            "kind":"boss","meleeName":"<Sword>","rangedName":"Bow & Arrow"
+        }));
+        let boss_controls = boss_controls.as_str().unwrap();
+        assert!(boss_controls.contains("&lt;Sword&gt;"));
+        assert!(boss_controls.contains("Bow &amp; Arrow"));
+        assert!(boss_controls.contains("data-a=\"atk\""));
+        assert_eq!(
+            render_world_talk_shell(),
+            "<b></b><p></p><i class=\"nx\">▼</i>"
+        );
+    }
+
+    #[test]
+    fn renders_adventure_question_and_feedback_panels_safely() {
+        let question = render_game_question_panel(&json!({
+            "challenge":"<challenge>","challengeKind":"deep","challengeTranslated":true,
+            "name":"<wolf>","nameTranslated":true,
+            "question":"<ask>","questionTranslated":true,
+            "button":"Go &","buttonTranslated":true,
+            "showSkip":true,"skipTitle":"title \" <","skipLabel":"skip &",
+            "skipTranslated":true
+        }));
+        let question = question.as_str().unwrap();
+        assert!(question
+            .contains("class=\"rchallenge deep\" data-no-translate=\"true\">&lt;challenge&gt;"));
+        assert!(question.contains("class=\"rwho\" data-no-translate=\"true\">&lt;wolf&gt;"));
+        assert!(question.contains("class=\"rq\" data-no-translate=\"true\">&lt;ask&gt;"));
+        assert!(question
+            .contains("class=\"big rgo\" data-no-translate=\"true\" disabled>Go &amp;</button>"));
+        assert!(question.contains(
+            "title=\"title &quot; &lt;\" data-no-translate=\"true\">skip &amp;</button>"
+        ));
+        assert!(question.contains("<div class=\"rbox\"></div>"));
+
+        let feedback = render_game_feedback_panel(&json!({
+            "good":false,"title":"<wrong>","titleTranslated":true,
+            "text":"Check & try","textTranslated":false,
+            "button":"Again","buttonTranslated":true
+        }));
+        let feedback = feedback.as_str().unwrap();
+        assert!(feedback.contains("class=\"rfb no\""));
+        assert!(feedback.contains("<b data-no-translate=\"true\">&lt;wrong&gt;</b>"));
+        assert!(feedback.contains("<p>Check &amp; try</p>"));
+        assert!(feedback
+            .contains("<button class=\"big\" data-no-translate=\"true\" disabled>Again</button>"));
     }
 
     #[test]

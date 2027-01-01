@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {nonRevealingHint,hintDoesNotExposeExplanation} from './src/features/exercises/hints.js';
 import {translateExerciseContent,PROTECTED_KEYS} from './src/i18n/lesson-content.js';
+import {tutorPrompt} from './src/wasm/client-logic.js';
 import {readFile} from 'node:fs/promises';
 const read=path=>readFile(new URL(path,import.meta.url),'utf8');
 
@@ -50,7 +51,10 @@ test('las pistas de juego no usan la explicación correcta tras el segundo error
   assert.match(boss,/text:res\.hp\?\(res\.hint/);
   assert.doesNotMatch(run,/res\.tries>1\?'Pista: '\+res\.why/);
   assert.doesNotMatch(boss,/res\.tries>1\?'Pista: '\+res\.why/);
-  assert.match(tutor,/nunca reveles la opción correcta/);
+  assert.match(tutor,/tutorPrompt\(\{exercise:ex,tries,language\}\)/);
+  const prompt=tutorPrompt({exercise:{q:'¿Cuánto es 2 + 2?',o:['3','4']},tries:2,language:'Español'});
+  assert.match(prompt,/nunca reveles la opción correcta/);
+  assert.match(prompt,/Intentos fallidos de esta pregunta: 2/);
   assert.doesNotMatch(tutor,/salvo que el estudiante ya haya fallado 2 veces/);
   assert.doesNotMatch(tutor,/Explicación interna.*ex\.why/);
 });

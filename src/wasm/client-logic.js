@@ -87,6 +87,7 @@ const {
   render_settings_json,
   render_guide_json,
   render_guide_body_json,
+  filter_guide_content_json,
   render_profile_json,
   render_profile_people_json,
   render_profile_editor_json,
@@ -105,6 +106,22 @@ const {
   render_league_result_json,
   render_score_scene_json,
   render_score_overlay_json,
+  render_language_picker_shell_json,
+  render_language_options_json,
+  render_toast_json,
+  render_header_pop_json,
+  render_boot_error_json,
+  render_lesson_summary_json,
+  render_exercise_widget_json,
+  render_code_exercise_json,
+  render_slide_graph_json,
+  render_game_stage_json,
+  render_game_controls_json,
+  render_world_talk_shell_json,
+  tutor_prompt_json,
+  tutor_error_message_json,
+  render_game_question_panel_json,
+  render_game_feedback_panel_json,
   render_gate_json,
   render_landing_json,
   render_landing_google_json,
@@ -410,6 +427,78 @@ export function renderScoreOverlay(input) {
   return callJson(render_score_overlay_json, input);
 }
 
+export function renderLanguagePickerShell(input) {
+  return callJson(render_language_picker_shell_json, input);
+}
+
+export function renderLanguageOptions(input) {
+  return callJson(render_language_options_json, input);
+}
+
+export function renderToast(input) {
+  return callJson(render_toast_json, input);
+}
+
+export function renderHeaderPop(input) {
+  return callJson(render_header_pop_json, input);
+}
+
+export function renderBootError(input) {
+  return callJson(render_boot_error_json, input);
+}
+
+export function renderLessonSummary(input) {
+  const {kind} = input ?? {};
+  if (!['result','streak','quests'].includes(kind)) {
+    throw new TypeError('Expected a supported lesson-summary kind');
+  }
+  return callJson(render_lesson_summary_json, input);
+}
+
+export function renderExerciseWidget(input) {
+  const {kind} = input ?? {};
+  if (!['mc','type','order','slide'].includes(kind)) {
+    throw new TypeError('Expected a supported exercise widget kind');
+  }
+  return callJson(render_exercise_widget_json, input);
+}
+
+export function renderCodeExercise(input) {
+  return callJson(render_code_exercise_json, input);
+}
+
+export function renderSlideGraph(input) {
+  return callJson(render_slide_graph_json, input);
+}
+
+export function renderGameStage(input) {
+  return callJson(render_game_stage_json, input);
+}
+
+export function renderGameControls(input) {
+  return callJson(render_game_controls_json, input);
+}
+
+export function renderWorldTalkShell() {
+  return callJson(render_world_talk_shell_json, {});
+}
+
+export function tutorPrompt(input) {
+  return callJson(tutor_prompt_json, input);
+}
+
+export function tutorErrorMessage(input) {
+  return callJson(tutor_error_message_json, input);
+}
+
+export function renderGameQuestionPanel(input) {
+  return callJson(render_game_question_panel_json, input);
+}
+
+export function renderGameFeedbackPanel(input) {
+  return callJson(render_game_feedback_panel_json, input);
+}
+
 export function renderGate(input) {
   return callJson(render_gate_json, input);
 }
@@ -512,6 +601,10 @@ export function renderGuide(input) {
 
 export function renderGuideBody(input) {
   return callJson(render_guide_body_json, input);
+}
+
+export function filterGuideContent(input) {
+  return callJson(filter_guide_content_json, input);
 }
 
 export function scoreCost(level) {

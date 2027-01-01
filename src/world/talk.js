@@ -1,6 +1,7 @@
 // Personajes interactivos del paisaje: al tocar a uno aparece un globo estilo Undertale (nombre + datos, texto que se escribe solo).
 import {tone} from '../core/audio.js';
 import {translateTexts} from '../i18n/i18n.js';
+import {renderWorldTalkShell} from '../wasm/client-logic.js';
 export const closeTalk=root=>root.querySelectorAll('.ut').forEach(n=>{clearInterval(n._tw);n._languageChanged&&window.removeEventListener('i18n:languagechange',n._languageChanged);n.remove()});
 export function bindTalk(cv,hits,dims,onFind){
   const find=e=>{const r=cv.getBoundingClientRect(),[W,H]=dims(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
@@ -13,7 +14,7 @@ export function bindTalk(cv,hits,dims,onFind){
 // dock=true: la caja se ancla abajo del contenedor (como en Undertale) en vez de flotar sobre el personaje.
 export function openTalk(root,T,cx,ty,dock=false){
   closeTalk(root);const b=document.createElement('div');b.className='ut';b.style.setProperty('--c',T.c||'#ffd23f');
-  b.innerHTML='<b></b><p></p><i class="nx">▼</i>';b.firstChild.textContent=T.n;root.appendChild(b);
+  b.innerHTML=renderWorldTalkShell();b.firstChild.textContent=T.n;root.appendChild(b);
   if(dock)b.classList.add('dock');
   else{const w=Math.min(320,root.clientWidth-16),left=Math.max(8,Math.min(root.clientWidth-w-8,cx-w/2));
     b.style.width=w+'px';b.style.left=left+'px';b.style.bottom=(root.clientHeight-ty)+'px';b.style.setProperty('--ax',Math.max(14,Math.min(w-30,cx-left-8))+'px');

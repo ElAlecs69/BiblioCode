@@ -53,6 +53,18 @@ async fn ready(State(app): State<App>) -> Response {
     }
 }
 
+async fn not_found() -> Response {
+    error(StatusCode::NOT_FOUND, "not_found", "Ruta no encontrada.")
+}
+
+async fn method_not_allowed() -> Response {
+    error(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Método no permitido.",
+    )
+}
+
 // CORS, protección por Origin y cabeceras de seguridad (solo en la API).
 async fn security(State(app): State<App>, req: Request, next: Next) -> Response {
     let origin = req.headers().get(header::ORIGIN).cloned();
@@ -154,6 +166,8 @@ async fn main() -> Result<(), db::Error> {
         .route("/healthz", get(|| async { Json(json!({ "ok": true })) }))
         .route("/readyz", get(ready))
         .merge(routes::router(cfg.state_max_bytes.saturating_add(1024)))
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
         .route_layer(middleware::from_fn_with_state(state.clone(), security))
         .with_state(state);
     if cfg.serve_static {

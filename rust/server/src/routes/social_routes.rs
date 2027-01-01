@@ -28,34 +28,33 @@ fn ok() -> Response {
 }
 
 fn id(raw: &str, field: &str) -> Result<Uuid, Response> {
-    Uuid::parse_str(raw.trim())
-        .ok()
-        .filter(|_| raw.trim().len() == 36)
-        .ok_or_else(|| {
-            bad(
-                &format!("invalid_{field}"),
-                &format!("«{field}» no tiene un formato válido."),
-            )
-        })
+    let text = validate::uuid_str(raw, field).map_err(|e| bad(&e.code, &e.message))?;
+    Uuid::parse_str(&text).map_err(|_| {
+        bad(
+            &format!("invalid_{field}"),
+            &format!("«{field}» no tiene un formato válido."),
+        )
+    })
 }
 
-// Entero opcional de la consulta, dentro de un rango.
-fn number(
-    q: &HashMap<String, String>,
-    k: &str,
-    default: i64,
-    min: i64,
-    max: i64,
-) -> Result<i64, Response> {
-    q.get(k)
-        .map_or(Some(default), |v| v.parse().ok())
-        .filter(|n| (min..=max).contains(n))
-        .ok_or_else(|| {
-            bad(
-                &format!("invalid_{k}"),
-                &format!("«{k}» debe ser un entero entre {min} y {max}."),
-            )
-        })
+fn id_value(raw: Option<&Value>, field: &str) -> Result<Uuid, Response> {
+    let text = validate::uuid(raw, field).map_err(|e| bad(&e.code, &e.message))?;
+    Uuid::parse_str(&text).map_err(|_| {
+        bad(
+            &format!("invalid_{field}"),
+            &format!("«{field}» no tiene un formato válido."),
+        )
+    })
+}
+
+fn page(q: &HashMap<String, String>, max: i64, default: i64) -> Result<validate::Page, Response> {
+    validate::page(
+        q.get("limit").map(String::as_str),
+        q.get("offset").map(String::as_str),
+        max,
+        default,
+    )
+    .map_err(|e| bad(&e.code, &e.message))
 }
 
 async fn player(
@@ -93,8 +92,7 @@ async fn friends(
     Query(q): Params,
 ) -> Reply {
     let user = clan_user(&app, &headers, peer, "friends", 60).await?;
-    let limit = number(&q, "limit", 100, 1, 100)?;
-    let offset = number(&q, "offset", 0, 0, 5000)?;
+    let validate::Page { limit, offset } = page(&q, 100, 100)?;
     Ok(Json(
         social::friends(&app.pool, user, limit, offset)
             .await
@@ -170,26 +168,18 @@ async fn report(
 ) -> Reply {
     let user = clan_user(&app, &headers, peer, "report", 10).await?;
     let Json(b) = body.map_err(|_| bad("invalid_body", "Petición no válida."))?;
-    let reason = b["reason"]
-        .as_str()
-        .map(str::trim)
-        .filter(|r| ["name", "avatar", "harass", "cheat", "spam", "other"].contains(r))
-        .ok_or_else(|| bad("invalid_reason", "Motivo no válido."))?;
-    let target = id(b["targetId"].as_str().unwrap_or_default(), "targetId")?;
-    let note = match &b["note"] {
-        Value::Null => "",
-        v => v
-            .as_str()
-            .map(str::trim)
-            .filter(|n| n.encode_utf16().count() <= 300)
-            .ok_or_else(|| {
-                bad(
-                    "invalid_note",
-                    "«note» debe tener entre 0 y 300 caracteres.",
-                )
-            })?,
+    let reason = validate::required_string(b.get("reason"), "reason", 0, 200, true)
+        .map_err(|e| bad(&e.code, &e.message))?;
+    if !["name", "avatar", "harass", "cheat", "spam", "other"].contains(&reason.as_str()) {
+        return Err(bad("invalid_reason", "Motivo no válido."));
+    }
+    let target = id_value(b.get("targetId"), "targetId")?;
+    let note = match b.get("note") {
+        None | Some(Value::Null) => String::new(),
+        Some(value) => validate::required_string(Some(value), "note", 0, 300, true)
+            .map_err(|e| bad(&e.code, &e.message))?,
     };
-    social::report(&app.pool, user, target, reason, note)
+    social::report(&app.pool, user, target, &reason, &note)
         .await
         .map_err(clan_error)?;
     Ok(ok())
@@ -221,7 +211,8 @@ async fn suggestions(
     Query(q): Params,
 ) -> Reply {
     let user = clan_user(&app, &headers, peer, "suggest", 30).await?;
-    let n = number(&q, "n", 4, 1, 12)?;
+    let n = validate::query_int(q.get("n").map(String::as_str), "n", 1, 12, 4)
+        .map_err(|e| bad(&e.code, &e.message))?;
     Ok(Json(
         social::suggestions(&app.pool, user, n)
             .await
@@ -250,18 +241,17 @@ async fn boards(
     if metric != "total" && metric != "cycle" {
         return Err(bad("invalid_metric", "«metric» debe ser total o cycle."));
     }
-    let li = q
-        .get("li")
-        .map_or(Some(0), |v| v.parse::<i32>().ok())
-        .filter(|n| (0..17).contains(n))
-        .ok_or_else(|| bad("invalid_li", "Liga no válida."))?;
+    let li = validate::query_int(q.get("li").map(String::as_str), "li", 0, 16, 0)
+        .map_err(|_| bad("invalid_li", "Liga no válida."))? as i32;
     let country = if scope == "country" {
-        Some(validate::country(&get("country", "")).map_err(|e| bad(&e.code, &e.message))?)
+        Some(
+            validate::country_query(q.get("country").map(String::as_str), "country")
+                .map_err(|e| bad(&e.code, &e.message))?,
+        )
     } else {
         None
     };
-    let limit = number(&q, "limit", 50, 1, 100)?;
-    let offset = number(&q, "offset", 0, 0, 5000)?;
+    let validate::Page { limit, offset } = page(&q, 100, 50)?;
     let board = social::Board {
         country,
         li,

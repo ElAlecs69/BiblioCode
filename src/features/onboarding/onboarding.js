@@ -6,7 +6,6 @@ import {bullSvg} from '../../ui/mascot.js';
 import {sfx} from '../../core/audio.js';
 import {placement} from './placement.js';
 import {showScore} from '../score/anim.js';
-import {scoreOf} from '../score/score.js';
 import {renderOnboardingStep} from '../../wasm/client-logic.js';
 const O=(v,t,i,d)=>({v,t,i,d});
 const STEPS=[

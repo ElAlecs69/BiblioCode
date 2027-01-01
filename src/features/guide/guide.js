@@ -1,8 +1,7 @@
 import {speak} from '../../core/voice.js';
 import {GUIDE} from '../../data/guide.js';
 import {avatar} from '../profile/profile.js';
-import {renderGuide as renderGuideHtml,renderGuideBody} from '../../wasm/client-logic.js';
-const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+import {renderGuide as renderGuideHtml,renderGuideBody,filterGuideContent} from '../../wasm/client-logic.js';
 const say=speak;
 export function renderGuide(root,unit){
   const g=GUIDE[unit.id];
@@ -19,14 +18,9 @@ export function renderGuide(root,unit){
   if(!g)return;
   const body=root.querySelector('#gbody');
   const paint=q=>{
-    const k=norm(q),has=s=>!k||norm(s).includes(k);
-    const terms=g.terms.filter(x=>has(x.t+' '+x.d+' '+(x.f||'')));
-    const facts=g.facts.filter(has),time=g.time.filter(x=>has(x[0]+' '+x[1]));
-    body.innerHTML=renderGuideBody({
-      terms:terms.map(x=>({title:x.t,description:x.d,formula:x.f||''})),
-      facts,
-      timeline:time
-    });
+    body.innerHTML=renderGuideBody(filterGuideContent({
+      query:q,terms:g.terms,facts:g.facts,timeline:g.time
+    }));
   };
   paint('');
   root.querySelector('#gq').oninput=e=>paint(e.target.value.trim());

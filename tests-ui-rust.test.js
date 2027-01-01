@@ -12,7 +12,12 @@ import {
   renderQuizQuestion,renderQuizFeedback,renderQuizFinish,
   renderTheoryCard,renderTheoryEnd,renderSkipIntro,renderDuel,
   renderOnboardingStep,renderIntroShell,renderIntroDots,renderLeagueResult,
-  renderScoreScene,renderScoreOverlay
+  renderScoreScene,renderScoreOverlay,renderLanguagePickerShell,renderLanguageOptions,
+  renderToast,renderHeaderPop,renderBootError,renderLessonSummary,
+  renderExerciseWidget,renderCodeExercise,renderSlideGraph,
+  renderGameStage,renderGameControls,renderWorldTalkShell,
+  renderGameQuestionPanel,renderGameFeedbackPanel,tutorPrompt,tutorErrorMessage,
+  filterGuideContent
 } from './src/wasm/client-logic.js';
 
 test('Rust renders the full application shell and all JavaScript mount points',()=>{
@@ -205,6 +210,174 @@ test('Rust renders onboarding, intro, league-result, and score templates safely'
   assert.match(renderScoreOverlay({sceneHtml:'<div class="scene"></div>'}),/<div class="ovc wide"><div class="scene"><\/div>/);
 });
 
+test('Rust renders language picker, toast, header popovers, and boot-error shells safely',()=>{
+  const picker=renderLanguagePickerShell({
+    label:'<Español>',code:'ES',placeholder:'Buscar <idioma>',id:'picker"&',count:'7,910'
+  });
+  assert.match(picker,/&lt;Español&gt;/);
+  assert.match(picker,/placeholder="Buscar &lt;idioma&gt;"/);
+  assert.match(picker,/id="picker&quot;&amp;-results"/);
+  assert.match(picker,/7,910 registros ISO 639-3/);
+  const options=renderLanguageOptions({
+    selectedCode:'es',items:[
+      {code:'es',name:'Spanish <name>',label:'Español'},
+      {code:'en',name:'English',label:'English'}
+    ]
+  });
+  assert.match(options,/class="lp-option selected"/);
+  assert.match(options,/aria-selected="true"/);
+  assert.match(options,/title="Spanish &lt;name&gt;"/);
+  assert.match(options,/data-lang="en"/);
+  assert.match(renderLanguageOptions({items:[]}),/No se encontraron idiomas/);
+
+  const toast=renderToast({
+    iconHtml:'<svg></svg>',kicker:'<Kicker>',title:'<Title>',text:'<Text>'
+  });
+  assert.match(toast,/<svg><\/svg>/);
+  assert.match(toast,/&lt;Kicker&gt;/);
+  assert.match(toast,/&lt;Title&gt;/);
+  assert.match(toast,/&lt;Text&gt;/);
+
+  const courses=renderHeaderPop({
+    kind:'course',
+    courses:[{id:'m"&',name:'<Math>',badge:'📘',level:'Base',statusLabel:'Disponible',scoreLevel:3,selected:true}],
+    upcoming:[{name:'<Physics>',badge:'🧲',level:'Próximamente'}]
+  });
+  assert.match(courses,/data-course="m&quot;&amp;"/);
+  assert.match(courses,/&lt;Math&gt;/);
+  assert.match(courses,/Nivel 3/);
+  assert.match(courses,/&lt;Physics&gt;/);
+
+  const streak=renderHeaderPop({
+    kind:'streak',streak:1,todayDone:true,protectors:2,bestStreak:9,
+    days:[{label:'L',on:true,now:true},{label:'Ma',on:false,now:false}]
+  });
+  assert.match(streak,/1 día de racha/);
+  assert.match(streak,/¡Hoy ya cumpliste!/);
+  assert.match(streak,/class="on now"/);
+  assert.match(streak,/2<\/b> protectores/);
+  assert.match(renderHeaderPop({kind:'gems',gems:42}),/Tienes 42 gemas/);
+
+  const hp=renderHeaderPop({
+    kind:'hp',hp:2,maxHp:5,infinite:false,full:false,timeLeft:'<2 h>',
+    price:10,canBuy:false
+  });
+  assert.match(hp,/&lt;2 h&gt;/);
+  assert.match(hp,/data-hp disabled/);
+  assert.equal((hp.match(/class="e"/g)||[]).length,3);
+  assert.match(renderHeaderPop({kind:'hp',hp:5,maxHp:5,full:true}),/¡Tienes todas tus vidas!/);
+
+  assert.match(renderBootError({kind:'error'}),/id="boot-error-detail"/);
+  assert.match(renderBootError({kind:'offline'}),/id="boot-retry"/);
+});
+
+test('Rust renders lesson-summary and all exercise-widget shells safely',()=>{
+  const result=renderLessonSummary({
+    kind:'result',mascotHtml:'<svg class="bull"></svg>',
+    avatarHtml:'<svg class="avatar"></svg>',title:'<Finished>',
+    message:'<message>',metrics:[{color:'#ffc800',label:'EXP',value:'⚡ 15'}]
+  });
+  assert.match(result,/<svg class="bull"><\/svg>/);
+  assert.match(result,/<svg class="avatar"><\/svg>/);
+  assert.match(result,/&lt;Finished&gt;/);
+  assert.match(result,/&lt;message&gt;/);
+  assert.match(result,/style="--c:#ffc800"/);
+
+  const streak=renderLessonSummary({
+    kind:'streak',streak:1,mascotHtml:'<svg></svg>',
+    days:[{label:'L',on:true,now:true},{label:'Ma',on:false,now:false}]
+  });
+  assert.match(streak,/¡Tu racha de 1 día empieza hoy!/);
+  assert.match(streak,/class="wk7 wkbig"><div class="on now"/);
+  assert.match(streak,/Tip: ¡practica mañana/);
+  const quests=renderLessonSummary({
+    kind:'quests',quests:[{
+      icon:'🎯',text:'<daily>',done:true,percent:50,shown:1,total:2,
+      chestHtml:'<svg class="chest"></svg>'
+    }]
+  });
+  assert.match(quests,/class="qr ok"/);
+  assert.match(quests,/&lt;daily&gt;/);
+  assert.match(quests,/data-w="50"/);
+  assert.match(quests,/<svg class="chest"><\/svg>/);
+
+  assert.match(renderExerciseWidget({
+    kind:'mc',options:[{text:'<choice>',translated:true},{text:'Second'}]
+  }),/data-no-translate="true">&lt;choice&gt;/);
+  assert.match(renderExerciseWidget({kind:'type',placeholder:'<hint>'}),/placeholder="Clic para escribir · &lt;hint&gt;"/);
+  assert.equal(renderExerciseWidget({kind:'order'}),'<div class="slot"></div><div class="chips"></div>');
+  assert.match(renderExerciseWidget({kind:'slide'}),/aria-label="Gráfica de x al cuadrado con recta tangente"/);
+
+  const code=renderCodeExercise({
+    hasCases:true,languages:[{id:'js"&',name:'JavaScript <modern>'}]
+  });
+  assert.match(code,/value="js&quot;&amp;"/);
+  assert.match(code,/JavaScript &lt;modern&gt;/);
+  assert.match(code,/class="term"/);
+  assert.match(code,/aria-label="Editor de código"/);
+  assert.doesNotMatch(renderCodeExercise({hasCases:false}),/class="term"/);
+  const graph=renderSlideGraph({x:1.5});
+  assert.match(graph,/<path d="M10 190\.0H310M160\.0 5V195"/);
+  assert.match(graph,/circle cx="235\.0" cy="145\.0"/);
+  assert.doesNotMatch(graph,/NaN|Infinity/);
+});
+
+test('Rust renders adventure-game and world-dialog shells with escaped controls',()=>{
+  const run=renderGameStage({width:192,height:108,boss:false});
+  assert.match(run,/<canvas width="192" height="108"/);
+  assert.doesNotMatch(run,/class="bhud"/);
+  assert.match(renderGameStage({width:192,height:108,boss:true}),/class="bhud"/);
+  const runControls=renderGameControls({kind:'run'});
+  assert.match(runControls,/data-k="r"/);
+  assert.match(runControls,/data-a="jump"/);
+  assert.doesNotMatch(runControls,/data-a="atk"/);
+  const bossControls=renderGameControls({
+    kind:'boss',meleeName:'<Sword>',rangedName:'Bow & Arrow'
+  });
+  assert.match(bossControls,/&lt;Sword&gt;/);
+  assert.match(bossControls,/Bow &amp; Arrow/);
+  assert.match(bossControls,/data-a="atk"/);
+  assert.equal(renderWorldTalkShell(),'<b></b><p></p><i class="nx">▼</i>');
+});
+
+test('Rust renders translated adventure question and feedback panels safely',()=>{
+  const question=renderGameQuestionPanel({
+    challenge:'<challenge>',challengeKind:'deep',challengeTranslated:true,
+    name:'<wolf>',nameTranslated:true,question:'<ask>',questionTranslated:true,
+    button:'Go &',buttonTranslated:true,showSkip:true,
+    skipTitle:'title " <',skipLabel:'skip &',skipTranslated:true
+  });
+  assert.match(question,/class="rchallenge deep" data-no-translate="true">&lt;challenge&gt;/);
+  assert.match(question,/class="rwho" data-no-translate="true">&lt;wolf&gt;/);
+  assert.match(question,/class="rq" data-no-translate="true">&lt;ask&gt;/);
+  assert.match(question,/class="big rgo" data-no-translate="true" disabled>Go &amp;<\/button>/);
+  assert.match(question,/title="title &quot; &lt;" data-no-translate="true">skip &amp;<\/button>/);
+  assert.match(question,/<div class="rbox"><\/div>/);
+
+  const feedback=renderGameFeedbackPanel({
+    good:false,title:'<wrong>',titleTranslated:true,text:'Check & try',
+    button:'Again',buttonTranslated:true
+  });
+  assert.match(feedback,/class="rfb no"/);
+  assert.match(feedback,/<b data-no-translate="true">&lt;wrong&gt;<\/b>/);
+  assert.match(feedback,/<p>Check &amp; try<\/p>/);
+  assert.match(feedback,/<button class="big" data-no-translate="true" disabled>Again<\/button>/);
+});
+
+test('Rust builds the tutor guidance prompt and maps tutor errors',()=>{
+  const prompt=tutorPrompt({
+    language:'Español',
+    exercise:{q:'¿Cuánto es 2 + 2?',o:['3','4']},
+    tries:2
+  });
+  assert.match(prompt,/Responde en Español, máximo 4 frases/);
+  assert.match(prompt,/nunca reveles la opción correcta/);
+  assert.match(prompt,/Ejercicio: ¿Cuánto es 2 \+ 2\? Opciones: 3 \| 4/);
+  assert.match(prompt,/Intentos fallidos de esta pregunta: 2$/);
+  assert.equal(tutorErrorMessage({code:'timeout'}),'El modelo tardó demasiado en responder. Inténtalo de nuevo.');
+  assert.equal(tutorErrorMessage({code:''}),'No pude responder ahora (error). Revisa la terminal del proxy del tutor.');
+});
+
 test('Rust renders the practice home screen and escapes learner-generated text',()=>{
   const html=renderPracticeHome({
     title:'<Refuerzo>',
@@ -312,6 +485,21 @@ test('Rust renders settings and guide templates with escaped dynamic content',()
   assert.match(body,/&lt;year&gt;/);
   assert.match(body,/&lt;event&gt;/);
   assert.match(renderGuideBody({terms:[],facts:[],timeline:[]}),/Nada coincide/);
+});
+
+test('Rust filters guide terms, facts, and timeline with accent-insensitive search',()=>{
+  const filtered=filterGuideContent({
+    query:'razon',
+    terms:[
+      {t:'Derivada',d:'Razón de cambio',f:'f′(x)'},
+      {t:'Integral',d:'Área acumulada'}
+    ],
+    facts:['La derivada mide la razón de cambio.','La integral acumula área.'],
+    timeline:[['1665','Newton estudia la razón de cambio.'],['1675','Leibniz escribe integrales.']]
+  });
+  assert.deepEqual(filtered.terms,[{title:'Derivada',description:'Razón de cambio',formula:'f′(x)'}]);
+  assert.deepEqual(filtered.facts,['La derivada mide la razón de cambio.']);
+  assert.deepEqual(filtered.timeline,[['1665','Newton estudia la razón de cambio.']]);
 });
 
 test('Rust renders profile screens, friends, and editor from structured data',()=>{

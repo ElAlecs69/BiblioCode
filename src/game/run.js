@@ -8,6 +8,7 @@ import {drawHero,drawEnemy,drawTrophy,bang} from './sprites.js';
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
+import {renderGameControls} from '../wasm/client-logic.js';
 
 export function mountRun(root,ctl){
   const ui=buildStage(root,{unit:ctl.unit}),g=ui.cv.getContext('2d');g.imageSmoothingEnabled=false;
@@ -17,7 +18,7 @@ export function mountRun(root,ctl){
   const hero={x:26,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,flash:0,atk:0,jz:0,jv:0};
   let idx=0,mode='walk',cam=0,red=0,t=0,moved=false,won=0;
   const inp=input(ui.root,{canvas:ui.cv,onAct:a=>{if(a==='jump')jump()}});
-  ui.ctl.innerHTML='<button class="wk" data-k="l" aria-label="Retroceder">◀</button><button class="wk go" data-k="r" aria-label="Avanzar">AVANZAR ▶</button><button class="wk" data-a="jump" aria-label="Saltar">SALTAR ⤒</button>';inp.bind(ui.ctl);
+  ui.ctl.innerHTML=renderGameControls({kind:'run'});inp.bind(ui.ctl);
   ui.lives(ctl.hp());ui.prog(0);ui.hint('Mantén ▶ (o la flecha →) para avanzar y pulsa ESPACIO para saltar. Cada enemigo te hará una pregunta.');
 
   // salto del héroe (Espacio o botón): arco corto

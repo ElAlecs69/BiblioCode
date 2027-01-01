@@ -8,6 +8,7 @@ import {drawHero,drawEnemy,drawTrophy,drawShot,bang,enemyBox,shadow} from './spr
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
+import {renderGameControls} from '../wasm/client-logic.js';
 
 const BOSS_HURTS_HERO=true;   // los golpes del jefe quitan una vida (además de empujar y aturdir)
 const DMG={melee:7,ranged:4,bonus:5};
@@ -30,8 +31,9 @@ export function mountBoss(root,ctl){
   let held=false;
   const mdown=e=>{if(e.pointerType!=='mouse'||e.button!==0||sg.hit(e))return;held=true;attack()},mup=()=>{held=false};
   ui.cv.addEventListener('pointerdown',mdown);addEventListener('pointerup',mup);addEventListener('blur',mup);
-  ui.ctl.innerHTML=`<div class="dpad" aria-label="Mover"><button data-k="u" aria-label="Arriba">▲</button><button data-k="l" aria-label="Izquierda">◀</button><button data-k="d" aria-label="Abajo">▼</button><button data-k="r" aria-label="Derecha">▶</button></div>
-<div class="acts"><button class="wb" data-a="w1"><b>1</b>${th.weapons.melee.name}</button><button class="wb" data-a="w2"><b>2</b>${th.weapons.ranged.name}</button><button class="wb" data-a="jump"><b>␣</b>Saltar</button><button class="atkb" data-a="atk">ATACAR</button></div>`;
+  ui.ctl.innerHTML=renderGameControls({
+    kind:'boss',meleeName:th.weapons.melee.name,rangedName:th.weapons.ranged.name
+  });
   inp.bind(ui.ctl);
   const wbs=[...ui.ctl.querySelectorAll('.wb')];
   const setWeapon=w=>{weapon=w;wbs[0].classList.toggle('sel',w==='melee');wbs[1].classList.toggle('sel',w==='ranged')};setWeapon('melee');

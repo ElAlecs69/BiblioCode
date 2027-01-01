@@ -443,9 +443,12 @@ npm install
 cp .env.example .env        # DATABASE_URL, GOOGLE_CLIENT_ID, GEMINI_API_KEY…
 npm run migrate             # aplica server/migrations (también corre solo al arrancar; hay candado entre servidores)
 npm start                   # API en :8080 (en desarrollo también sirve la app web)
+npm run start:rust          # candidato Rust en :8080 (requiere DATABASE_URL)
 npm run worker              # mantenimiento: liquida ligas vencidas, limpia sesiones, crea particiones (o WORKER_EMBEDDED=1)
 TEST_DATABASE_URL=postgres://usuario:clave@localhost/postgres npm test   # incluye las pruebas de integración
 ```
+
+`npm run start:rust` sirve el frontend estático en desarrollo y arranca el proxy del tutor Rust integrado. Es un objetivo de verificación, no el reemplazo predeterminado: antes de usarlo en producción falta ejecutar la suite de integración PostgreSQL contra Rust y completar la comprobación de paridad de rutas. En producción, el candidato requiere `SERVE_STATIC=1` si también debe servir los estáticos.
 
 **Producción**: sirve los archivos estáticos desde un CDN/Nginx y reenvía `/api` al servidor Node **en el mismo dominio** (la cookie de sesión es `SameSite=Lax`). Define `NODE_ENV=production`, `TRUST_PROXY=1` (nº de proxies delante), `ALLOWED_ORIGINS` y `DATABASE_URL`. En Google Cloud Console crea un ID de cliente OAuth «Aplicación web» y pon tu dominio en «Orígenes autorizados de JavaScript».
 

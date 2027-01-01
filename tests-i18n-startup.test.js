@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {languageCount,languageRecord,languageLabel} from './src/i18n/language-picker.js';
 import {getBuiltinLanguages,splitTranslationText,preserveTranslationWhitespace,TRANSLATION_CHUNK_CHARS} from './src/i18n/i18n.js';
+import {renderLanguagePickerShell} from './src/wasm/client-logic.js';
 import {readFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 
@@ -75,12 +76,16 @@ test('la sección Practicar no ofrece diagnósticos ni envío de perfil a IA',as
 
 test('el buscador de idiomas permite traducir textos auxiliares sin traducir nombres oficiales',async()=>{
   const picker=await read('./src/i18n/language-picker.js'),i18n=await read('./src/i18n/i18n.js');
-  assert.doesNotMatch(picker,/root\.dataset\.noTranslate/);assert.match(picker,/lp-count/);assert.match(picker,/lp-current-label[^>]*data-no-translate/);assert.doesNotMatch(i18n,/\.lp-count/);
+  const shell=renderLanguagePickerShell({label:'Español',code:'ES',placeholder:'Buscar idioma',id:'languages',count:'7,900'});
+  assert.doesNotMatch(picker,/root\.dataset\.noTranslate/);assert.match(picker,/renderLanguagePickerShell/);
+  assert.match(shell,/class="lp-count"/);assert.match(shell,/lp-current-label[^>]*data-no-translate/);
+  assert.doesNotMatch(i18n,/\.lp-count/);
 });
 
 test('la internacionalización incluye texto accesible dentro de SVG y contenido dinámico de ejercicios',async()=>{
   const i18n=await read('./src/i18n/i18n.js'),game=await read('./src/game/ui.js');
-  assert.doesNotMatch(i18n,/noscript,svg,canvas/);assert.match(i18n,/MutationObserver/);assert.match(game,/translateExerciseContent\(e\)/);assert.match(game,/el\('h2','rq',exercise\.q\)/);
+  assert.doesNotMatch(i18n,/noscript,svg,canvas/);assert.match(i18n,/MutationObserver/);
+  assert.match(game,/translateExerciseContent\(e\)/);assert.match(game,/renderGameQuestionPanel/);
 });
 
 test('los párrafos largos de las lecciones se fragmentan sin perder texto y respetan el límite del traductor',()=>{

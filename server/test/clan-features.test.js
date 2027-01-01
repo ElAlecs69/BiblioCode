@@ -113,7 +113,8 @@ test('duelo: reto, cuenta regresiva, solución secreta, castigo por fallar y vic
 
   assert.equal((await u1.post(`/api/duels/${id}/answer`, { round: 1, answer: sol(0) })).body.outcome, 'early', 'no se puede adelantar a la cuenta regresiva');
   advance(6000);
-  const play = (await u1.get(`/api/duels/${id}`)).body; assert.equal(play.phase, 'play'); assert.ok(play.problem.prompt); assert.ok(!JSON.stringify(play).includes(sol(0)));
+  const play = (await u1.get(`/api/duels/${id}`)).body; assert.equal(play.phase, 'play'); assert.ok(play.problem.prompt);
+  assert.deepEqual(Object.keys(play.problem).sort(), ['hint', 'id', 'index', 'kind', 'prompt', 'timeLimitSec']);
   assert.equal((await u2.post(`/api/duels/${id}/answer`, { round: 1, answer: '((' })).body.outcome, 'invalid');
   assert.equal((await u2.post(`/api/duels/${id}/answer`, { round: 1, answer: 'x' })).body.outcome, 'wrong');
   assert.equal((await u2.post(`/api/duels/${id}/answer`, { round: 1, answer: sol(0) })).body.outcome, 'locked', 'fallar bloquea unos segundos');

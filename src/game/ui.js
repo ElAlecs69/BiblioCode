@@ -5,14 +5,15 @@ import {MAX_HP,infinite} from '../core/store.js';
 import {W,H} from './scene.js';
 import {translateTexts} from '../i18n/i18n.js';
 import {translateExerciseContent} from '../i18n/lesson-content.js';
+import {
+  renderGameFeedbackPanel,renderGameQuestionPanel,renderGameStage
+} from '../wasm/client-logic.js';
 const el=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n};
 export const hearts=n=>'❤️'.repeat(Math.max(0,n))+'🖤'.repeat(Math.max(0,MAX_HP-n));
 
 export function buildStage(root,{boss=false,unit}={}){
   root.className=boss?'boss':'';root.style.setProperty('--unit',unit?.color||'#ff9600');root.style.setProperty('--unit-d',unit?.dark||'#cc7800');
-  root.innerHTML=`<div class="rtop"><button class="x" data-r="quit" aria-label="Salir">✕</button><div class="prog"><i></i></div><span class="rhp" aria-live="polite"></span></div>
-<div class="rst"><canvas width="${W}" height="${H}" role="img" aria-label="Escena del juego"></canvas><div class="rbanner hide"></div><div class="rhint"></div>${boss?'<div class="bhud"><b></b><div class="bbar"><i></i></div></div>':''}</div>
-<div class="rpn hide"></div><div class="rctl"></div>`;
+  root.innerHTML=renderGameStage({boss,width:W,height:H});
   const q=s=>root.querySelector(s),rst=q('.rst');
   return {root,cv:q('canvas'),rst,pn:q('.rpn'),ctl:q('.rctl'),bar:q('.prog i'),hp:q('.rhp'),
     hint:t=>{q('.rhint').textContent=t||'';q('.rhint').classList.toggle('hide',!t)},
@@ -40,16 +41,19 @@ export function panel(box){
             .catch(()=>[name,btn,'Saltar pregunta ⤼','Cambia esta pregunta por otra al azar','Preparando la pregunta…'])
         ]);
         if(token!==renderToken||!box.isConnected)return;
-        box.className='rpn';box.replaceChildren();
-        const who=el('div','rwho',labels[0]||name),q=el('h2','rq',exercise.q),body=el('div','rbox'),go=el('button','big rgo',labels[1]||btn);go.disabled=true;
-        const challenge=exercise.challengeLabel?el('div',`rchallenge ${exercise.challengeKind||''}`,exercise.challengeLabel):null;
-        // Estas cadenas ya llegaron traducidas en lote: se excluyen para no traducirlas dos veces.
-        if(labels[0]!==name)who.dataset.noTranslate='true';
-        if(exercise._i18n?.q)q.dataset.noTranslate='true';
-        if(exercise._i18n?.challengeLabel&&challenge)challenge.dataset.noTranslate='true';
-        if(labels[1]!==btn)go.dataset.noTranslate='true';
-        box.append(...(challenge?[challenge]:[]),who,q,body,go);
-        if(onSkip){const sk=el('button','rskip',labels[2]||'Saltar pregunta ⤼');sk.type='button';sk.title=labels[3]||'Cambia esta pregunta por otra al azar';if(labels[2]!=='Saltar pregunta ⤼'||labels[3]!=='Cambia esta pregunta por otra al azar')sk.dataset.noTranslate='true';sk.onclick=()=>{sk.disabled=true;onSkip()};box.append(sk)}
+        box.className='rpn';
+        box.innerHTML=renderGameQuestionPanel({
+          challenge:exercise.challengeLabel||'',challengeKind:exercise.challengeKind||'',
+          challengeTranslated:Boolean(exercise._i18n?.challengeLabel),
+          name:labels[0]||name,nameTranslated:labels[0]!==name,
+          question:exercise.q,questionTranslated:Boolean(exercise._i18n?.q),
+          button:labels[1]||btn,buttonTranslated:labels[1]!==btn,
+          showSkip:Boolean(onSkip),skipLabel:labels[2]||'Saltar pregunta ⤼',
+          skipTitle:labels[3]||'Cambia esta pregunta por otra al azar',
+          skipTranslated:labels[2]!=='Saltar pregunta ⤼'||labels[3]!=='Cambia esta pregunta por otra al azar'
+        });
+        const body=box.querySelector('.rbox'),go=box.querySelector('.rgo');
+        if(onSkip)box.querySelector('.rskip').onclick=event=>{event.currentTarget.disabled=true;onSkip()};
         const fire=()=>{if(fired||go.disabled)return;fired=true;go.disabled=true;onSubmit(val)};
         let val=null,fired=false;
         const mc=exercise.t==='mc';go.classList.toggle('hide',mc);
@@ -62,12 +66,13 @@ export function panel(box){
       (async()=>{
         const labels=await soft(translateTexts([title,text||'',btn]).catch(()=>[title,text||'',btn]),6000,[title,text||'',btn]);
         if(token!==renderToken||!box.isConnected)return;
-        box.className='rpn';box.replaceChildren();
-        const d=el('div','rfb '+(good?'ok':'no')),b=el('b',null,labels[0]||title),p=el('p',null,labels[1]||text||''),go=el('button','big',labels[2]||btn);go.disabled=true;
-        if(labels[0]!==title)b.dataset.noTranslate='true';
-        if(labels[1]!== (text||''))p.dataset.noTranslate='true';
-        if(labels[2]!==btn)go.dataset.noTranslate='true';
-        d.append(b,p,go);box.append(d);go.onclick=()=>{go.disabled=true;onNext()};
+        box.className='rpn';
+        box.innerHTML=renderGameFeedbackPanel({
+          good,title:labels[0]||title,titleTranslated:labels[0]!==title,
+          text:labels[1]||text||'',textTranslated:labels[1]!== (text||''),
+          button:labels[2]||btn,buttonTranslated:labels[2]!==btn
+        });
+        const go=box.querySelector('.rfb button');go.onclick=()=>{go.disabled=true;onNext()};
         setTimeout(()=>{if(go.isConnected){go.disabled=false;go.focus({preventScroll:true})}},delay);box.scrollIntoView?.({block:'nearest',behavior:'smooth'});
       })();
     },

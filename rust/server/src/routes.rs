@@ -246,7 +246,8 @@ async fn username_available(
     guard(&app, &headers, peer, "uname-ip", app.cfg.rate_ip)?;
     let (user, t, stale) = session(&app, &headers).await?;
     limit(&app, format!("uname:{user}"), 40)?;
-    let name = validate::username(q.get("u").map_or("", String::as_str))
+    let name = validate::required_query_string(q.get("u").map(String::as_str), "u", 3, 20, true)
+        .and_then(|value| validate::username(&value))
         .map_err(|e| error(StatusCode::BAD_REQUEST, &e.code, &e.message))?;
     let taken: Option<i32> = sqlx::query_scalar("SELECT 1 FROM profiles WHERE username = $1")
         .bind(&name)
@@ -436,16 +437,28 @@ async fn create_profile(
         )
     })?;
     let invalid = |e: HttpError| error(StatusCode::BAD_REQUEST, &e.code, &e.message);
-    let text = |k: &'static str| b[k].as_str().unwrap_or_default();
+    let username = validate::required_string(b.get("username"), "username", 3, 20, true)
+        .and_then(|value| validate::username(&value))
+        .map_err(bad_username)?;
+    let display_name = validate::required_string(b.get("displayName"), "displayName", 1, 60, false)
+        .and_then(|value| validate::display_name(&value))
+        .map_err(invalid)?;
+    let country = validate::required_string(b.get("country"), "country", 2, 2, true)
+        .and_then(|value| validate::country(&value))
+        .map_err(invalid)?;
+    let tz = b
+        .get("tz")
+        .map(|value| {
+            validate::required_string(Some(value), "tz", 1, 64, true)
+                .and_then(|value| validate::tz(&value))
+        })
+        .transpose()
+        .map_err(invalid)?;
     let new = profile::NewProfile {
-        username: validate::username(text("username")).map_err(bad_username)?,
-        display_name: validate::display_name(text("displayName")).map_err(invalid)?,
-        country: validate::country(text("country")).map_err(invalid)?,
-        tz: b
-            .get("tz")
-            .map(|v| validate::tz(v.as_str().unwrap_or_default()))
-            .transpose()
-            .map_err(invalid)?,
+        username,
+        display_name,
+        country,
+        tz,
         avatar: validate::avatar(&b["avatar"]).map_err(invalid)?,
     };
     profile::create(&app.pool, user, new)
@@ -486,21 +499,39 @@ async fn patch_profile(
         ));
     }
     let invalid = |e: HttpError| error(StatusCode::BAD_REQUEST, &e.code, &e.message);
-    let text = |k: &str| b.get(k).map(|v| v.as_str().unwrap_or_default());
     let changes = profile::Patch {
-        username: text("username")
-            .map(validate::username)
+        username: b
+            .get("username")
+            .map(|value| {
+                validate::required_string(Some(value), "username", 3, 20, true)
+                    .and_then(|value| validate::username(&value))
+            })
             .transpose()
             .map_err(bad_username)?,
-        display_name: text("displayName")
-            .map(validate::display_name)
+        display_name: b
+            .get("displayName")
+            .map(|value| {
+                validate::required_string(Some(value), "displayName", 1, 60, false)
+                    .and_then(|value| validate::display_name(&value))
+            })
             .transpose()
             .map_err(invalid)?,
-        country: text("country")
-            .map(validate::country)
+        country: b
+            .get("country")
+            .map(|value| {
+                validate::required_string(Some(value), "country", 2, 2, true)
+                    .and_then(|value| validate::country(&value))
+            })
             .transpose()
             .map_err(invalid)?,
-        tz: text("tz").map(validate::tz).transpose().map_err(invalid)?,
+        tz: b
+            .get("tz")
+            .map(|value| {
+                validate::required_string(Some(value), "tz", 1, 64, true)
+                    .and_then(|value| validate::tz(&value))
+            })
+            .transpose()
+            .map_err(invalid)?,
         avatar: b
             .get("avatar")
             .map(validate::avatar)
@@ -778,74 +809,26 @@ fn duel_error(e: duels::Error) -> Response {
 }
 
 fn duel_text(body: &Value, field: &str, min: usize, max: usize) -> Result<String, Response> {
-    let bad = |message: String| {
-        error(
-            StatusCode::BAD_REQUEST,
-            &format!("invalid_{field}"),
-            &message,
-        )
-    };
-    let value = body
-        .get(field)
-        .filter(|v| !v.is_null())
-        .ok_or_else(|| bad(format!("Falta «{field}».")))?;
-    let text = value
-        .as_str()
-        .ok_or_else(|| bad(format!("«{field}» debe ser texto.")))?
-        .trim();
-    let length = text.encode_utf16().count();
-    if length < min || length > max {
-        return Err(bad(format!(
-            "«{field}» debe tener entre {min} y {max} caracteres."
-        )));
-    }
-    Ok(text.to_owned())
+    validate::required_string(body.get(field), field, min, max, true)
+        .map_err(|e| error(StatusCode::BAD_REQUEST, &e.code, &e.message))
 }
 
 fn duel_int(body: &Value, field: &str, min: i64, max: i64) -> Result<i16, Response> {
-    let bad = |message: String| {
-        error(
-            StatusCode::BAD_REQUEST,
-            &format!("invalid_{field}"),
-            &message,
-        )
-    };
-    let value = body
-        .get(field)
-        .filter(|v| !v.is_null())
-        .ok_or_else(|| bad(format!("Falta «{field}».")))?;
-    let number = value
-        .as_f64()
-        .filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= min as f64 && *n <= max as f64)
-        .ok_or_else(|| bad(format!("«{field}» debe ser un entero entre {min} y {max}.")))?;
-    Ok(number as i16)
+    validate::required_int(body.get(field), field, min, max)
+        .map(|n| n as i16)
+        .map_err(|e| error(StatusCode::BAD_REQUEST, &e.code, &e.message))
 }
 
 fn duel_uuid(raw: &str, field: &str) -> Result<Uuid, Response> {
-    let text = raw.trim();
-    if !(36..=36).contains(&text.encode_utf16().count()) {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            &format!("invalid_{field}"),
-            &format!("«{field}» debe tener entre 36 y 36 caracteres."),
-        ));
-    }
-    let invalid = || {
+    let text = validate::uuid_str(raw, field)
+        .map_err(|e| error(StatusCode::BAD_REQUEST, &e.code, &e.message))?;
+    Uuid::parse_str(&text).map_err(|_| {
         error(
             StatusCode::BAD_REQUEST,
             &format!("invalid_{field}"),
             &format!("«{field}» no tiene un formato válido."),
         )
-    };
-    if text.len() != 36
-        || !text.bytes().enumerate().all(|(i, b)| {
-            matches!(i, 8 | 13 | 18 | 23) && b == b'-'
-                || !matches!(i, 8 | 13 | 18 | 23) && b.is_ascii_hexdigit()
-        })
-    {
-        return Err(invalid());
-    }
-    Uuid::parse_str(text).map_err(|_| invalid())
+    })
 }
 
 fn translation_error(e: translation::Error) -> Response {
@@ -1185,18 +1168,24 @@ async fn list_clans(
     Query(q): Query<HashMap<String, String>>,
 ) -> Reply {
     let user = clan_user(&app, &headers, peer, "clan-list", 90).await?;
-    let bad = |code: &str, message: &str| error(StatusCode::BAD_REQUEST, code, message);
     let search = q.get("q").map_or("", |s| s.trim());
     if search.encode_utf16().count() > 40 {
-        return Err(bad("invalid_q", "«q» debe tener entre 0 y 40 caracteres."));
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_q",
+            "«q» debe tener entre 0 y 40 caracteres.",
+        ));
     }
-    let number = |k: &str, default: i64| q.get(k).map_or(Some(default), |v| v.parse::<i64>().ok());
-    let size = number("limit", 30)
-        .filter(|n| (1..=60).contains(n))
-        .ok_or_else(|| bad("invalid_limit", "«limit» debe ser un entero entre 1 y 60."))?;
-    let offset = number("offset", 0)
-        .filter(|n| (0..=5000).contains(n))
-        .ok_or_else(|| bad("invalid_offset", "«offset» no es válido."))?;
+    let validate::Page {
+        limit: size,
+        offset,
+    } = validate::page(
+        q.get("limit").map(String::as_str),
+        q.get("offset").map(String::as_str),
+        60,
+        30,
+    )
+    .map_err(|e| error(StatusCode::BAD_REQUEST, &e.code, &e.message))?;
     let open = q.get("open").is_some_and(|v| v == "1");
     let out = clans::list(&app.pool, user, search, open, offset, size)
         .await
@@ -1733,6 +1722,7 @@ pub fn router(state_body_limit: usize) -> Router<App> {
         )
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/logout-all", post(logout_all))
+        .layer(DefaultBodyLimit::max(32 * 1024))
 }
 
 mod social_routes;
