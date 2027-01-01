@@ -4222,6 +4222,57 @@ pub fn render_xp_panel(input: &Value) -> Value {
 }
 
 
+
+pub fn intro_draw(input: &Value) -> Value {
+    let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
+    match action {
+        "sky" => {
+            let start = input.get("a").and_then(Value::as_array);
+            let end = input.get("b").and_then(Value::as_array);
+            let Some(start) = start else { return json!([]); };
+            let Some(end) = end else { return json!([]); };
+            (0..90)
+                .map(|y| {
+                    let amount = y as f64 / 90.0;
+                    let channel = |index: usize| -> i64 {
+                        let from = start.get(index).map(|v| number(Some(v))).unwrap_or(0.0);
+                        let to = end.get(index).map(|v| number(Some(v))).unwrap_or(0.0);
+                        (from + (to - from) * amount) as i64
+                    };
+                    json!(format!("rgb({},{},{})",channel(0),channel(1),channel(2)))
+                })
+                .collect::<Vec<_>>()
+                .into()
+        }
+        "land" => {
+            let y0 = input.get("y0").map(|value| number(Some(value)) as i32).unwrap_or(0);
+            let start = y0 >> 2;
+            let end = (90_i32 >> 2) + 3;
+            let default_palette = json!([[134,166,76],[124,156,68]]);
+            let palette = input.get("p").filter(|value| value.is_array()).unwrap_or(&default_palette);
+            let mut tiles = Vec::new();
+            for d in start..end {
+                for k in -11_i32..=11_i32 {
+                    if ((k + d) & 1) != 0 {
+                        continue;
+                    }
+                    let index = (((d + k) >> 1) & 1) as usize;
+                    let color = palette.get(index).cloned().unwrap_or_else(|| json!([0,0,0]));
+                    tiles.push(json!({
+                        "x":80 + k * 8,
+                        "y":d * 4 + 3,
+                        "width":8,
+                        "height":3,
+                        "color":color
+                    }));
+                }
+            }
+            Value::Array(tiles)
+        }
+        _ => Value::Null,
+    }
+}
+
 fn badge_palette_color(palette: &Value, key: &str) -> String {
     palette
         .get(key)
@@ -12627,6 +12678,13 @@ pub unsafe extern "C" fn game_sprite_draw_json(pointer: u32, length: u32) -> u64
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn intro_draw_json(pointer: u32, length: u32) -> u64 {
+    output_json(&intro_draw(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_stage(&input_json(pointer, length)))
 }
@@ -12907,6 +12965,25 @@ mod tests {
         assert!(game_clamp(0.5, f64::NAN, 1.0).is_nan());
     }
 
+
+
+    #[test]
+    fn generates_intro_sky_and_isometric_land_commands_in_rust() {
+        let sky = intro_draw(&json!({"action":"sky","a":[0,10,20],"b":[90,100,110]}));
+        let sky = sky.as_array().unwrap();
+        assert_eq!(sky.len(),90);
+        assert_eq!(sky[0],json!("rgb(0,10,20)"));
+        assert_eq!(sky[45],json!("rgb(45,55,65)"));
+        assert_eq!(sky[89],json!("rgb(89,99,109)"));
+
+        let land = intro_draw(&json!({"action":"land","y0":40}));
+        let land = land.as_array().unwrap();
+        assert_eq!(land.len(),165);
+        assert_eq!(land[0],json!({"x":0,"y":43,"width":8,"height":3,"color":[134,166,76]}));
+        assert_eq!(land[1],json!({"x":16,"y":43,"width":8,"height":3,"color":[124,156,68]}));
+        assert_eq!(land[11]["y"],47);
+        assert_eq!(land[11]["x"],-8);
+    }
 
     #[test]
     fn creates_adventure_sprite_draw_commands_in_rust() {
