@@ -7,12 +7,10 @@ import {evaluate} from '../achievements/engine.js';
 import {rankings} from '../leagues/leagues.js';
 import {trackProgress as trackProgressWasm} from '../../wasm/client-logic.js';
 
-const inc=(k,n=1,o=st.c)=>{o[k]=(o[k]||0)+n};
-const peak=(k,v)=>{st.c[k]=Math.max(st.c[k]||0,v)};
 const settle=ctx=>{syncQuests();evaluate(ctx);save()};
 const update=(action,fields={})=>{
   const result=trackProgressWasm({
-    state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen},
+    state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen,s:st.s,bs:st.bs,last:st.last,cw:st.cw,wid:st.wid,cm:st.cm},
     ...fields,action
   });
   Object.assign(st,result.state);
@@ -42,15 +40,18 @@ export const track={
       bonus:o.bonus,
       hour:h
     });
-    if(newDay){
-      const gap=st.last?Math.round((Date.parse(today)-Date.parse(st.last))/864e5):0;
-      if(gap>=7)inc('back7');if(gap>=30)inc('back30');
-      st.s++;st.bs=Math.max(st.bs||0,st.s);st.last=today;inc('days');
-      if([0,6].includes(now.getDay()))inc('wknd');
-    }
-    if(st.cw!==st.wid){st.cw=st.wid;inc('wkc')}
-    const mk=monthKey(now);if(st.cm!==mk){st.cm=mk;inc('mo')}
-    peak('bd',st.xt);peak('bw',st.wk);peak('bl',st.dc.les||0);
+    const gapDays=st.last?Math.round((Date.parse(today)-Date.parse(st.last))/864e5):0;
+    update('lesson_calendar',{
+      newDay,
+      gapDays,
+      today,
+      weekend:[0,6].includes(now.getDay()),
+      weekId:st.wid,
+      monthKey:monthKey(now),
+      xt:st.xt,
+      wk:st.wk,
+      dailyLessons:st.dc.les||0
+    });
     const idx=rankings().findIndex(r=>r.me);st.wr[st.wid]=Math.min(st.wr[st.wid]??99,idx);
     settle({ev:'lesson',now,ms:o.ms,hp:st.hp,practice:o.practice});
   },
