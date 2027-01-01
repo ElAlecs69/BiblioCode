@@ -4319,6 +4319,52 @@ pub fn pixel_draw(input: &Value) -> Value {
     }
 }
 
+
+pub fn intro_geometry_plot(input: &Value) -> Value {
+    let id=input.get("id").and_then(Value::as_str).unwrap_or_default();
+    let mode=input.get("mode").and_then(Value::as_str).unwrap_or("known");
+    let index=input.get("index").and_then(Value::as_u64).unwrap_or(0) as f64;
+    let time=input.get("t").map(|value|number(Some(value))).unwrap_or(0.0);
+    let steps=js_min(1.0,time*0.4+0.1)*200.0;
+    let mut points=Vec::new();
+    let mut i=0_u32;
+    while (i as f64)<=steps && i<=200 {
+        let a=(i as f64)/200.0*2.0*std::f64::consts::PI;
+        let (x,y)=match mode {
+            "program" => {
+                let row=(((a*(index+2.0)).floor() as i64).rem_euclid(3)-1) as f64;
+                (a*20.0-62.0,row*18.0)
+            }
+            "linear" => (a*20.0-62.0,(a-3.14)*(index*7.0-7.0)),
+            _ => match id {
+                "ga-intro" => (30.0*a.cos(),30.0*a.sin()),
+                "ga-polar" => {
+                    let r=34.0*(3.0*a).cos();
+                    (r*a.cos(),r*a.sin())
+                }
+                "ga-vectores" => if a<3.14 {
+                    (a*16.0,a*8.0)
+                } else {
+                    (50.0-(a-3.14)*16.0,25.0+(a-3.14)*3.0)
+                },
+                "ga-rectas" => (a*20.0-60.0,a*10.0-30.0),
+                "ga-curvas" => (20.0*(a*4.0).cos(),a*11.0-35.0+8.0*(a*4.0).sin()),
+                "ga-superficies" => (a*18.0-56.0,(a-3.14).powi(2)*7.0-25.0),
+                "fi-cine" => (a*20.0-62.0,30.0-a.powi(2)*1.6),
+                "fi-newton" => (a*20.0-62.0,30.0-a*11.0),
+                "fi-energia" => (a*20.0-62.0,(a-3.14).powi(2)*6.0-28.0),
+                "fi-momento" => (a*20.0-62.0,if a<3.14 {18.0} else {-18.0}),
+                "fi-rotacion" => (32.0*a.cos(),32.0*a.sin()),
+                "fi-oscila" => (a*20.0-62.0,24.0*(a*3.0).sin()),
+                _ => (f64::NAN,f64::NAN)
+            }
+        };
+        points.push(json!({"x":80.0+x,"y":45.0-y}));
+        i+=1;
+    }
+    Value::Array(points)
+}
+
 pub fn intro_draw(input: &Value) -> Value {
     let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
     match action {
@@ -12867,6 +12913,13 @@ pub unsafe extern "C" fn intro_draw_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn intro_geometry_plot_json(pointer: u32, length: u32) -> u64 {
+    output_json(&intro_geometry_plot(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn pixel_draw_json(pointer: u32, length: u32) -> u64 {
     output_json(&pixel_draw(&input_json(pointer, length)))
 }
@@ -13119,7 +13172,7 @@ mod tests {
         daily_challenge_ids, daily_quests, days_until_recall, due_topics, ensure_battle_pass,
         evaluate_achievements, filter_achievements, fresh_theory_card, gain_gems, gain_xp,
         game_clamp, game_fx_burst, game_fx_step, initialize_local_state, interleave_challenges,
-        game_sprite_draw, game_timers, intro_draw, iso_helpers, pixel_draw, iso_mix_component, iso_smoothstep, league_catalog, league_cycle, league_result_presentation,
+        game_sprite_draw, game_timers, intro_draw, intro_geometry_plot, iso_helpers, pixel_draw, iso_mix_component, iso_smoothstep, league_catalog, league_cycle, league_result_presentation,
         league_standing, lesson_models, lesson_statistics, local_study_plan, matches_code_output,
         migrate_xp_history, monthly_challenges_catalog, next_half_life, normalize_answer,
         normalize_code_output, normalize_profile_save, path_stage_view, person_sprite,
@@ -13223,6 +13276,24 @@ mod tests {
             {"x":5,"y":5,"w":1.0,"h":1.0,"color":"blue"},
             {"x":5,"y":6,"w":1.0,"h":1.0,"color":"blue"}
         ]));
+    }
+
+
+    #[test]
+    fn samples_geometry_and_physics_intro_curves_in_rust() {
+        let circle=intro_geometry_plot(&json!({"id":"ga-intro","mode":"known","t":0}));
+        assert_eq!(circle.as_array().unwrap().len(),21);
+        assert_eq!(circle[0],json!({"x":110.0,"y":45.0}));
+        let polar=intro_geometry_plot(&json!({"id":"ga-polar","mode":"known","t":0}));
+        assert_eq!(polar[0],json!({"x":114.0,"y":45.0}));
+        let physics=intro_geometry_plot(&json!({"id":"fi-newton","mode":"known","t":0}));
+        assert_eq!(physics[0],json!({"x":18.0,"y":15.0}));
+        let program=intro_geometry_plot(&json!({"id":"pr-algoritmos","mode":"program","index":0,"t":0}));
+        assert_eq!(program[0],json!({"x":18.0,"y":63.0}));
+        let linear=intro_geometry_plot(&json!({"id":"al-sistemas","mode":"linear","index":0,"t":0}));
+        assert_eq!(linear[0],json!({"x":18.0,"y":23.02}));
+        assert!(intro_geometry_plot(&json!({"id":"ga-intro","mode":"known","t":-10}))
+            .as_array().unwrap().is_empty());
     }
 
     #[test]

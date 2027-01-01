@@ -162,6 +162,7 @@ const {
   iso_helpers_json,
   game_sprite_draw_json,
   intro_draw_json,
+  intro_geometry_plot_json,
   pixel_draw_json,
   game_timers_json,
   render_game_stage_json,
@@ -959,6 +960,12 @@ export function gameSpriteDraw(input) {
 export function introDraw(input) {
   const result=callJson(intro_draw_json,input);
   if(!Array.isArray(result))throw new Error('Rust returned invalid intro drawing commands.');
+  return result;
+}
+
+export function introGeometryPlot(input) {
+  const result=callJson(intro_geometry_plot_json,input);
+  if(!Array.isArray(result))throw new Error('Rust returned invalid intro geometry points.');
   return result;
 }
 

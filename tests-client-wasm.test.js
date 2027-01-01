@@ -13,7 +13,7 @@ import {esc,fmt,hue,ava,fl,who,modal} from './src/features/social/ui.js';
 import {rnd,hex,palette} from './src/world/iso.js';
 import {sky as introSky,land as introLand} from './src/features/intro/kit.js';
 import {rnd as pixelRnd,rect as pixelRect,disc as pixelDisc,bands as pixelBands,sprite as pixelSprite} from './src/pixel/draw.js';
-import {introDraw} from './src/wasm/client-logic.js';
+import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
@@ -958,4 +958,20 @@ test('game timer queue ordering, due filtering and clearing are managed by Rust'
   scheduler.clear();
   scheduler.tick(20);
   assert.deepEqual(events,['second','first']);
+});
+
+
+test('Rust samples intro curves for geometry, physics, programming and linear algebra',()=>{
+  const circle=introGeometryPlot({id:'ga-intro',mode:'known',t:0});
+  assert.equal(circle.length,21);
+  assert.deepEqual(circle[0],{x:110,y:45});
+  const polar=introGeometryPlot({id:'ga-polar',mode:'known',t:0});
+  assert.deepEqual(polar[0],{x:114,y:45});
+  const physics=introGeometryPlot({id:'fi-newton',mode:'known',t:0});
+  assert.deepEqual(physics[0],{x:18,y:15});
+  const programming=introGeometryPlot({id:'pr-algoritmos',mode:'program',index:0,t:0});
+  assert.deepEqual(programming[0],{x:18,y:63});
+  const linear=introGeometryPlot({id:'al-sistemas',mode:'linear',index:0,t:0});
+  assert.deepEqual(linear[0],{x:18,y:23.02});
+  assert.deepEqual(introGeometryPlot({id:'ga-intro',mode:'known',t:-10}),[]);
 });
