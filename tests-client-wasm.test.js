@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -585,4 +585,48 @@ test('skip-test pass criteria and continuation limits are evaluated in Rust/WASM
   const empty=evaluateSkipLog({log:[],total:3,maxWrong:1});
   assert.equal(empty.canContinue,true);
   assert.equal(empty.passed,false);
+});
+
+test('safe hint authoring and direct-answer protection are executed by Rust/WASM',()=>{
+  const mc={
+    t:'mc',
+    q:'¿Cuál es la derivada de x³?',
+    o:['3x²','x²'],
+    a:0,
+    why:'La regla de la potencia da 3x².'
+  };
+  const generic=rustNonRevealingHint({exercise:mc,failedAttempts:2});
+  assert.ok(typeof generic==='string'&&generic.length>20);
+  assert.equal(rustHintDoesNotExposeExplanation({exercise:mc,hint:generic}),true);
+  assert.equal(generic.includes('3x²'),false);
+
+  const authored={
+    t:'type',
+    a:['42'],
+    why:'La solución es 42.',
+    safeHintsReviewed:true,
+    safeHints:['Identifica las variables.','Descompón el problema en dos relaciones.']
+  };
+  assert.equal(rustNonRevealingHint({exercise:authored,failedAttempts:1}),'Identifica las variables.');
+  assert.equal(rustNonRevealingHint({exercise:authored,failedAttempts:2}),'Descompón el problema en dos relaciones.');
+
+  const unsafe={
+    t:'type',
+    answer:'سبعة',
+    safeHintsReviewed:true,
+    safeHints:['La respuesta es سبعة.']
+  };
+  const safe=rustNonRevealingHint({exercise:unsafe,failedAttempts:2});
+  assert.equal(safe.includes('سبعة'),false);
+  assert.equal(rustHintDoesNotExposeExplanation({exercise:unsafe,hint:safe}),true);
+
+  const chinese={
+    t:'type',
+    correctAnswer:'七',
+    safeHintsReviewed:true,
+    safeHints:['El valor es 七.']
+  };
+  const safeChinese=rustNonRevealingHint({exercise:chinese,failedAttempts:2});
+  assert.equal(safeChinese.includes('七'),false);
+  assert.equal(rustHintDoesNotExposeExplanation({exercise:chinese,hint:safeChinese}),true);
 });
