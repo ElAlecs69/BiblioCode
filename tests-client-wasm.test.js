@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -482,4 +482,26 @@ test('account synchronization conflict rules and guest XP import sanitation run 
   }),{
     xp:20,me:{name:'local'},wk:2,fr:['friend'],learning:{}
   });
+});
+
+test('league cycle IDs, progress, end time and countdown come from Rust/WASM',()=>{
+  const start=leagueCycle({now:0,level:-3});
+  assert.equal(start.days,5);
+  assert.equal(start.maxLevel,50);
+  assert.equal(start.id,0);
+  assert.equal(start.end,432000000);
+  assert.equal(start.fraction,0);
+  assert.equal(start.timeLeft,'5 d 0 h');
+  assert.equal(start.level,0);
+
+  const middle=leagueCycle({now:216000000,level:1.8});
+  assert.equal(middle.id,0);
+  assert.equal(middle.fraction,0.5);
+  assert.equal(middle.timeLeft,'2 d 12 h');
+  assert.equal(middle.level,1);
+
+  const next=leagueCycle({now:432000000,level:1000});
+  assert.equal(next.id,1);
+  assert.equal(next.fraction,0);
+  assert.equal(next.level,50);
 });
