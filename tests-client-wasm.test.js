@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -556,4 +556,33 @@ test('skip-test completion marks new lessons and score in Rust/WASM exactly once
   });
   assert.equal(unchanged.completed,0);
   assert.equal(unchanged.score,70);
+});
+
+test('skip-test pass criteria and continuation limits are evaluated in Rust/WASM',()=>{
+  const partial=evaluateSkipLog({
+    log:[{ok:true},{ok:false}],total:4,maxWrong:1
+  });
+  assert.deepEqual(partial,{
+    answered:2,total:4,wrong:1,correct:1,
+    canContinue:true,passed:false
+  });
+
+  const passed=evaluateSkipLog({
+    log:[{ok:true},{ok:false},{ok:true}],total:3,maxWrong:1
+  });
+  assert.deepEqual(passed,{
+    answered:3,total:3,wrong:1,correct:2,
+    canContinue:false,passed:true
+  });
+
+  const failed=evaluateSkipLog({
+    log:[{ok:true},{ok:false},{ok:false}],total:3,maxWrong:1
+  });
+  assert.equal(failed.passed,false);
+  assert.equal(failed.canContinue,false);
+  assert.equal(failed.wrong,2);
+
+  const empty=evaluateSkipLog({log:[],total:3,maxWrong:1});
+  assert.equal(empty.canContinue,true);
+  assert.equal(empty.passed,false);
 });
