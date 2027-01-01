@@ -4598,6 +4598,75 @@ pub fn update_score(input: &Value) -> Value {
     json!({"score":score,"before":before["lvl"],"after":after["lvl"]})
 }
 
+pub fn evaluate_skip_log(input: &Value) -> Value {
+    let log = input.get("log").and_then(Value::as_array).cloned().unwrap_or_default();
+    let total = input.get("total").map(|value| number(Some(value))).unwrap_or(0.0).max(0.0) as usize;
+    let max_wrong = input.get("maxWrong").map(|value| number(Some(value))).unwrap_or(0.0).max(0.0) as usize;
+    let wrong = log.iter().filter(|entry| !entry.get("ok").is_some_and(truthy)).count();
+    let answered = log.len();
+    let within_limit = wrong <= max_wrong;
+    json!({
+        "answered":answered,
+        "total":total,
+        "wrong":wrong,
+        "correct":answered.saturating_sub(wrong),
+        "canContinue":answered < total && within_limit,
+        "passed":answered == total && within_limit
+    })
+}
+
+#[cfg(test)]
+mod skip_log_tests {
+    use super::evaluate_skip_log;
+    use serde_json::json;
+
+    #[test]
+    fn allows_more_questions_until_the_error_limit_is_reached() {
+        let state = evaluate_skip_log(&json!({
+            "log":[{"ok":true},{"ok":false}],
+            "total":4,
+            "maxWrong":1
+        }));
+        assert_eq!(state["answered"],2);
+        assert_eq!(state["wrong"],1);
+        assert_eq!(state["correct"],1);
+        assert_eq!(state["canContinue"],true);
+        assert_eq!(state["passed"],false);
+    }
+
+    #[test]
+    fn passing_requires_all_questions_and_within_the_error_limit() {
+        let passed = evaluate_skip_log(&json!({
+            "log":[{"ok":true},{"ok":false},{"ok":true}],
+            "total":3,
+            "maxWrong":1
+        }));
+        assert_eq!(passed["passed"],true);
+        assert_eq!(passed["canContinue"],false);
+        assert_eq!(passed["correct"],2);
+
+        let failed = evaluate_skip_log(&json!({
+            "log":[{"ok":true},{"ok":false},{"ok":false}],
+            "total":3,
+            "maxWrong":1
+        }));
+        assert_eq!(failed["passed"],false);
+        assert_eq!(failed["canContinue"],false);
+        assert_eq!(failed["wrong"],2);
+    }
+
+    #[test]
+    fn incomplete_log_cannot_pass_even_with_no_errors() {
+        let state = evaluate_skip_log(&json!({
+            "log":[{"ok":true}],
+            "total":3,
+            "maxWrong":1
+        }));
+        assert_eq!(state["passed"],false);
+        assert_eq!(state["canContinue"],true);
+    }
+}
+
 pub fn mark_lessons_done(input: &Value) -> Value {
     let mut progress = state_object(input, "pl");
     let lessons = input
@@ -10944,6 +11013,13 @@ pub unsafe extern "C" fn score_level_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
     output_json(&update_score(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn evaluate_skip_log_json(pointer: u32, length: u32) -> u64 {
+    output_json(&evaluate_skip_log(&input_json(pointer, length)))
 }
 
 #[no_mangle]
