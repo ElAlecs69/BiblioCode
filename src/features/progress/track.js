@@ -7,9 +7,6 @@ import {evaluate} from '../achievements/engine.js';
 import {rankings} from '../leagues/leagues.js';
 import {trackProgress as trackProgressWasm} from '../../wasm/client-logic.js';
 
-const inc=(k,n=1,o=st.c)=>{o[k]=(o[k]||0)+n};
-const both=(k,n=1)=>{inc(k,n);inc(k,n,st.dc)};
-const peak=(k,v)=>{st.c[k]=Math.max(st.c[k]||0,v)};
 const settle=ctx=>{syncQuests();evaluate(ctx);save()};
 const update=(action,fields={})=>{
   const result=trackProgressWasm({
@@ -32,13 +29,17 @@ export const track={
   lesson(o){
     const now=new Date(),h=now.getHours(),newDay=st.last!==today;
     {const a=st.act||(st.act={});a[today]=1;const k=Object.keys(a);if(k.length>60)delete a[k[0]]}   // días con actividad (semana de la racha)
-    both('les');if(o.practice){both('prac');if(o.hpBefore<5)inc('refill');if(!o.hpBefore)inc('revive')}else inc('path');
-    if(o.perfect){both('perf');st.c.ps=(st.c.ps||0)+1;peak('bps',st.c.ps);if(o.ms<30000)inc('sprint')}else st.c.ps=0;
-    if(o.flash)inc('flash');
-    if(!o.practice&&st.hp===1)inc('thread');
-    if(isMuted())inc('muted');
-    if(o.bonus)both('bonus',o.bonus);
-    if(h>=4&&h<7)inc('dawn');if(h>=23||h<4)inc('night');
+    update('lesson_counters',{
+      practice:o.practice,
+      hpBefore:o.hpBefore,
+      perfect:o.perfect,
+      ms:o.ms,
+      flash:o.flash,
+      hp:st.hp,
+      muted:isMuted(),
+      bonus:o.bonus,
+      hour:h
+    });
     if(newDay){
       const gap=st.last?Math.round((Date.parse(today)-Date.parse(st.last))/864e5):0;
       if(gap>=7)inc('back7');if(gap>=30)inc('back30');
