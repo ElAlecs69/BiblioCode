@@ -174,6 +174,7 @@ const {
   score_level_json,
   update_score_json,
   mark_lessons_done_json,
+  evaluate_skip_log_json,
   pick_questions_json,
   section_skip_plan_json,
   duel_expression_json,
@@ -1096,6 +1097,20 @@ export function scoreLevel(score) {
 
 export function updateScore(score, amount) {
   return callJson(update_score_json, {score, amount});
+}
+
+export function evaluateSkipLog(input={}) {
+  if(typeof evaluate_skip_log_json==='function')return callJson(evaluate_skip_log_json,input);
+  const log=Array.isArray(input.log)?input.log:[];
+  const total=Math.max(0,Number(input.total)||0);
+  const maxWrong=Math.max(0,Number(input.maxWrong)||0);
+  const wrong=log.filter(entry=>!entry?.ok).length;
+  const withinLimit=wrong<=maxWrong;
+  return {
+    answered:log.length,total,wrong,correct:log.length-wrong,
+    canContinue:log.length<total&&withinLimit,
+    passed:log.length===total&&withinLimit
+  };
 }
 
 export function markLessonsDone(input={}) {
