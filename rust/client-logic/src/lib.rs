@@ -10229,7 +10229,7 @@ mod tests {
         daily_challenge_ids, daily_quests, days_until_recall, due_topics, ensure_battle_pass,
         evaluate_achievements, filter_achievements, fresh_theory_card, gain_gems, gain_xp,
         game_clamp, game_fx_burst, game_fx_step, initialize_local_state, interleave_challenges,
-        iso_mix_component, iso_smoothstep, league_catalog, league_result_presentation,
+        iso_mix_component, iso_smoothstep, league_catalog, league_cycle, league_result_presentation,
         league_standing, lesson_models, lesson_statistics, local_study_plan, matches_code_output,
         migrate_xp_history, monthly_challenges_catalog, next_half_life, normalize_answer,
         normalize_code_output, normalize_profile_save, path_stage_view, person_sprite,
