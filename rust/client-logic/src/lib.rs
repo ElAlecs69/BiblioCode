@@ -4443,6 +4443,139 @@ pub fn render_difficulty_face(input: &Value) -> Value {
     ))
 }
 
+
+fn format_es_mx_number(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".to_owned();
+    }
+    if value == f64::INFINITY {
+        return "∞".to_owned();
+    }
+    if value == f64::NEG_INFINITY {
+        return "-∞".to_owned();
+    }
+    let rounded = value.floor();
+    let negative = rounded < 0.0;
+    let digits = format!("{:.0}", rounded.abs());
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, character) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(character);
+    }
+    if negative {
+        format!("-{grouped}")
+    } else {
+        grouped
+    }
+}
+
+fn social_hue(name: &str) -> u32 {
+    let sum = name.chars().fold(0_u64, |total, character| {
+        let mut utf16 = [0_u16; 2];
+        let first_code_unit = character.encode_utf16(&mut utf16)[0];
+        total + u64::from(first_code_unit) * 17
+    });
+    (sum % 360) as u32
+}
+
+pub fn social_ui(input: &Value) -> Value {
+    let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
+    match action {
+        "escape" => {
+            let value = input.get("value").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            json!(escape_html(&value))
+        }
+        "format" => json!(format_es_mx_number(number(input.get("value")))),
+        "hue" => {
+            let name = input.get("name").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            json!(social_hue(&name))
+        }
+        "avatar" => {
+            let name = input.get("name").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let hue = social_hue(&name);
+            let initial = name.chars().next().map(|value| value.to_string()).unwrap_or_else(|| "?".to_owned());
+            json!(format!(
+                "<span class=\"av\" style=\"background:hsl({hue} 55% 45%)\">{}</span>",
+                escape_html(&initial)
+            ))
+        }
+        "flag" => {
+            let code = input.get("code").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let safe_code = escape_html(&code);
+            let flag = country_flag(&json!(code));
+            let flag = flag.as_str().unwrap_or_default();
+            json!(format!("<i class=\"fg\" title=\"{safe_code}\">{flag}</i>"))
+        }
+        "who" => {
+            let id = input.get("id").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let name = input.get("name").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            json!(format!(
+                "<button class=\"plk\" data-player=\"{}\">{}</button>",
+                escape_html(&id),
+                escape_html(&name)
+            ))
+        }
+        "modal" => {
+            let title = input.get("title").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let body = input.get("body").and_then(Value::as_str).unwrap_or_default();
+            let label = input
+                .get("label")
+                .filter(|value| truthy(value))
+                .map(js_string)
+                .unwrap_or_else(|| title.clone());
+            json!(format!(
+                "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"{}\"><div class=\"pmc\"><h2>{}</h2>{}</div></div>",
+                escape_html(&label),
+                escape_html(&title),
+                body
+            ))
+        }
+        _ => Value::Null,
+    }
+}
+
+fn iso_hex(value: &str) -> Value {
+    if value.len() < 7 || !value.starts_with('#') {
+        return json!([null, null, null]);
+    }
+    let channels = [1_usize, 3, 5].map(|start| {
+        value
+            .get(start..start + 2)
+            .and_then(|part| u8::from_str_radix(part, 16).ok())
+            .map(|channel| json!(channel))
+            .unwrap_or(Value::Null)
+    });
+    Value::Array(channels.to_vec())
+}
+
+pub fn iso_helpers(input: &Value) -> Value {
+    match input.get("operation").and_then(Value::as_str).unwrap_or_default() {
+        "random" => {
+            let a = number(input.get("a"));
+            let b = input.get("b").map(|value| number(Some(value))).unwrap_or(0.0);
+            let value = (a * 127.1 + b * 311.7 + 7.3).sin() * 43758.5453;
+            json!(value - value.floor())
+        }
+        "hex" => {
+            let value = input.get("value").and_then(Value::as_str).unwrap_or_default();
+            iso_hex(value)
+        }
+        "palette" => {
+            let mut result = Map::new();
+            if let Some(values) = input.get("value").and_then(Value::as_object) {
+                for (key, color) in values {
+                    let color = color.as_str().unwrap_or_default();
+                    result.insert(key.clone(), iso_hex(color));
+                }
+            }
+            Value::Object(result)
+        }
+        _ => Value::Null,
+    }
+}
+
 pub fn render_game_stage(input: &Value) -> Value {
     let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
     let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
@@ -11992,6 +12125,20 @@ pub unsafe extern "C" fn render_difficulty_face_json(pointer: u32, length: u32) 
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn social_ui_json(pointer: u32, length: u32) -> u64 {
+    output_json(&social_ui(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn iso_helpers_json(pointer: u32, length: u32) -> u64 {
+    output_json(&iso_helpers(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_stage(&input_json(pointer, length)))
 }
@@ -12270,6 +12417,18 @@ mod tests {
         assert_eq!(game_clamp(5.0, 8.0, 4.0), 8.0);
         assert!(game_clamp(f64::NAN, 0.0, 1.0).is_nan());
         assert!(game_clamp(0.5, f64::NAN, 1.0).is_nan());
+    }
+
+    #[test]
+    fn formats_social_helpers_and_isometric_palette_in_rust() {
+        assert_eq!(social_ui(&json!({"action":"format","value":1234567.9})), json!("1,234,567"));
+        assert_eq!(social_ui(&json!({"action":"hue","name":"Ana"})), json!(304));
+        assert_eq!(social_ui(&json!({"action":"flag","code":"MX"})), json!("<i class=\"fg\" title=\"MX\">🇲🇽</i>"));
+        assert_eq!(iso_helpers(&json!({"operation":"hex","value":"#a1B2c3"})), json!([161,178,195]));
+        assert_eq!(
+            iso_helpers(&json!({"operation":"palette","value":{"grass":"#78934b","stone":"#aaa79a"}})),
+            json!({"grass":[120,147,75],"stone":[170,167,154]})
+        );
     }
 
     #[test]

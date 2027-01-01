@@ -158,6 +158,8 @@ const {
   render_xp_panel_json,
   render_league_badge_json,
   render_difficulty_face_json,
+  social_ui_json,
+  iso_helpers_json,
   render_game_stage_json,
   render_game_controls_json,
   game_fx_burst_json,
@@ -934,6 +936,14 @@ export function renderDifficultyFace(input) {
   const result=callJson(render_difficulty_face_json,input);
   if(typeof result!=='string')throw new Error(result?.error||'No se pudo generar la cara del logro.');
   return result;
+}
+
+export function socialUi(input) {
+  return callJson(social_ui_json,input);
+}
+
+export function isoHelpers(input) {
+  return callJson(iso_helpers_json,input);
 }
 
 export function renderGameStage(input) {
