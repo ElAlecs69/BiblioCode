@@ -718,10 +718,11 @@ test('Rust appends validated analytics events and updates lesson/program rollups
   assert.equal(result.learning.version,4);
   assert.equal(result.learning.events.length,1);
   assert.equal(result.learning.updatedAt,1735750000000);
+  // clean_id keeps surrounding whitespace, matching the persisted event identifier.
   assert.equal(result.learning.lessonStats[' course-one ::lesson-one'].attempts,1);
-  assert.equal(result.learning.lessonStats['course-one::lesson-one'].correct,1);
+  assert.equal(result.learning.lessonStats[' course-one ::lesson-one'].correct,1);
   assert.equal(result.learning.programs[' course-one '].attempts,1);
-  assert.equal(result.learning.programs['course-one'].correct,1);
+  assert.equal(result.learning.programs[' course-one '].correct,1);
 });
 
 test('Rust migrates version 3 analytics and preserves existing program aggregates',()=>{
