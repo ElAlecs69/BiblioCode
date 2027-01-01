@@ -9115,6 +9115,79 @@ pub fn rank_exercises(input: &Value) -> Value {
     Value::Array(candidates)
 }
 
+fn merge_league_settlement(input: &Value) -> Value {
+    let mut state = input
+        .get("state")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let response = input.get("response").unwrap_or(&Value::Null);
+    let cycle = response.get("cycle").unwrap_or(&Value::Null);
+    let cycle_id = cycle.get("id").cloned().unwrap_or(Value::Null);
+    let same_cycle = state.get("cy") == Some(&cycle_id);
+
+    if let Some(level) = response.get("level") {
+        state.insert("lg".to_owned(), level.clone());
+    }
+    state.insert("cy".to_owned(), cycle_id);
+    if same_cycle {
+        let previous = state.get("wk").filter(|value| truthy(value));
+        let previous_xp = previous.map(|value| number(Some(value))).unwrap_or(0.0);
+        let current_xp = number(response.get("cycleXp"));
+        state.insert("wk".to_owned(), json_number_or_null(js_max(previous_xp, current_xp)));
+    } else if let Some(cycle_xp) = response.get("cycleXp") {
+        state.insert("wk".to_owned(), cycle_xp.clone());
+    }
+
+    let result = response.get("result").filter(|value| truthy(value));
+    let fresh = result.is_some_and(|result| {
+        !state.get("lres").is_some_and(truthy)
+            || state.get("lres").and_then(|old| old.get("cycle")) != result.get("cycle")
+    });
+    if fresh {
+        if let Some(result) = result {
+            state.insert("lres".to_owned(), result.clone());
+        }
+    }
+
+    json!({"state":Value::Object(state),"fresh":fresh})
+}
+
+#[cfg(test)]
+mod league_settlement_tests {
+    use super::merge_league_settlement;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_best_xp_inside_a_cycle_and_resets_it_on_a_new_cycle() {
+        let same = merge_league_settlement(&json!({
+            "state":{"lg":1,"cy":5,"wk":120,"lres":{"cycle":4}},
+            "response":{"level":2,"cycle":{"id":5},"cycleXp":150,"result":{"cycle":5}}
+        }));
+        assert_eq!(same["state"]["lg"],2);
+        assert_eq!(same["state"]["cy"],5);
+        assert_eq!(same["state"]["wk"],150.0);
+        assert_eq!(same["fresh"],true);
+        assert_eq!(same["state"]["lres"]["cycle"],5);
+
+        let lower = merge_league_settlement(&json!({
+            "state":same["state"],
+            "response":{"level":2,"cycle":{"id":5},"cycleXp":90,"result":{"cycle":5}}
+        }));
+        assert_eq!(lower["state"]["wk"],150.0);
+        assert_eq!(lower["fresh"],false);
+
+        let next = merge_league_settlement(&json!({
+            "state":lower["state"],
+            "response":{"level":3,"cycle":{"id":6},"cycleXp":25,"result":null}
+        }));
+        assert_eq!(next["state"]["lg"],3);
+        assert_eq!(next["state"]["cy"],6);
+        assert_eq!(next["state"]["wk"],25);
+        assert_eq!(next["fresh"],false);
+    }
+}
+
 fn normalize_api_response(input: &Value) -> Value {
     let status = input.get("status").and_then(Value::as_u64).unwrap_or(0);
     let ok = input.get("ok").and_then(Value::as_bool).unwrap_or(status < 400);
@@ -9742,6 +9815,13 @@ pub unsafe extern "C" fn sanitize_guest_xp_history_json(pointer: u32, length: u3
 /// Input must point to valid UTF-8 JSON of the declared length.
 pub unsafe extern "C" fn merge_conflict_state_json(pointer: u32, length: u32) -> u64 {
     output_json(&merge_conflict_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn merge_league_settlement_json(pointer: u32, length: u32) -> u64 {
+    output_json(&merge_league_settlement(&input_json(pointer, length)))
 }
 
 #[no_mangle]
