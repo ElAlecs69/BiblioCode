@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -352,4 +352,30 @@ test('preference defaults and patches are normalized by Rust/WASM (with stale-WA
   assert.equal(safe.anim,1);
   assert.equal(safe.theme,'auto');
   assert.equal(safe.key,'');
+});
+
+test('XP synchronization queue, frozen batches and acknowledgements run in Rust/WASM',()=>{
+  let queue=queueXpState({queue:{pending:4},amount:2.9});
+  assert.equal(queue.pending,6);
+
+  let prepared=prepareXpBatch({queue,max:600});
+  assert.deepEqual(prepared.batch,{seq:1,xp:6});
+  assert.equal(prepared.queue.pending,0);
+
+  queue=queueXpState({queue:prepared.queue,amount:9});
+  prepared=prepareXpBatch({queue,max:600});
+  assert.deepEqual(prepared.batch,{seq:1,xp:6});
+  assert.equal(prepared.queue.pending,9);
+
+  const acknowledged=settleXpBatch({queue:prepared.queue,seq:1});
+  prepared=prepareXpBatch({queue:acknowledged,max:600});
+  assert.deepEqual(prepared.batch,{seq:2,xp:9});
+
+  const large=prepareXpBatch({queue:{pending:1250},max:600});
+  assert.deepEqual(large.batch,{seq:1,xp:600});
+  assert.equal(large.queue.pending,650);
+
+  const discarded=settleXpBatch({queue:large.queue,seq:1});
+  assert.equal(discarded.inflight,null);
+  assert.equal(discarded.pending,650);
 });
