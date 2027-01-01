@@ -10569,7 +10569,7 @@ mod tests {
     #[test]
     fn computes_utc_league_cycle_timing_and_level_limits_in_rust() {
         let start = league_cycle(&json!({"now":0,"level":-3}));
-        assert_eq!(start["days"], 5);
+        assert_eq!(start["days"], 5.0);
         assert_eq!(start["id"], 0);
         assert_eq!(start["end"], 432_000_000.0);
         assert_eq!(start["fraction"], 0.0);
