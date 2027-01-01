@@ -160,6 +160,7 @@ const {
   render_difficulty_face_json,
   social_ui_json,
   iso_helpers_json,
+  game_sprite_draw_json,
   render_game_stage_json,
   render_game_controls_json,
   game_fx_burst_json,
@@ -944,6 +945,12 @@ export function socialUi(input) {
 
 export function isoHelpers(input) {
   return callJson(iso_helpers_json,input);
+}
+
+export function gameSpriteDraw(input) {
+  const result=callJson(game_sprite_draw_json,input);
+  if(!Array.isArray(result))throw new Error('Rust returned invalid sprite commands.');
+  return result;
 }
 
 export function renderGameStage(input) {
