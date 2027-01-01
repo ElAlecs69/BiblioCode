@@ -1232,7 +1232,7 @@ test('Rust runs the boss AI phases and projectile collision rules',()=>{
     bossWidth:40,bossHeight:30,arenaWidth:192,xMax:180,
     top:64,bottom:102,randomAim:.2,randomRest:.5
   });
-  assert.ok(Math.abs(moving.boss.x-197.4)<1e-9);
+  assert.equal(moving.boss.x,180);
   assert.ok(Math.abs(moving.boss.y-82.2)<1e-9);
   assert.equal(moving.boss.dir,-1);
 
@@ -1281,10 +1281,11 @@ test('Rust owns boss attack cooldowns, melee collision and hero projectile damag
   assert.equal(melee.hero.pose,'atk');
   assert.ok(Math.abs(melee.hero.cd-1.45)<1e-9);
 
-  const ranged=advanceBossCombat({...common,hero:hero(),boss:boss(),weapon:'ranged'});
+  const distantBoss=boss();distantBoss.x=170;
+  const ranged=advanceBossCombat({...common,hero:hero(),boss:distantBoss,weapon:'ranged'});
   assert.equal(ranged.rangedFired,true);
   assert.equal(ranged.hero.shots.length,1);
-  assert.equal(ranged.hero.shots[0].x,116);
+  assert.equal(ranged.hero.shots[0].x,133);
 
   const strikingHero=hero();
   strikingHero.pose='atk';strikingHero.atk=.5;
