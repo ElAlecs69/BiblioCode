@@ -51,6 +51,8 @@ test('Rust records lesson-specific counters, streak rewards and time-of-day bonu
     assert.equal(st.c.bd,120);
     assert.equal(st.c.bw,45);
     assert.equal(st.c.bl,1);
+    assert.equal(st.act[new Date().toDateString()],1);
+    assert.equal(st.wr['week-test'],0);
 
     track.lesson({practice:false,hpBefore:5,perfect:false,ms:40000});
     assert.equal(st.s,1);
