@@ -4898,6 +4898,7 @@ pub fn settle_lesson(input: &Value) -> Value {
     }));
 
     let mut patch = Map::new();
+    let mut score_metadata = Value::Null;
     for key in ["xp", "wk", "xt", "xh"] {
         patch.insert(key.to_owned(), xp.get(key).cloned().unwrap_or(Value::Null));
     }
@@ -4928,42 +4929,29 @@ pub fn settle_lesson(input: &Value) -> Value {
         let mut next_scores = scores;
         next_scores.insert(course_id, update["score"].clone());
         patch.insert("sc".to_owned(), Value::Object(next_scores));
+        score_metadata = json!({
+            "before":update["before"],
+            "after":update["after"],
+            "value":update["score"]
+        });
     }
 
     if perfect {
         patch.insert("pf".to_owned(), json!(1));
     }
 
-    let score = if practice {
-        Value::Null
-    } else {
-        let course_id = input.get("courseId").map(js_property_key).unwrap_or_default();
-        let current = state.get("sc")
-            .and_then(Value::as_object)
-            .and_then(|scores| scores.get(&course_id))
-            .cloned()
-            .unwrap_or_else(|| json!(0));
-        let lesson_score = input.get("lessonScore").cloned().unwrap_or_else(|| json!(10));
-        let update = update_score(&json!({"score":current,"amount":lesson_score}));
-        json!({
-            "before":update["before"],
-            "after":update["after"],
-            "value":update["score"]
-        })
-    };
-
     json!({
         "patch":Value::Object(patch),
         "earnedXp":earned_xp,
         "totalGems":total_gems,
-        "score":score
+        "score":score_metadata
     })
 }
 
 #[cfg(test)]
 mod lesson_settlement_tests {
     use super::settle_lesson;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     #[test]
     fn normal_lesson_settlement_applies_xp_gems_score_and_completion() {
@@ -4992,7 +4980,7 @@ mod lesson_settlement_tests {
         assert_eq!(result["patch"]["pf"],1);
         assert_eq!(result["score"]["before"],2);
         assert_eq!(result["score"]["after"],2);
-        assert_eq!(result["score"]["value"],60);
+        assert_eq!(result["score"]["value"],60.0);
     }
 
     #[test]
