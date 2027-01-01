@@ -5,14 +5,14 @@ import {adapt,tune} from './adaptive.js';
 // el juego en sí (personaje, enemigos, jefe) está en src/game/. Cada vista recibe un `ctl` con lo que necesita.
 import {$} from '../../core/dom.js';
 import {P} from '../../core/prefs.js';
-import {st,save,MAX_HP,addGems,infinite,dkey} from '../../core/store.js';
+import {st,save,MAX_HP,infinite,dkey} from '../../core/store.js';
 import {sfx} from '../../core/audio.js';
 import {music} from '../../core/music.js';
 import {lessons} from '../../data/exercises.js';
 import {prefetchExerciseTranslations} from '../../i18n/lesson-content.js';
 import {locate,course} from '../../data/course.js';
 import {confetti} from '../../ui/effects.js';
-import {track} from '../progress/track.js';
+import {track,applyRustProgressState} from '../progress/track.js';
 import {recordAttempt,recordLessonCompleted} from '../../services/learning-analytics.js';
 import {startSummary,advance} from './summary.js';
 import {todaysQuests} from '../challenges/engine.js';
@@ -24,7 +24,7 @@ import {LESSON_SCORE} from '../score/score.js';
 import {toast} from '../../ui/toast.js';
 import {reportWarLesson} from '../../services/clan-extras.js';
 import {interleaveChallenges} from './challenge-order.js';
-import {settleLesson} from '../../wasm/client-logic.js';
+import {aggregateLessonCompletion,gradeLessonAnswer,settleLesson} from '../../wasm/client-logic.js';
 
 let close,S,view;   // S = sesión en curso · view = juego montado
 
@@ -79,20 +79,46 @@ function skip(i){
 
 // Califica una respuesta: contabiliza XP, combo, vidas y progreso. Devuelve null si ya se contó (evita doble cómputo).
 function grade(i,val){
-  if(S.lock)return null;S.lock=1;
-  const e=S.ex[i],good=types[e.t].ok(e,val),ms=Date.now()-S.te;tick();
+  if(S.lock)return null;
+  const e=S.ex[i],ms=Date.now()-S.te;
+  const effect=gradeLessonAnswer({
+    exercise:e,value:val,tries:S.tries,ms,
+    practice:S.practice,infinite:inf(),
+    state:{
+      hp:st.hp,g:st.g,c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,
+      seen:st.seen,s:st.s,bs:st.bs,last:st.last,cw:st.cw,
+      wid:st.wid,cm:st.cm,act:st.act,wr:st.wr
+    }
+  });
+  if(!effect.accepted)return null;
+  S.lock=1;
+  tick();
   const lessonId=e._lessonId||S.id,loc=locate(lessonId);
-  const accumulated=S.lessonResponseTime.get(lessonId)||0;S.lessonResponseTime.set(lessonId,accumulated+ms);
-  recordAttempt({courseId:loc?.course?.id||course.id,unitId:loc?.unit?.id,unitNumber:loc?.unit?.n,sectionId:loc?.unit?.id,sectionNumber:loc?.unit?.section,sectionTitle:loc?.unit?.title,subjectId:loc?.unit?.subjectId,
-    lessonId,sessionId:S.sessionId,exerciseId:e._exerciseId||`${lessonId}:${e._exerciseIndex??i}`,correct:good,attemptNo:S.tries+1,responseMs:ms,mode:S.practice?'practice':'lesson',type:e.t});
-  if(good){
+  const accumulated=S.lessonResponseTime.get(lessonId)||0;
+  S.lessonResponseTime.set(lessonId,accumulated+ms);
+  recordAttempt({
+    courseId:loc?.course?.id||course.id,
+    unitId:loc?.unit?.id,unitNumber:loc?.unit?.n,
+    sectionId:loc?.unit?.id,sectionNumber:loc?.unit?.section,
+    sectionTitle:loc?.unit?.title,subjectId:loc?.unit?.subjectId,
+    lessonId,sessionId:S.sessionId,
+    exerciseId:e._exerciseId||`${lessonId}:${e._exerciseIndex??i}`,
+    correct:effect.good,attemptNo:S.tries+1,responseMs:ms,
+    mode:S.practice?'practice':'lesson',type:e.t
+  });
+  applyRustProgressState(effect.state);
+  if(effect.good){
     adapt(S,i,true,ms,inf()||S.practice?5:st.hp);
-    const r=track.right({type:e.t,tries:S.tries,ms}),g=(S.tries?5:10)+r.bonus;
-    S.gain+=g;S.bonus+=r.bonus;if(!S.tries){S.first++;if(ms<6000)S.fast++}addGems(2);sfx.ok();
-    return {good:1,g,bonus:r.bonus,combo:r.combo,why:e.why};
+    S.gain+=effect.gain;S.bonus+=effect.bonus;
+    if(effect.firstTry){S.first++;if(effect.fast)S.fast++}
+    sfx.ok();
+    return {good:1,g:effect.gain,bonus:effect.bonus,combo:effect.combo,why:e.why};
   }
-  S.tries++;S.bad.add(i);S.te=Date.now();if(!inf()&&!S.practice){st.hp=Math.max(0,st.hp-1);save()}track.wrong({hp:st.hp});adapt(S,i,false,ms,inf()||S.practice?5:st.hp);sfx.no();
-  return {good:0,hp:S.practice?Math.max(1,st.hp):st.hp,tries:S.tries,hint:nonRevealingHint(e,S.tries)};
+  S.tries=effect.tries;
+  S.bad.add(i);S.te=Date.now();
+  adapt(S,i,false,ms,inf()||S.practice?5:st.hp);
+  sfx.no();
+  return {good:0,hp:effect.hp,tries:S.tries,hint:effect.hint};
 }
 function fin(){
   const n=S.ex.length,perfect=!S.bad.size,hpBefore=st.hp,s0=st.s;let sc=null;
