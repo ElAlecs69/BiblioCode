@@ -2,6 +2,7 @@
 name = "bibliocode-server"
 version = "0.1.0"
 edition = "2021"
+default-run = "bibliocode-server"
 
 [dependencies]
 regex = "1"
