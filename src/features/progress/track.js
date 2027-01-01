@@ -10,7 +10,7 @@ import {trackProgress as trackProgressWasm} from '../../wasm/client-logic.js';
 const settle=ctx=>{syncQuests();evaluate(ctx);save()};
 const update=(action,fields={})=>{
   const result=trackProgressWasm({
-    state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen,s:st.s,bs:st.bs,last:st.last,cw:st.cw,wid:st.wid,cm:st.cm},
+    state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen,s:st.s,bs:st.bs,last:st.last,cw:st.cw,wid:st.wid,cm:st.cm,act:st.act,wr:st.wr},
     ...fields,action
   });
   Object.assign(st,result.state);
@@ -28,7 +28,6 @@ export const track={
   ask(){update('ask');settle()},
   lesson(o){
     const now=new Date(),h=now.getHours(),newDay=st.last!==today;
-    {const a=st.act||(st.act={});a[today]=1;const k=Object.keys(a);if(k.length>60)delete a[k[0]]}   // días con actividad (semana de la racha)
     update('lesson_counters',{
       practice:o.practice,
       hpBefore:o.hpBefore,
@@ -52,7 +51,12 @@ export const track={
       wk:st.wk,
       dailyLessons:st.dc.les||0
     });
-    const idx=rankings().findIndex(r=>r.me);st.wr[st.wid]=Math.min(st.wr[st.wid]??99,idx);
+    update('lesson_activity',{
+      today,
+      activityKeys:Object.keys(st.act||{}),
+      weekId:st.wid,
+      rank:rankings().findIndex(r=>r.me)
+    });
     settle({ev:'lesson',now,ms:o.ms,hp:st.hp,practice:o.practice});
   },
   view(v){if(update('view',{view:v}).changed)settle()},
