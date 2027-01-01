@@ -58,6 +58,35 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     fs::create_dir_all(&output_dir)?;
     fs::copy(&source, &output)?;
-    println!("WASM de BiblioCode actualizado: {}", output.display());
+    println!("Lógica cliente WASM actualizada: {}", output.display());
+
+    // El rasterizador del mundo isométrico y el cuaderno también están escritos en Rust.
+    // Se compilan directamente porque el archivo es no_std y no necesita dependencias Cargo.
+    let tiles_output = root.join("src").join("world").join("tiles.wasm");
+    let tiles_status = Command::new("rustc")
+        .args([
+            "--target",
+            "wasm32-unknown-unknown",
+            "--crate-type",
+            "cdylib",
+            "--edition",
+            "2021",
+            "-C",
+            "opt-level=s",
+            "-C",
+            "panic=abort",
+            "--crate-name",
+            "bibliocode_tiles",
+        ])
+        .arg(root.join("rust").join("tiles.rs"))
+        .arg("-o")
+        .arg(&tiles_output)
+        .current_dir(&root)
+        .status()?;
+    if !tiles_status.success() {
+        return Err("Falló la compilación del rasterizador Rust (rust/tiles.rs).".into());
+    }
+    println!("Rasterizador de tiles WASM actualizado: {}", tiles_output.display());
+
     Ok(())
 }
