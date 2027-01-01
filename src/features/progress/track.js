@@ -7,6 +7,8 @@ import {evaluate} from '../achievements/engine.js';
 import {rankings} from '../leagues/leagues.js';
 import {trackProgress as trackProgressWasm} from '../../wasm/client-logic.js';
 
+const inc=(k,n=1,o=st.c)=>{o[k]=(o[k]||0)+n};
+const peak=(k,v)=>{st.c[k]=Math.max(st.c[k]||0,v)};
 const settle=ctx=>{syncQuests();evaluate(ctx);save()};
 const update=(action,fields={})=>{
   const result=trackProgressWasm({
