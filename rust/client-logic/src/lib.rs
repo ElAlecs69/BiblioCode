@@ -7499,6 +7499,206 @@ pub fn rebuild_learning_rollups(input: &Value) -> Value {
     json!({"lessonStats":lesson_stats,"programs":programs})
 }
 
+pub fn append_learning_event(input: &Value) -> Value {
+    let mut event_input = input
+        .get("event")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    event_input.insert(
+        "eventId".to_owned(),
+        input.get("eventId").cloned().unwrap_or(Value::Null),
+    );
+    event_input.insert(
+        "at".to_owned(),
+        input.get("at").cloned().unwrap_or(Value::Null),
+    );
+    let saved = build_learning_event(&Value::Object(event_input));
+    if saved.is_null() {
+        return json!({
+            "added":false,
+            "event":Value::Null,
+            "learning":input.get("learning").cloned().unwrap_or(Value::Null)
+        });
+    }
+
+    let mut learning = input
+        .get("learning")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            json!({
+                "version":4,
+                "events":[],
+                "lessonStats":{},
+                "programs":{},
+                "updatedAt":Value::Null
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+        });
+    let mut events = learning
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let programs = learning
+        .get("programs")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let lesson_stats_valid = learning.get("lessonStats").is_some_and(Value::is_object);
+    let version = learning.get("version").and_then(Value::as_u64).unwrap_or(0);
+
+    if version < 4 || !lesson_stats_valid {
+        let had_program_rollups = programs.as_object().is_some_and(|values| !values.is_empty());
+        let rebuilt = rebuild_learning_rollups(&json!({
+            "events":events,
+            "programs":programs,
+            "now":field_number(input,"now"),
+            "updateProgram":!had_program_rollups
+        }));
+        learning.insert("lessonStats".to_owned(), rebuilt["lessonStats"].clone());
+        learning.insert("programs".to_owned(), rebuilt["programs"].clone());
+        learning.insert("version".to_owned(), json!(4));
+    }
+
+    events.push(saved.clone());
+    let trimmed = trim_learning_history(&json!({"events":events}));
+    events = trimmed.as_array().cloned().unwrap_or_default();
+    learning.insert("events".to_owned(), Value::Array(events));
+
+    let course_id = clean_id(saved.get("courseId"));
+    let lesson_id = clean_id(saved.get("lessonId"));
+    if !course_id.is_empty() && !lesson_id.is_empty() {
+        let key = format!("{course_id}::{lesson_id}");
+        let lesson_stats = learning
+            .get("lessonStats")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let programs = learning
+            .get("programs")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let updated = apply_learning_event(&json!({
+            "lesson":lesson_stats.get(&key).cloned().unwrap_or_else(empty_lesson_rollup),
+            "program":programs.get(&course_id).cloned().unwrap_or_else(empty_program_rollup),
+            "event":saved,
+            "now":field_number(input,"now"),
+            "updateProgram":true
+        }));
+        let mut next_lesson_stats = lesson_stats;
+        next_lesson_stats.insert(key, updated["lesson"].clone());
+        let mut next_programs = programs;
+        next_programs.insert(course_id, updated["program"].clone());
+        learning.insert("lessonStats".to_owned(), Value::Object(next_lesson_stats));
+        learning.insert("programs".to_owned(), Value::Object(next_programs));
+    }
+
+    let at = saved.get("at").cloned().unwrap_or(Value::Null);
+    learning.insert("updatedAt".to_owned(), at);
+    json!({
+        "added":true,
+        "event":saved,
+        "learning":Value::Object(learning)
+    })
+}
+
+#[cfg(test)]
+mod append_learning_event_tests {
+    use super::append_learning_event;
+    use serde_json::json;
+
+    #[test]
+    fn appends_validated_answer_events_and_updates_both_rollups() {
+        let result = append_learning_event(&json!({
+            "learning":null,
+            "eventId":"evt-1",
+            "at":1735750000000_i64,
+            "now":1735750000000_i64,
+            "event":{
+                "kind":"answer","courseId":" course-one ","lessonId":"lesson-one",
+                "sessionId":"session-one","exerciseId":"exercise-one","correct":true,
+                "attemptNo":1,"responseMs":1200,"type":"mc","mode":"lesson",
+                "unitId":"unit-one","unitNumber":2,"sectionId":"section-one",
+                "sectionNumber":1,"sectionTitle":"Section","subjectId":"subject-one",
+                "rawAnswer":"must-not-be-stored"
+            }
+        }));
+        assert_eq!(result["added"],true);
+        assert_eq!(result["event"]["eventId"],"evt-1");
+        assert_eq!(result["event"]["courseId"],"course-one");
+        assert!(result["event"].get("rawAnswer").is_none());
+        assert_eq!(result["learning"]["version"],4);
+        assert_eq!(result["learning"]["events"].as_array().unwrap().len(),1);
+        assert_eq!(result["learning"]["updatedAt"],1735750000000_i64);
+        assert_eq!(result["learning"]["lessonStats"]["course-one::lesson-one"]["attempts"],1);
+        assert_eq!(result["learning"]["lessonStats"]["course-one::lesson-one"]["correct"],1);
+        assert_eq!(result["learning"]["programs"]["course-one"]["attempts"],1);
+        assert_eq!(result["learning"]["programs"]["course-one"]["correct"],1);
+    }
+
+    #[test]
+    fn migrates_v3_rollups_without_double_counting_program_totals() {
+        let previous_event = json!({
+            "eventId":"old","at":1000,"kind":"answer",
+            "courseId":"c","lessonId":"l","sessionId":"s",
+            "exerciseId":"e","correct":true,"attemptNo":1,
+            "responseMs":500,"type":"type","mode":"lesson"
+        });
+        let result = append_learning_event(&json!({
+            "learning":{
+                "version":3,
+                "events":[previous_event],
+                "programs":{"c":{"attempts":7,"correct":5,"wrong":2,"hints":0,"completedLessons":1,"lastAt":900}},
+                "updatedAt":1000
+            },
+            "eventId":"new","at":2000,"now":2000,
+            "event":{
+                "kind":"answer","courseId":"c","lessonId":"l",
+                "sessionId":"s2","exerciseId":"e2","correct":false,
+                "attemptNo":1,"responseMs":800,"type":"type","mode":"practice"
+            }
+        }));
+        assert_eq!(result["learning"]["version"],4);
+        assert_eq!(result["learning"]["lessonStats"]["c::l"]["attempts"],2);
+        assert_eq!(result["learning"]["programs"]["c"]["attempts"],8);
+        assert_eq!(result["learning"]["programs"]["c"]["correct"],5);
+        assert_eq!(result["learning"]["programs"]["c"]["wrong"],3);
+    }
+
+    #[test]
+    fn trims_event_history_and_ignores_invalid_events() {
+        let events: Vec<_> = (0..5000)
+            .map(|index| json!({
+                "eventId":format!("old-{index}"),"at":index,"kind":"answer",
+                "courseId":"c","lessonId":"l","sessionId":"s",
+                "exerciseId":"e","correct":true,"attemptNo":1,
+                "responseMs":100,"type":"mc","mode":"lesson"
+            }))
+            .collect();
+        let trimmed = append_learning_event(&json!({
+            "learning":{"version":4,"events":events,"lessonStats":{},"programs":{}},
+            "eventId":"latest","at":6000,"now":6000,
+            "event":{"kind":"answer","courseId":"c","lessonId":"l","correct":true}
+        }));
+        assert_eq!(trimmed["learning"]["events"].as_array().unwrap().len(),5000);
+        assert_eq!(trimmed["learning"]["events"][0]["eventId"],"old-1");
+        assert_eq!(trimmed["learning"]["events"][4999]["eventId"],"latest");
+
+        let invalid = append_learning_event(&json!({
+            "learning":{"version":4,"events":[],"lessonStats":{},"programs":{}},
+            "eventId":"invalid","at":7000,
+            "event":{"kind":"unknown","courseId":"c","lessonId":"l"}
+        }));
+        assert_eq!(invalid["added"],false);
+        assert_eq!(invalid["learning"]["events"].as_array().unwrap().len(),0);
+    }
+}
+
 pub fn lesson_statistics(input: &Value) -> Value {
     let stats = input.get("stats").unwrap_or(&Value::Null);
     let course_id = input.get("courseId").cloned().unwrap_or(Value::Null);
@@ -10380,6 +10580,13 @@ pub unsafe extern "C" fn merge_conflict_state_json(pointer: u32, length: u32) ->
 /// Input must point to valid UTF-8 JSON of the declared length.
 pub unsafe extern "C" fn merge_league_settlement_json(pointer: u32, length: u32) -> u64 {
     output_json(&merge_league_settlement(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn append_learning_event_json(pointer: u32, length: u32) -> u64 {
+    output_json(&append_learning_event(&input_json(pointer, length)))
 }
 
 #[no_mangle]
