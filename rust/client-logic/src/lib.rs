@@ -4832,12 +4832,12 @@ mod safe_hint_tests {
         assert_eq!(non_revealing_hint(&json!({"exercise":safe,"failedAttempts":1})), "Identifica las variables.");
         assert_eq!(non_revealing_hint(&json!({"exercise":safe,"failedAttempts":2})), "Descompón el problema en dos relaciones.");
 
-        let unsafe = json!({
+        let unsafe_hint_exercise = json!({
             "t":"type","a":["42"],"why":"La solución es 42.",
             "safeHintsReviewed":true,
             "safeHints":["La respuesta es 42.","El resultado correcto es 42."]
         });
-        let hint = non_revealing_hint(&json!({"exercise":unsafe,"failedAttempts":2}));
+        let hint = non_revealing_hint(&json!({"exercise":unsafe_hint_exercise,"failedAttempts":2}));
         assert!(!hint.as_str().unwrap().contains("42"));
     }
 
