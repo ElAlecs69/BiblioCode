@@ -173,6 +173,7 @@ const {
   score_cost_json,
   score_level_json,
   update_score_json,
+  mark_lessons_done_json,
   pick_questions_json,
   section_skip_plan_json,
   duel_expression_json,
@@ -1095,6 +1096,18 @@ export function scoreLevel(score) {
 
 export function updateScore(score, amount) {
   return callJson(update_score_json, {score, amount});
+}
+
+export function markLessonsDone(input={}) {
+  if(typeof mark_lessons_done_json==='function')return callJson(mark_lessons_done_json,input);
+  const pl={...(input.state?.pl||{})};
+  let completed=0;
+  for(const id of input.lessonIds||[]){
+    const key=String(id);
+    if(!pl[key]){pl[key]=1;completed++}
+  }
+  const updated=updateScore(input.score||0,(Number(input.lessonScore)||10)*completed);
+  return {pl,score:updated.score,before:updated.before,after:updated.after,completed};
 }
 
 export function pickQuestions(questions, limit, randomSeed=Math.random()) {
