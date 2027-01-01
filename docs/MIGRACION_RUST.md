@@ -10,7 +10,7 @@ su reemplazo Rust supere las pruebas de comportamiento.
 | --- | --- |
 | API, cuentas, perfiles, clanes, ligas, duelos y traducción | Backend Rust existente; es el arranque predeterminado |
 | Ejecutor Piston e instalador de lenguajes | Migrados a Rust |
-| Compilación de lógica cliente WASM | Builder Cargo; ya no requiere un script Node para compilar |
+| Compilación de módulos WASM cliente y mundo isométrico/cuaderno | Builder Cargo + rustc; genera client_logic.wasm y tiles.wasm desde Rust |
 | Validación de Rust | GitHub Actions comprueba formato, compilación, pruebas y WASM |
 | Lógica de aprendizaje, evaluaciones, logros, XP, cola de XP, contadores de lección, rachas/calendario, actividad semanal, preferencias, sesiones, sincronización de cuenta, respuestas/errores HTTP, ciclos de liga, tienda y renderizadores | Implementada en rust/client-logic |
 | Orquestación DOM, eventos, autenticación cliente y navegación | Aún hay módulos JS activos; migración pendiente |
@@ -55,7 +55,7 @@ APIs del navegador, navegación y flujos de pantalla.
 
 Orden de trabajo:
 
-1. Sustituir el almacenamiento/estado y preferencias del cliente por un host Rust WASM.
+1. Migrar las restantes reglas de almacenamiento/estado local; preferencias y parte de la sincronización ya se delegan a Rust.
 2. Pasar autenticación, peticiones HTTP y sincronización al cliente Rust.
 3. Migrar navegación, controladores de lecciones y eventos de pantallas.
 4. Reemplazar progresivamente módulos de cada feature usando los renderizadores Rust ya existentes.
