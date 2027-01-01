@@ -47,7 +47,7 @@ jobs:
           node-version: 22
 
       - name: Test browser adapters against the freshly built Rust WASM
-        run: node --test tests-client-wasm.test.js
+        run: node --test tests-client-wasm.test.js tests-progress-rust.test.js
 
       - name: Upload rebuilt client WASM
         uses: actions/upload-artifact@v4
