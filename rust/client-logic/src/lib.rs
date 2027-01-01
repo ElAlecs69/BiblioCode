@@ -4223,6 +4223,102 @@ pub fn render_xp_panel(input: &Value) -> Value {
 
 
 
+
+fn js_to_i32(value: f64) -> i32 {
+    if !value.is_finite() || value == 0.0 {
+        return 0;
+    }
+    let modulo = value.trunc().rem_euclid(4_294_967_296.0);
+    if modulo >= 2_147_483_648.0 {
+        (modulo - 4_294_967_296.0) as i32
+    } else {
+        modulo as i32
+    }
+}
+
+fn pixel_rect_command(x:f64,y:f64,width:f64,height:f64,color:Value) -> Value {
+    json!({
+        "x":js_to_i32(x),
+        "y":js_to_i32(y),
+        "w":width,
+        "h":height,
+        "color":color
+    })
+}
+
+pub fn pixel_draw(input: &Value) -> Value {
+    match input.get("action").and_then(Value::as_str).unwrap_or_default() {
+        "random" => {
+            let index=number(input.get("i"));
+            let sample=(index*127.1+311.7).sin()*43758.5453;
+            json!(sample-sample.floor())
+        }
+        "rect" => {
+            let color=input.get("color").cloned().unwrap_or(Value::Null);
+            json!([pixel_rect_command(
+                number(input.get("x")),
+                number(input.get("y")),
+                number(input.get("w")),
+                number(input.get("h")),
+                color
+            )])
+        }
+        "disc" => {
+            let color=input.get("color").cloned().unwrap_or(Value::Null);
+            let center_x=number(input.get("cx"));
+            let center_y=number(input.get("cy"));
+            let radius=number(input.get("r"));
+            let mut commands=Vec::new();
+            let mut row=-radius;
+            while row<=radius {
+                let half_width=js_round((radius*radius-row*row).sqrt());
+                commands.push(pixel_rect_command(
+                    center_x-half_width,
+                    center_y+row,
+                    half_width*2.0+1.0,
+                    1.0,
+                    color.clone()
+                ));
+                row+=1.0;
+            }
+            Value::Array(commands)
+        }
+        "bands" => {
+            let width=number(input.get("width"));
+            let height=number(input.get("height"));
+            let colors=input.get("colors").and_then(Value::as_array).cloned().unwrap_or_default();
+            if colors.is_empty() { return json!([]); }
+            let band_height=(height/colors.len() as f64).ceil();
+            Value::Array(colors.iter().enumerate().map(|(index,color)|{
+                pixel_rect_command(0.0,index as f64*band_height,width,band_height+1.0,color.clone())
+            }).collect())
+        }
+        "sprite" => {
+            let rows=input.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+            let palette=input.get("palette").unwrap_or(&Value::Null);
+            let x=number(input.get("x"));
+            let y=number(input.get("y"));
+            let mut commands=Vec::new();
+            for (row_index,row) in rows.iter().enumerate() {
+                let Some(row)=row.as_str() else {continue};
+                for (column_index,symbol) in row.chars().enumerate() {
+                    if symbol=='.' {continue;}
+                    let color=palette.get(symbol.to_string()).cloned().unwrap_or(Value::Null);
+                    commands.push(pixel_rect_command(
+                        x+column_index as f64,
+                        y+row_index as f64,
+                        1.0,
+                        1.0,
+                        color
+                    ));
+                }
+            }
+            Value::Array(commands)
+        }
+        _ => Value::Null,
+    }
+}
+
 pub fn intro_draw(input: &Value) -> Value {
     let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
     match action {
@@ -12685,6 +12781,13 @@ pub unsafe extern "C" fn intro_draw_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn pixel_draw_json(pointer: u32, length: u32) -> u64 {
+    output_json(&pixel_draw(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_stage(&input_json(pointer, length)))
 }
@@ -12966,6 +13069,35 @@ mod tests {
     }
 
 
+
+
+    #[test]
+    fn generates_pixel_art_geometry_and_sprite_cells_in_rust() {
+        let rectangle=pixel_draw(&json!({"action":"rect","color":"red","x":1.9,"y":-2.9,"w":4,"h":5}));
+        assert_eq!(rectangle,json!([{"x":1,"y":-2,"w":4.0,"h":5.0,"color":"red"}]));
+
+        let disc=pixel_draw(&json!({"action":"disc","color":"white","cx":5,"cy":5,"r":2}));
+        assert_eq!(disc.as_array().unwrap().len(),5);
+        assert_eq!(disc[0]["x"],5);
+        assert_eq!(disc[0]["y"],3);
+        assert_eq!(disc[1]["x"],3);
+        assert_eq!(disc[1]["w"],5);
+
+        let bands=pixel_draw(&json!({"action":"bands","width":10,"height":6,"colors":["a","b"]}));
+        assert_eq!(bands,json!([
+            {"x":0,"y":0,"w":10.0,"h":4.0,"color":"a"},
+            {"x":0,"y":3,"w":10.0,"h":4.0,"color":"b"}
+        ]));
+
+        let sprite=pixel_draw(&json!({
+            "action":"sprite","rows":["ab",".b"],"palette":{"a":"red","b":"blue"},"x":4,"y":5
+        }));
+        assert_eq!(sprite,json!([
+            {"x":4,"y":5,"w":1.0,"h":1.0,"color":"red"},
+            {"x":5,"y":5,"w":1.0,"h":1.0,"color":"blue"},
+            {"x":5,"y":6,"w":1.0,"h":1.0,"color":"blue"}
+        ]));
+    }
 
     #[test]
     fn generates_intro_sky_and_isometric_land_commands_in_rust() {

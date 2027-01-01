@@ -162,6 +162,7 @@ const {
   iso_helpers_json,
   game_sprite_draw_json,
   intro_draw_json,
+  pixel_draw_json,
   render_game_stage_json,
   render_game_controls_json,
   game_fx_burst_json,
@@ -958,6 +959,10 @@ export function introDraw(input) {
   const result=callJson(intro_draw_json,input);
   if(!Array.isArray(result))throw new Error('Rust returned invalid intro drawing commands.');
   return result;
+}
+
+export function pixelDraw(input) {
+  return callJson(pixel_draw_json,input);
 }
 
 export function renderGameStage(input) {
