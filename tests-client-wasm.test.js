@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -629,4 +629,58 @@ test('safe hint authoring and direct-answer protection are executed by Rust/WASM
   const safeChinese=rustNonRevealingHint({exercise:chinese,failedAttempts:2});
   assert.equal(safeChinese.includes('七'),false);
   assert.equal(rustHintDoesNotExposeExplanation({exercise:chinese,hint:safeChinese}),true);
+});
+
+test('lesson settlement centralizes XP, gems, completion and course score in Rust/WASM',()=>{
+  const result=settleLesson({
+    state:{
+      xp:100,wk:20,xt:300,xh:{'2027-01-01':10},
+      g:40,c:{gem:15},hp:3,
+      pl:{'lesson-a':1},sc:{'course-a':50}
+    },
+    gain:45,boss:false,multiplier:false,
+    practice:false,perfect:true,
+    lessonId:'lesson-b',courseId:'course-a',
+    lessonScore:10,day:'2027-01-01',maxHp:5
+  });
+  assert.equal(result.earnedXp,45);
+  assert.equal(result.totalGems,5);
+  assert.equal(result.patch.xp,145);
+  assert.equal(result.patch.wk,65);
+  assert.equal(result.patch.xt,345);
+  assert.equal(result.patch.xh['2027-01-01'],55);
+  assert.equal(result.patch.g,45);
+  assert.equal(result.patch.c.gem,20);
+  assert.equal(result.patch.pl['lesson-b'],1);
+  assert.equal(result.patch.sc['course-a'],60);
+  assert.equal(result.patch.ls,1);
+  assert.equal(result.patch.pf,1);
+  assert.deepEqual(result.score,{before:2,after:2,value:60});
+
+  const boss=settleLesson({
+    state:{xp:0,wk:0,xt:0,xh:{},g:0,c:{},hp:5},
+    gain:30,boss:true,multiplier:true,
+    practice:false,perfect:false,
+    lessonId:'boss-lesson',courseId:'course',
+    lessonScore:10,day:'2027-01-01',maxHp:5
+  });
+  assert.equal(boss.earnedXp,100);
+  assert.equal(boss.totalGems,15);
+  assert.equal(boss.patch.xh['2027-01-01'],100);
+  assert.equal(boss.patch.pf,undefined);
+
+  const practice=settleLesson({
+    state:{xp:10,wk:10,xt:10,xh:{},g:8,c:{gem:2},hp:4,pl:{},sc:{}},
+    gain:12,boss:false,multiplier:false,
+    practice:true,perfect:false,
+    lessonId:'practice-lesson',courseId:'course',
+    lessonScore:10,day:'2027-01-01',maxHp:5
+  });
+  assert.equal(practice.patch.hp,5);
+  assert.equal(practice.patch.xp,22);
+  assert.equal(practice.patch.g,13);
+  assert.equal(practice.patch.ls,undefined);
+  assert.equal(practice.patch.pl,undefined);
+  assert.equal(practice.patch.sc,undefined);
+  assert.equal(practice.score,null);
 });
