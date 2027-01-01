@@ -4882,7 +4882,7 @@ pub fn settle_lesson(input: &Value) -> Value {
             "xp":state.get("xp").unwrap_or(&Value::Null),
             "wk":state.get("wk").unwrap_or(&Value::Null),
             "xt":state.get("xt").unwrap_or(&Value::Null),
-            "xh":state.get("xh").unwrap_or(&json!({}))
+            "xh":state.get("xh").cloned().unwrap_or_else(|| json!({}))
         },
         "amount":earned_xp,
         "day":day
@@ -4892,7 +4892,7 @@ pub fn settle_lesson(input: &Value) -> Value {
     let gems = gain_gems(&json!({
         "state":{
             "g":state.get("g").unwrap_or(&Value::Null),
-            "c":state.get("c").unwrap_or(&json!({}))
+            "c":state.get("c").cloned().unwrap_or_else(|| json!({}))
         },
         "amount":total_gems
     }));
@@ -4928,19 +4928,35 @@ pub fn settle_lesson(input: &Value) -> Value {
         let mut next_scores = scores;
         next_scores.insert(course_id, update["score"].clone());
         patch.insert("sc".to_owned(), Value::Object(next_scores));
-        patch.insert("scoreBefore".to_owned(), update["before"].clone());
-        patch.insert("scoreAfter".to_owned(), update["after"].clone());
-        patch.insert("courseScore".to_owned(), update["score"].clone());
     }
 
     if perfect {
         patch.insert("pf".to_owned(), json!(1));
     }
 
+    let score = if practice {
+        Value::Null
+    } else {
+        let course_id = input.get("courseId").map(js_property_key).unwrap_or_default();
+        let current = state.get("sc")
+            .and_then(Value::as_object)
+            .and_then(|scores| scores.get(&course_id))
+            .cloned()
+            .unwrap_or_else(|| json!(0));
+        let lesson_score = input.get("lessonScore").cloned().unwrap_or_else(|| json!(10));
+        let update = update_score(&json!({"score":current,"amount":lesson_score}));
+        json!({
+            "before":update["before"],
+            "after":update["after"],
+            "value":update["score"]
+        })
+    };
+
     json!({
         "patch":Value::Object(patch),
         "earnedXp":earned_xp,
-        "totalGems":total_gems
+        "totalGems":total_gems,
+        "score":score
     })
 }
 
@@ -4974,8 +4990,9 @@ mod lesson_settlement_tests {
         assert_eq!(result["patch"]["sc"]["course-a"],60.0);
         assert_eq!(result["patch"]["ls"],1);
         assert_eq!(result["patch"]["pf"],1);
-        assert_eq!(result["patch"]["scoreBefore"],2);
-        assert_eq!(result["patch"]["scoreAfter"],2);
+        assert_eq!(result["score"]["before"],2);
+        assert_eq!(result["score"]["after"],2);
+        assert_eq!(result["score"]["value"],60);
     }
 
     #[test]
