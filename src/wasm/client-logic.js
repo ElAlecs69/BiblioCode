@@ -88,6 +88,7 @@ const {
   country_flag_json,
   league_catalog_json,
   league_standing_json,
+  league_cycle_json,
   league_result_presentation_json,
   monthly_challenges_catalog_json,
   shop_catalog_json,
@@ -478,6 +479,17 @@ function normalizeApiResponseFallback(input={}) {
       extra
     }
   };
+}
+
+export function leagueCycle(input={}) {
+  if(typeof league_cycle_json==='function')return callJson(league_cycle_json,input);
+  const DAYS=5,DAY=86400000,now=Number(input.now)||0;
+  const period=DAYS*DAY,id=Math.floor(now/period),end=(id+1)*period,left=Math.max(0,end-now);
+  const d=Math.floor(left/DAY),h=Math.floor(left%DAY/3600000),m=Math.floor(left%3600000/60000);
+  const fraction=Math.max(0,Math.min(1,1-(end-now)/period));
+  const timeLeft=d?`${d} d ${h} h`:h?`${h} h ${m} min`:`${m} min`;
+  const level=Math.max(0,Math.min(50,Math.floor(Number(input.level)||0)));
+  return {days:DAYS,maxLevel:50,id,end,fraction,timeLeft,level};
 }
 
 export function normalizeApiResponse(input) {
