@@ -175,6 +175,8 @@ const {
   update_score_json,
   mark_lessons_done_json,
   evaluate_skip_log_json,
+  non_revealing_hint_json,
+  hint_does_not_expose_explanation_json,
   pick_questions_json,
   section_skip_plan_json,
   duel_expression_json,
@@ -1097,6 +1099,17 @@ export function scoreLevel(score) {
 
 export function updateScore(score, amount) {
   return callJson(update_score_json, {score, amount});
+}
+
+// Return null until CI rebuilds the checked-in WASM with the new exports.
+export function rustNonRevealingHint(input) {
+  if(typeof non_revealing_hint_json!=='function')return null;
+  return callJson(non_revealing_hint_json,input);
+}
+
+export function rustHintDoesNotExposeExplanation(input) {
+  if(typeof hint_does_not_expose_explanation_json!=='function')return null;
+  return callJson(hint_does_not_expose_explanation_json,input);
 }
 
 export function evaluateSkipLog(input={}) {
