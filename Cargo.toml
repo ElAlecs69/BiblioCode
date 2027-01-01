@@ -7,7 +7,9 @@ members = [
     "rust/server-lib",
     "rust/server",
     "rust/runner",
+    "rust/wasm-builder",
 ]
+default-members = ["rust/server"]
 
 [workspace.package]
 edition = "2021"
