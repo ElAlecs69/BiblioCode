@@ -5597,7 +5597,7 @@ mod run_state_tests {
     #[test]
     fn walking_updates_hero_animation_camera_and_first_movement_event() {
         let result = advance_run_state(&json!({
-            "hero":hero(90),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
+            "hero":hero(90.0),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
             "idx":0,"mode":"walk","cam":0,"red":0,"t":0.05,"dt":0.05,
             "left":0,"right":1,"moved":false,"trophyX":490,"width":192,"stop":36
         }));
@@ -5614,7 +5614,7 @@ mod run_state_tests {
     #[test]
     fn reaching_an_enemy_stops_hero_and_enters_question_mode() {
         let result = advance_run_state(&json!({
-            "hero":hero(174),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
+            "hero":hero(174.0),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
             "idx":0,"mode":"walk","cam":0,"red":0,"t":1,"dt":0.016,
             "left":0,"right":0,"moved":true,"trophyX":490,"width":192,"stop":36
         }));
@@ -5627,7 +5627,7 @@ mod run_state_tests {
     #[test]
     fn reaching_the_trophy_ends_the_walk_and_triggers_win_once() {
         let result = advance_run_state(&json!({
-            "hero":hero(350),"enemies":[],
+            "hero":hero(350.0),"enemies":[],
             "idx":0,"mode":"walk","cam":0,"red":0,"t":1,"dt":0.016,
             "left":0,"right":0,"moved":true,"trophyX":358,"width":192,"stop":36
         }));
@@ -5638,7 +5638,7 @@ mod run_state_tests {
 
     #[test]
     fn updating_enemy_death_lunge_jump_landing_and_flash_remains_deterministic() {
-        let mut state = hero(26);
+        let mut state = hero(26.0);
         state["jz"] = json!(0.01);
         state["jv"] = json!(-10.0);
         state["flash"] = json!(0.3);
