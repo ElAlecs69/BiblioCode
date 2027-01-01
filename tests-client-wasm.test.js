@@ -4,6 +4,7 @@ import {gradeExercise,norm} from './src/services/validate.js';
 import {gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
+import {lineChart} from './src/features/social/chart.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
 import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
@@ -777,4 +778,17 @@ test('Rust caps learning history at 5000 and rejects invalid events without muta
   });
   assert.equal(invalid.added,false);
   assert.equal(invalid.learning.events.length,0);
+});
+
+
+test('social XP chart geometry and SVG escaping are rendered by Rust/WASM',()=>{
+  const svg=lineChart({
+    labels:['L','M'],
+    series:[{name:'Ana <script>',color:'#1cb0f6',vals:[0,20]}]
+  });
+  assert.ok(svg.includes('viewBox="0 0 600 250"'));
+  assert.ok(svg.includes('points="46,220 586,14"'));
+  assert.ok(svg.includes('aria-label="Gráfica de EXP: Ana &lt;script&gt; 20 EXP"'));
+  assert.ok(svg.includes('<title>Ana &lt;script&gt;: 0 EXP</title>'));
+  assert.ok(!svg.includes('<script>'));
 });

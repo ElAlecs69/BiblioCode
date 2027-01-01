@@ -154,6 +154,7 @@ const {
   render_exercise_widget_json,
   render_code_exercise_json,
   render_slide_graph_json,
+  render_xp_chart_json,
   render_game_stage_json,
   render_game_controls_json,
   game_fx_burst_json,
@@ -910,6 +911,10 @@ export function renderCodeExercise(input) {
 
 export function renderSlideGraph(input) {
   return callJson(render_slide_graph_json, input);
+}
+
+export function renderXpChart(input) {
+  return callJson(render_xp_chart_json, input);
 }
 
 export function renderGameStage(input) {

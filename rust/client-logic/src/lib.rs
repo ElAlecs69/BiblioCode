@@ -3996,6 +3996,151 @@ pub fn render_slide_graph(input: &Value) -> Value {
     ))
 }
 
+
+fn chart_number(value: f64) -> String {
+    if value == 0.0 {
+        "0".to_owned()
+    } else {
+        value.to_string()
+    }
+}
+
+fn nice_chart_step(value: f64) -> f64 {
+    let exponent = value.log10().floor();
+    let magnitude = 10.0_f64.powf(exponent);
+    let fraction = value / magnitude;
+    let normalized = if fraction <= 1.0 {
+        1.0
+    } else if fraction <= 2.0 {
+        2.0
+    } else if fraction <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    normalized * magnitude
+}
+
+pub fn render_xp_chart(input: &Value) -> Value {
+    let labels = input
+        .get("labels")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let series = input
+        .get("series")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let peak = series.iter().fold(0.0_f64, |peak, item| {
+        item.get("vals")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .fold(peak, |current, value| js_max(current, number(Some(value))))
+            })
+            .unwrap_or(peak)
+    });
+    let step = nice_chart_step(js_max(peak, 4.0) / 4.0);
+    let max = step * 4.0;
+    let height = input
+        .get("h")
+        .map(|value| number(Some(value)))
+        .unwrap_or(250.0);
+    let x = |index: usize| {
+        46.0 + if labels.len() < 2 {
+            540.0 / 2.0
+        } else {
+            index as f64 * 540.0 / (labels.len() - 1) as f64
+        }
+    };
+    let y = |value: f64| 14.0 + (height - 14.0 - 30.0) * (1.0 - value / max);
+
+    let mut grid = String::new();
+    for tick in 0..=4 {
+        let value = tick as f64 * step;
+        let position = y(value);
+        grid.push_str(&format!(
+            "<line x1=\"46\" x2=\"586\" y1=\"{}\" y2=\"{}\" style=\"stroke:var(--line)\" stroke-width=\"2\"/><text x=\"38\" y=\"{}\" text-anchor=\"end\" style=\"fill:var(--mu)\" font-size=\"12\">{}</text>",
+            chart_number(position),
+            chart_number(position),
+            chart_number(position + 4.0),
+            chart_number(value)
+        ));
+    }
+
+    let mut labels_svg = String::new();
+    for (index, label) in labels.iter().enumerate() {
+        labels_svg.push_str(&format!(
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" style=\"fill:var(--tx)\" font-size=\"12\">{}</text>",
+            chart_number(x(index)),
+            chart_number(height - 8.0),
+            escape_html(&js_string(label))
+        ));
+    }
+
+    let mut lines = String::new();
+    let mut aria_series = Vec::new();
+    for item in &series {
+        let name = item
+            .get("name")
+            .map(js_string)
+            .unwrap_or_else(|| "undefined".to_owned());
+        let safe_name = escape_html(&name);
+        let color = item
+            .get("color")
+            .map(js_string)
+            .unwrap_or_else(|| "undefined".to_owned());
+        let safe_color = escape_html(&color);
+        let values = item
+            .get("vals")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let total = values
+            .iter()
+            .fold(0.0, |sum, value| sum + number(Some(value)));
+        aria_series.push(format!("{} {} EXP", name, chart_number(total)));
+
+        let points = values
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                format!(
+                    "{},{}",
+                    chart_number(x(index)),
+                    chart_number(y(number(Some(value))))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        lines.push_str(&format!(
+            "<polyline fill=\"none\" style=\"stroke:{}\" stroke-width=\"2.5\" stroke-linejoin=\"round\" points=\"{}\"/>",
+            safe_color, points
+        ));
+        for (index, value) in values.iter().enumerate() {
+            lines.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"4.5\" style=\"fill:{}\"><title>{}: {} EXP</title></circle>",
+                chart_number(x(index)),
+                chart_number(y(number(Some(value)))),
+                safe_color,
+                safe_name,
+                chart_number(number(Some(value)))
+            ));
+        }
+    }
+
+    json!(format!(
+        "<svg class=\"chart\" viewBox=\"0 0 600 {}\" role=\"img\" aria-label=\"Gráfica de EXP: {}\">{}{}{}</svg>",
+        chart_number(height),
+        escape_html(&aria_series.join(", ")),
+        grid,
+        labels_svg,
+        lines
+    ))
+}
+
 pub fn render_game_stage(input: &Value) -> Value {
     let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
     let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
@@ -11512,6 +11657,13 @@ pub unsafe extern "C" fn render_code_exercise_json(pointer: u32, length: u32) ->
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_slide_graph_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_slide_graph(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_xp_chart_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_xp_chart(&input_json(pointer, length)))
 }
 
 #[no_mangle]
