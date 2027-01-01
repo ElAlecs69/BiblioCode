@@ -10584,7 +10584,7 @@ mod tests {
         let ending = league_cycle(&json!({"now":431_940_000,"level":1000}));
         assert_eq!(ending["id"], 0.0);
         assert_eq!(ending["timeLeft"], "1 min");
-        assert_eq!(ending["level"], ending["maxLevel"]);
+        assert_eq!(ending["level"].as_f64(), ending["maxLevel"].as_f64());
 
         let next = league_cycle(&json!({"now":432_000_000,"level":0}));
         assert_eq!(next["id"], 1.0);
