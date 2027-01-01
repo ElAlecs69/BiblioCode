@@ -4141,6 +4141,86 @@ pub fn render_xp_chart(input: &Value) -> Value {
     ))
 }
 
+
+pub fn render_xp_panel(input: &Value) -> Value {
+    let periods = input.get("periods").unwrap_or(&Value::Null);
+    let period_value = |key: &str| {
+        periods
+            .get(key)
+            .map(js_string)
+            .unwrap_or_else(|| "0".to_owned())
+    };
+    let mut cards = String::new();
+    for (key, label) in [
+        ("day", "EXP hoy"),
+        ("month", "EXP este mes"),
+        ("year", "EXP este año"),
+    ] {
+        let selected = input.get("gran").and_then(Value::as_str) == Some(key);
+        cards.push_str(&format!(
+            "<div class=\"xc{}\"><b>{}</b><small>{}</small></div>",
+            if selected { " on" } else { "" },
+            escape_html(&period_value(key)),
+            label
+        ));
+    }
+
+    let mut tabs = String::new();
+    for (key, label) in [("day", "DÍA"), ("month", "MES"), ("year", "AÑO")] {
+        let selected = input.get("gran").and_then(Value::as_str) == Some(key);
+        tabs.push_str(&format!(
+            "<button role=\"tab\" aria-selected=\"{}\" class=\"{}\" data-gran=\"{}\">{}</button>",
+            if selected { "true" } else { "false" },
+            if selected { "sel" } else { "" },
+            key,
+            label
+        ));
+    }
+
+    let mut legend = String::new();
+    if let Some(series) = input.get("series").and_then(Value::as_array) {
+        for item in series {
+            let name = item
+                .get("name")
+                .map(js_string)
+                .unwrap_or_else(|| "undefined".to_owned());
+            let color = item
+                .get("color")
+                .map(js_string)
+                .unwrap_or_else(|| "undefined".to_owned());
+            let total = item
+                .get("formattedTotal")
+                .map(js_string)
+                .unwrap_or_else(|| "0".to_owned());
+            let is_user = color == "var(--tx)";
+            legend.push_str(&format!(
+                "<div class=\"lg\"><span><i class=\"ld\" style=\"background:{}\"></i>{}</span><b{}>{} EXP</b></div>",
+                escape_html(&color),
+                escape_html(&name),
+                if is_user { " class=\"mu\"" } else { "" },
+                escape_html(&total)
+            ));
+        }
+    }
+
+    let range = input
+        .get("range")
+        .map(js_string)
+        .unwrap_or_default();
+    let chart = render_xp_chart(input)
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    json!(format!(
+        "<div class=\"xcs\">{}</div>\n<div class=\"seg\" role=\"tablist\" aria-label=\"Periodo de EXP\">{}</div>\n<div class=\"xbox\"><small class=\"mu\">{}</small>{}{}</div>",
+        cards,
+        tabs,
+        escape_html(&range),
+        legend,
+        chart
+    ))
+}
+
 pub fn render_game_stage(input: &Value) -> Value {
     let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
     let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
@@ -11664,6 +11744,13 @@ pub unsafe extern "C" fn render_slide_graph_json(pointer: u32, length: u32) -> u
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_xp_chart_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_xp_chart(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_xp_panel_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_xp_panel(&input_json(pointer, length)))
 }
 
 #[no_mangle]

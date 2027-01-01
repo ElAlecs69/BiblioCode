@@ -5,6 +5,7 @@ import {gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSpr
 import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
+import {renderXpPanel} from './src/wasm/client-logic.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
 import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
@@ -791,4 +792,25 @@ test('social XP chart geometry and SVG escaping are rendered by Rust/WASM',()=>{
   assert.ok(svg.includes('aria-label="Gráfica de EXP: Ana &lt;script&gt; 20 EXP"'));
   assert.ok(svg.includes('<title>Ana &lt;script&gt;: 0 EXP</title>'));
   assert.ok(!svg.includes('<script>'));
+});
+
+
+test('social XP panel cards, period tabs, legend and SVG are rendered by Rust/WASM',()=>{
+  const markup=renderXpPanel({
+    gran:'month',
+    range:'Últimos 12 meses',
+    labels:['Ene','Feb'],
+    periods:{day:'1',month:'1,234',year:'12,345'},
+    series:[
+      {name:'Ana <script>',color:'#1cb0f6',vals:[1,19],formattedTotal:'20'},
+      {name:'Tú',color:'var(--tx)',vals:[0,30],formattedTotal:'30'}
+    ]
+  });
+  assert.ok(markup.includes('<div class="xc"><b>1</b><small>EXP hoy</small></div>'));
+  assert.ok(markup.includes('<div class="xc on"><b>1,234</b><small>EXP este mes</small></div>'));
+  assert.ok(markup.includes('aria-selected="true" class="sel" data-gran="month"'));
+  assert.ok(markup.includes('Ana &lt;script&gt;'));
+  assert.ok(markup.includes('<b class="mu">30 EXP</b>'));
+  assert.ok(markup.includes('viewBox="0 0 600 250"'));
+  assert.ok(!markup.includes('<script>'));
 });
