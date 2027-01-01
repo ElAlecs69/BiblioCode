@@ -51,7 +51,7 @@ jobs:
           node-version: 22
 
       - name: Test browser adapters against the freshly built Rust WASM
-        run: node --test tests-client-wasm.test.js tests-progress-rust.test.js tests-tiles-wasm.test.js
+        run: node --test tests-client-wasm.test.js tests-progress-rust.test.js tests-tiles-wasm.test.js tests-hints-and-lesson-translation.test.js
 
       - name: Commit the rebuilt WASM to the migration branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/migration/rust-runtime'
