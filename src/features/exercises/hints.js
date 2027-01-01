@@ -1,3 +1,4 @@
+import {rustNonRevealingHint,rustHintDoesNotExposeExplanation} from '../../wasm/client-logic.js';
 /**
  * Pistas pedagógicas progresivas: orientan el razonamiento, nunca sustituyen
  * el trabajo del estudiante ni revelan el resultado tras varios errores.
@@ -64,6 +65,8 @@ function isSafeAuthoredHint(exercise, hint) {
 
 /** Devuelve una pista segura. Nunca consulta `why` para construir su contenido. */
 export function nonRevealingHint(exercise, failedAttempts = 1) {
+  const fromRust=rustNonRevealingHint({exercise,failedAttempts});
+  if(fromRust!==null)return fromRust;
   const level = failedAttempts >= 2 ? 1 : 0;
   // Solo se aceptan pistas específicas marcadas explícitamente como revisadas por un editor.
   const authored = exercise?.safeHintsReviewed === true && Array.isArray(exercise?.safeHints) ? exercise.safeHints : null;
@@ -75,6 +78,8 @@ export function nonRevealingHint(exercise, failedAttempts = 1) {
 }
 
 export function hintDoesNotExposeExplanation(exercise, hint) {
+  const fromRust=rustHintDoesNotExposeExplanation({exercise,hint});
+  if(typeof fromRust==='boolean')return fromRust;
   const candidate = normalize(hint);
   const explanation = normalize(exercise?.why);
   return !!candidate && (!explanation || (candidate !== explanation && !candidate.includes(explanation))) &&
