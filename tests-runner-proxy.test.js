@@ -12,14 +12,14 @@ test('JavaScript exercises are executed by the Rust/Piston runner using Node',as
     return {ok:true,json:async()=>({out:'Hola',err:''})};
   };
   try{
-    const result=await runCode('javascript','console.log(entrada.trim())','Hola\\n');
+    const result=await runCode('javascript','console.log(entrada.trim())','Hola\n');
     assert.deepEqual(result,{out:'Hola',err:''});
     assert.equal(LANGUAGES.javascript[1],'node');
-    assert.match(request.url,/127\\.0\\.0\\.1:2001\\/run$/);
+    assert.match(request.url,/127\.0\.0\.1:2001\/run$/);
     assert.equal(request.body.language,'node');
-    assert.equal(request.body.stdin,'Hola\\n');
-    assert.match(request.body.code,/function \\(entrada\\)/);
-    assert.match(request.body.code,/readFileSync\\(0, 'utf8'\\)/);
+    assert.equal(request.body.stdin,'Hola\n');
+    assert.match(request.body.code,/function \(entrada\)/);
+    assert.match(request.body.code,/readFileSync\(0, 'utf8'\)/);
   }finally{
     globalThis.fetch=originalFetch;
   }
@@ -44,5 +44,5 @@ test('non-JavaScript languages keep their Piston identifier and source unchanged
 
 test('the browser runner no longer dynamically evaluates user JavaScript',async()=>{
   const source=await readFile(new URL('./src/services/runner.js',import.meta.url),'utf8');
-  assert.doesNotMatch(source,/new Function|new Worker|eval\\(/);
+  assert.doesNotMatch(source,/new Function|new Worker|eval\(/);
 });
