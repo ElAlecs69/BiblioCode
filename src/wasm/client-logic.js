@@ -89,6 +89,7 @@ const {
   league_catalog_json,
   league_standing_json,
   league_cycle_json,
+  merge_league_settlement_json,
   league_result_presentation_json,
   monthly_challenges_catalog_json,
   shop_catalog_json,
@@ -479,6 +480,26 @@ function normalizeApiResponseFallback(input={}) {
       extra
     }
   };
+}
+
+function mergeLeagueSettlementFallback({state={},response={}}={}) {
+  const merged={...state};
+  const cycleId=response.cycle?.id;
+  const sameCycle=merged.cy===cycleId;
+  merged.lg=response.level;
+  merged.cy=cycleId;
+  merged.wk=sameCycle
+    ?Math.max(Number(merged.wk)||0,Number(response.cycleXp)||0)
+    :response.cycleXp;
+  const fresh=!!response.result&&(!merged.lres||merged.lres.cycle!==response.result.cycle);
+  if(fresh)merged.lres=response.result;
+  return {state:merged,fresh};
+}
+
+export function mergeLeagueSettlement(input) {
+  return typeof merge_league_settlement_json==='function'
+    ?callJson(merge_league_settlement_json,input)
+    :mergeLeagueSettlementFallback(input);
 }
 
 export function leagueCycle(input={}) {
