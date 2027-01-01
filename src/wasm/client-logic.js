@@ -163,6 +163,7 @@ const {
   game_sprite_draw_json,
   intro_draw_json,
   pixel_draw_json,
+  game_timers_json,
   render_game_stage_json,
   render_game_controls_json,
   game_fx_burst_json,
@@ -963,6 +964,10 @@ export function introDraw(input) {
 
 export function pixelDraw(input) {
   return callJson(pixel_draw_json,input);
+}
+
+export function gameTimers(input) {
+  return callJson(game_timers_json,input);
 }
 
 export function renderGameStage(input) {

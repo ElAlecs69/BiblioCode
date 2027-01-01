@@ -1,5 +1,5 @@
 // Utilidades compartidas del modo aventura: partículas, entrada (teclado + botones táctiles) y bucle de juego.
-import {gameClamp,gameFxBurst,gameFxStep} from '../wasm/client-logic.js';
+import {gameClamp,gameFxBurst,gameFxStep,gameTimers} from '../wasm/client-logic.js';
 
 export class Fx{
   constructor(){this.a=[]}
@@ -36,5 +36,28 @@ export function loop(fn,paused=()=>false){
   raf=requestAnimationFrame(f);return()=>{on=false;cancelAnimationFrame(raf)};
 }
 // Temporizador por tiempo de juego (se detiene con la pausa).
-export const timers=()=>{let q=[],now=0;return{at(sec,fn){q.push({t:now+sec,fn})},tick(t){now=t;const d=q.filter(x=>x.t<=t);q=q.filter(x=>x.t>t);d.forEach(x=>x.fn())},clear(){q=[]}}};
+export const timers=()=>{
+  let state={now:0,nextId:0,items:[]};
+  const callbacks=new Map();
+  return {
+    at(seconds,fn){
+      const result=gameTimers({action:'at',state,seconds});
+      state=result.state;
+      callbacks.set(result.id,fn);
+    },
+    tick(time){
+      const result=gameTimers({action:'tick',state,now:time});
+      state=result.state;
+      result.due.forEach(id=>{
+        const callback=callbacks.get(id);
+        callbacks.delete(id);
+        callback?.();
+      });
+    },
+    clear(){
+      state=gameTimers({action:'clear',state}).state;
+      callbacks.clear();
+    }
+  };
+};
 export {gameClamp as clamp};

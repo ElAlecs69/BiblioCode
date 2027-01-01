@@ -4699,6 +4699,51 @@ fn iso_hex(value: &str) -> Value {
 
 pub fn iso_helpers(input: &Value) -> Value {
     match input.get("operation").and_then(Value::as_str).unwrap_or_default() {
+        "box" => {
+            let x=number(input.get("x"));
+            let y=number(input.get("y"));
+            let width=input.get("a").map(|value|number(Some(value)) as i32).unwrap_or(0);
+            let height=number(input.get("h"));
+            let color=input.get("color").unwrap_or(&Value::Null);
+            let ambient=input.get("ambient").unwrap_or(&Value::Null);
+            let channel=|index:usize,factor:f64| {
+                let source=color.get(index).map(|v|number(Some(v))).unwrap_or(f64::NAN);
+                let multiplier=ambient.get(index).map(|v|number(Some(v))).unwrap_or(f64::NAN);
+                js_to_i32(source*factor*multiplier)
+            };
+            let css=|factor:f64|format!("rgb({},{},{})",channel(0,factor),channel(1,factor),channel(2,factor));
+            let half=width>>1;
+            let mut commands=Vec::new();
+            if height>0.0 {
+                let left_color=css(0.8);
+                for index in 0..width {
+                    commands.push(json!({
+                        "x":x-f64::from(width)+f64::from(index),
+                        "y":y-height+f64::from(index>>1),
+                        "w":1.0,"h":height,"color":left_color
+                    }));
+                }
+                let right_color=css(0.62);
+                for index in 0..width {
+                    commands.push(json!({
+                        "x":x+f64::from(index),
+                        "y":y-height+f64::from(half-((index+1)>>1)),
+                        "w":1.0,"h":height,"color":right_color
+                    }));
+                }
+            }
+            let top_color=css(1.0);
+            for offset in -half..=half {
+                let span=width-2*offset.abs();
+                commands.push(json!({
+                    "x":x-f64::from(span),
+                    "y":y-height+f64::from(offset),
+                    "w":f64::from(2*span),
+                    "h":1.0,"color":top_color
+                }));
+            }
+            Value::Array(commands)
+        },
         "random" => {
             let a = number(input.get("a"));
             let b = input.get("b").map(|value| number(Some(value))).unwrap_or(0.0);
@@ -4723,6 +4768,47 @@ pub fn iso_helpers(input: &Value) -> Value {
     }
 }
 
+
+
+pub fn game_timers(input: &Value) -> Value {
+    let action=input.get("action").and_then(Value::as_str).unwrap_or_default();
+    let state=input.get("state").unwrap_or(&Value::Null);
+    let now=state.get("now").map(|value|number(Some(value))).unwrap_or(0.0);
+    let next_id=state.get("nextId").and_then(Value::as_u64).unwrap_or(0);
+    let items=state.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    match action {
+        "at" => {
+            let seconds=input.get("seconds").map(|value|number(Some(value))).unwrap_or(0.0);
+            let id=next_id;
+            let mut updated=items;
+            updated.push(json!({"id":id,"t":now+seconds}));
+            json!({
+                "state":{"now":now,"nextId":id+1,"items":updated},
+                "id":id
+            })
+        }
+        "tick" => {
+            let next_now=input.get("now").map(|value|number(Some(value))).unwrap_or(now);
+            let mut due=Vec::new();
+            let mut pending=Vec::new();
+            for item in items {
+                if item.get("t").map(|value|number(Some(value))).unwrap_or(f64::INFINITY)<=next_now {
+                    due.push(item.get("id").cloned().unwrap_or(Value::Null));
+                } else {
+                    pending.push(item);
+                }
+            }
+            json!({
+                "state":{"now":next_now,"nextId":next_id,"items":pending},
+                "due":due
+            })
+        }
+        "clear" => json!({
+            "state":{"now":now,"nextId":next_id,"items":[]}
+        }),
+        _ => json!({"state":{"now":now,"nextId":next_id,"items":items},"due":[]})
+    }
+}
 
 fn sprite_string<'a>(input: &'a Value, key: &str, fallback: &'a str) -> &'a str {
     input.get(key).and_then(Value::as_str).unwrap_or(fallback)
@@ -12788,6 +12874,13 @@ pub unsafe extern "C" fn pixel_draw_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn game_timers_json(pointer: u32, length: u32) -> u64 {
+    output_json(&game_timers(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_stage(&input_json(pointer, length)))
 }
@@ -13026,7 +13119,7 @@ mod tests {
         daily_challenge_ids, daily_quests, days_until_recall, due_topics, ensure_battle_pass,
         evaluate_achievements, filter_achievements, fresh_theory_card, gain_gems, gain_xp,
         game_clamp, game_fx_burst, game_fx_step, initialize_local_state, interleave_challenges,
-        game_sprite_draw, intro_draw, iso_helpers, pixel_draw, iso_mix_component, iso_smoothstep, league_catalog, league_cycle, league_result_presentation,
+        game_sprite_draw, game_timers, intro_draw, iso_helpers, pixel_draw, iso_mix_component, iso_smoothstep, league_catalog, league_cycle, league_result_presentation,
         league_standing, lesson_models, lesson_statistics, local_study_plan, matches_code_output,
         migrate_xp_history, monthly_challenges_catalog, next_half_life, normalize_answer,
         normalize_code_output, normalize_profile_save, path_stage_view, person_sprite,
@@ -13070,6 +13163,39 @@ mod tests {
 
 
 
+
+
+    #[test]
+    fn renders_isometric_box_faces_and_tracks_game_timers_in_rust() {
+        let commands=iso_helpers(&json!({
+            "operation":"box","x":10,"y":20,"a":8,"h":3,
+            "color":[100,150,200],"ambient":[1,1,1]
+        }));
+        assert_eq!(commands.as_array().unwrap().len(),25);
+        assert_eq!(commands[0],json!({"x":2.0,"y":17.0,"w":1.0,"h":3.0,"color":"rgb(80,120,160)"}));
+        assert_eq!(commands[8],json!({"x":10.0,"y":21.0,"w":1.0,"h":3.0,"color":"rgb(62,93,124)"}));
+        assert_eq!(commands[16],json!({"x":10.0,"y":13.0,"w":0.0,"h":1.0,"color":"rgb(100,150,200)"}));
+
+        let mut state=json!({"now":0,"nextId":0,"items":[]});
+        let first=game_timers(&json!({"action":"at","state":state,"seconds":2}));
+        state=first["state"].clone();
+        assert_eq!(first["id"],0);
+        let second=game_timers(&json!({"action":"at","state":state,"seconds":1}));
+        state=second["state"].clone();
+        assert_eq!(second["id"],1);
+        let early=game_timers(&json!({"action":"tick","state":state,"now":0.5}));
+        state=early["state"].clone();
+        assert_eq!(early["due"],json!([]));
+        let due_second=game_timers(&json!({"action":"tick","state":state,"now":1}));
+        state=due_second["state"].clone();
+        assert_eq!(due_second["due"],json!([1]));
+        let due_first=game_timers(&json!({"action":"tick","state":state,"now":2}));
+        state=due_first["state"].clone();
+        assert_eq!(due_first["due"],json!([0]));
+        let cleared=game_timers(&json!({"action":"clear","state":state}));
+        assert_eq!(cleared["state"]["items"],json!([]));
+        assert_eq!(cleared["state"]["now"],2.0);
+    }
 
     #[test]
     fn generates_pixel_art_geometry_and_sprite_cells_in_rust() {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
 import {gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
-import {mix,sm} from './src/world/iso.js';
+import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
 import {renderXpPanel} from './src/wasm/client-logic.js';
@@ -14,7 +14,7 @@ import {rnd,hex,palette} from './src/world/iso.js';
 import {sky as introSky,land as introLand} from './src/features/intro/kit.js';
 import {rnd as pixelRnd,rect as pixelRect,disc as pixelDisc,bands as pixelBands,sprite as pixelSprite} from './src/pixel/draw.js';
 import {introDraw} from './src/wasm/client-logic.js';
-import {clamp} from './src/game/kit.js';
+import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
 import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
@@ -932,4 +932,30 @@ test('pixel-art random samples, rectangles, discs, bands and sprite cells are ge
   canvas.fills=[];
   pixelSprite(canvas,['ab','.b'],{a:'red',b:'blue'},4,5);
   assert.deepEqual(canvas.fills,[[4,5,1,1,'red'],[5,5,1,1,'blue'],[5,6,1,1,'blue']]);
+});
+
+
+test('Rust computes isometric box faces while JS only paints them to Canvas',()=>{
+  const canvas={fillStyle:'',fills:[],fillRect(x,y,w,h){this.fills.push([x,y,w,h,this.fillStyle])}};
+  isoBox(canvas,10,20,8,3,[100,150,200],[1,1,1]);
+  assert.equal(canvas.fills.length,25);
+  assert.deepEqual(canvas.fills[0],[2,17,1,3,'rgb(80,120,160)']);
+  assert.deepEqual(canvas.fills[8],[10,21,1,3,'rgb(62,93,124)']);
+  assert.deepEqual(canvas.fills[16],[10,13,0,1,'rgb(100,150,200)']);
+});
+
+test('game timer queue ordering, due filtering and clearing are managed by Rust',()=>{
+  const scheduler=gameTimersAdapter(),events=[];
+  scheduler.at(2,()=>events.push('first'));
+  scheduler.at(1,()=>events.push('second'));
+  scheduler.tick(.5);
+  assert.deepEqual(events,[]);
+  scheduler.tick(1);
+  assert.deepEqual(events,['second']);
+  scheduler.tick(2);
+  assert.deepEqual(events,['second','first']);
+  scheduler.at(10,()=>events.push('late'));
+  scheduler.clear();
+  scheduler.tick(20);
+  assert.deepEqual(events,['second','first']);
 });
