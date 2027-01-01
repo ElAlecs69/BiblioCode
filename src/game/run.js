@@ -6,9 +6,9 @@ import {confetti,floatText} from '../ui/effects.js';
 import {makeScene,W,H,LANE} from './scene.js';
 import {drawHero,drawEnemy,drawTrophy,bang} from './sprites.js';
 import {buildStage,panel} from './ui.js';
-import {Fx,input,loop,timers,clamp} from './kit.js';
+import {Fx,input,loop,timers} from './kit.js';
 import {music} from '../core/music.js';
-import {renderGameControls} from '../wasm/client-logic.js';
+import {advanceRunState,renderGameControls} from '../wasm/client-logic.js';
 
 export function mountRun(root,ctl){
   const ui=buildStage(root,{unit:ctl.unit}),g=ui.cv.getContext('2d');g.imageSmoothingEnabled=false;
@@ -50,22 +50,21 @@ export function mountRun(root,ctl){
     ui.banner('¡Trofeo conseguido!','Lección completada',2000);tm.at(2.1,()=>ctl.win())};
 
   function update(dt){
-    tm.tick(t);fx.step(dt);if(hero.jz>0){hero.jv-=260*dt;hero.jz+=hero.jv*dt;if(hero.jz<=0){hero.jz=0;hero.jv=0;fx.burst(hero.x,LANE-1,5,['#e8d9b0','#fff'],18,8)}}
-    hero.flash=Math.max(0,hero.flash-dt);red=Math.max(0,red-dt*1.6);
-    if(hero.until&&t>=hero.until){hero.until=0;hero.pose='idle'}
-    if(hero.pose==='atk')hero.atk=clamp((t-hero.t0)/.45,0,1);
-    const e=en[idx];
-    if(mode==='walk'){
-      const v=inp.s.r-inp.s.l;
-      if(v){hero.dir=v>0?1:-1;hero.x=Math.max(14,hero.x+v*58*dt);hero.ft+=dt*9;hero.fr=Math.floor(hero.ft)%4;if(!hero.until)hero.pose='walk';if(!moved){moved=true;ui.hint('')}}
-      else if(!hero.until)hero.pose='idle';
-      if(e&&hero.x>=e.x-STOP){hero.x=e.x-STOP;hero.dir=1;startAsk()}
-      else if(!e&&hero.x>=trophyX-8){hero.x=trophyX-8;startWin()}
-    }else if(mode==='ask'||mode==='bad'||mode==='good'){
-      hero.dir=1;if(e&&hero.x<e.x-STOP)hero.x=Math.min(e.x-STOP,hero.x+90*dt);
-    }
-    en.forEach(x=>{if(x.st==='dead'&&x.p<1)x.p+=dt/.7;x.lunge=(t-x.lt<.5)?Math.sin((t-x.lt)/.5*Math.PI)*13:0});
-    cam+=(clamp(hero.x-70,0,trophyX+60-W)-cam)*Math.min(1,dt*8);
+    tm.tick(t);fx.step(dt);
+    const transition=advanceRunState({
+      hero,
+      enemies:en.map(({x,st,p,lunge,lt})=>({x,st,p,lunge,lt})),
+      idx,mode,cam,red,moved,t,dt,
+      left:inp.s.l,right:inp.s.r,
+      trophyX,width:W,stop:STOP
+    });
+    Object.assign(hero,transition.hero);
+    transition.enemies.forEach((state,index)=>Object.assign(en[index],state));
+    mode=transition.mode;cam=transition.cam;red=transition.red;moved=transition.moved;
+    if(transition.landed)fx.burst(hero.x,LANE-1,5,['#e8d9b0','#fff'],18,8);
+    if(transition.justMoved)ui.hint('');
+    if(transition.ask)startAsk();
+    else if(transition.win)startWin();
   }
   function draw(){
     const c=Math.round(cam);sc.draw(g,c,t);

@@ -5435,6 +5435,229 @@ pub fn game_fx_step(input: &Value) -> Value {
     json!(particles)
 }
 
+
+pub fn advance_run_state(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut enemies = input.get("enemies").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("walk").to_owned();
+    let idx = input.get("idx").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let mut camera = field_number(input, "cam");
+    let mut red = field_number(input, "red");
+    let mut moved = input.get("moved").is_some_and(truthy);
+    let mut just_moved = false;
+    let mut landed = false;
+    let mut ask = false;
+    let mut win = false;
+
+    let hero_x = field_number(&hero, "x");
+    let hero_dir = field_number(&hero, "dir");
+    let hero_pose = hero.get("pose").and_then(Value::as_str).unwrap_or("idle").to_owned();
+    let hero_until = field_number(&hero, "until");
+    let hero_t0 = field_number(&hero, "t0");
+    let hero_flash = field_number(&hero, "flash");
+    let hero_jz = field_number(&hero, "jz");
+    let hero_jv = field_number(&hero, "jv");
+    let mut next_x = hero_x;
+    let mut next_dir = hero_dir;
+    let mut next_pose = hero_pose;
+    let mut next_until = hero_until;
+    let mut next_flash = hero_flash;
+    let mut next_jz = hero_jz;
+    let mut next_jv = hero_jv;
+
+    if next_jz > 0.0 {
+        next_jv -= 260.0 * dt;
+        next_jz += next_jv * dt;
+        if next_jz <= 0.0 {
+            next_jz = 0.0;
+            next_jv = 0.0;
+            landed = true;
+        }
+    }
+    next_flash = js_max(0.0, next_flash - dt);
+    red = js_max(0.0, red - dt * 1.6);
+    if next_until != 0.0 && time >= next_until {
+        next_until = 0.0;
+        next_pose = "idle".to_owned();
+    }
+    if next_pose == "atk" {
+        let attack = clamp((time - hero_t0) / 0.45, 0.0, 1.0);
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("atk".to_owned(), json!(attack));
+        }
+    }
+
+    let enemy_x = enemies.get(idx).map(|enemy| field_number(enemy, "x"));
+    if mode == "walk" {
+        let velocity = field_number(input, "right") - field_number(input, "left");
+        if velocity != 0.0 {
+            next_dir = if velocity > 0.0 { 1.0 } else { -1.0 };
+            next_x = js_max(14.0, next_x + velocity * 58.0 * dt);
+            let foot_time = field_number(&hero, "ft") + dt * 9.0;
+            let frame = foot_time.floor().rem_euclid(4.0) as u64;
+            if next_until == 0.0 {
+                next_pose = "walk".to_owned();
+            }
+            if !moved {
+                moved = true;
+                just_moved = true;
+            }
+            if let Some(object) = hero.as_object_mut() {
+                object.insert("ft".to_owned(), json!(foot_time));
+                object.insert("fr".to_owned(), json!(frame));
+            }
+        } else if next_until == 0.0 {
+            next_pose = "idle".to_owned();
+        }
+
+        if let Some(target_x) = enemy_x {
+            let stop = field_number(input, "stop");
+            if next_x >= target_x - stop {
+                next_x = target_x - stop;
+                next_dir = 1.0;
+                mode = "ask".to_owned();
+                ask = true;
+                if let Some(enemy) = enemies.get_mut(idx).and_then(Value::as_object_mut) {
+                    enemy.insert("st".to_owned(), json!("ask"));
+                }
+            }
+        } else {
+            let trophy_x = field_number(input, "trophyX");
+            if next_x >= trophy_x - 8.0 {
+                next_x = trophy_x - 8.0;
+                mode = "win".to_owned();
+                win = true;
+            }
+        }
+    } else if matches!(mode.as_str(), "ask" | "bad" | "good") {
+        next_dir = 1.0;
+        if let Some(target_x) = enemy_x {
+            let stop = field_number(input, "stop");
+            if next_x < target_x - stop {
+                next_x = js_min(target_x - stop, next_x + 90.0 * dt);
+            }
+        }
+    }
+
+    for enemy in &mut enemies {
+        let state = enemy.get("st").and_then(Value::as_str).unwrap_or("");
+        let mut progress = field_number(enemy, "p");
+        if state == "dead" && progress < 1.0 {
+            progress += dt / 0.7;
+        }
+        let last_hit = field_number(enemy, "lt");
+        let elapsed = time - last_hit;
+        let lunge = if elapsed < 0.5 {
+            (elapsed / 0.5 * std::f64::consts::PI).sin() * 13.0
+        } else {
+            0.0
+        };
+        if let Some(object) = enemy.as_object_mut() {
+            object.insert("p".to_owned(), json!(progress));
+            object.insert("lunge".to_owned(), json!(lunge));
+        }
+    }
+
+    let trophy_x = field_number(input, "trophyX");
+    let width = input.get("width").map(|value| number(Some(value))).unwrap_or(192.0);
+    let max_camera = trophy_x + 60.0 - width;
+    let target_camera = clamp(next_x - 70.0, 0.0, max_camera);
+    camera += (target_camera - camera) * js_min(1.0, dt * 8.0);
+
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("x".to_owned(), json!(next_x));
+        object.insert("dir".to_owned(), json!(next_dir));
+        object.insert("pose".to_owned(), json!(next_pose));
+        object.insert("until".to_owned(), json!(next_until));
+        object.insert("flash".to_owned(), json!(next_flash));
+        object.insert("jz".to_owned(), json!(next_jz));
+        object.insert("jv".to_owned(), json!(next_jv));
+    }
+
+    json!({
+        "hero":hero,"enemies":enemies,"mode":mode,"cam":camera,"red":red,"moved":moved,
+        "justMoved":just_moved,"landed":landed,"ask":ask,"win":win
+    })
+}
+
+#[cfg(test)]
+mod run_state_tests {
+    use super::advance_run_state;
+    use serde_json::json;
+
+    fn hero(x: f64) -> serde_json::Value {
+        json!({
+            "x":x,"dir":1,"fr":0,"ft":0,"pose":"idle","until":0,"t0":0,
+            "flash":0,"atk":0,"jz":0,"jv":0
+        })
+    }
+
+    #[test]
+    fn walking_updates_hero_animation_camera_and_first_movement_event() {
+        let result = advance_run_state(&json!({
+            "hero":hero(90),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
+            "idx":0,"mode":"walk","cam":0,"red":0,"t":0.05,"dt":0.05,
+            "left":0,"right":1,"moved":false,"trophyX":490,"width":192,"stop":36
+        }));
+        assert_eq!(result["hero"]["x"].as_f64(),Some(92.9));
+        assert_eq!(result["hero"]["dir"],1);
+        assert_eq!(result["hero"]["pose"],"walk");
+        assert_eq!(result["hero"]["ft"].as_f64(),Some(0.45));
+        assert_eq!(result["moved"],true);
+        assert_eq!(result["justMoved"],true);
+        assert!(result["cam"].as_f64().unwrap() > 0.0);
+        assert_eq!(result["ask"],false);
+    }
+
+    #[test]
+    fn reaching_an_enemy_stops_hero_and_enters_question_mode() {
+        let result = advance_run_state(&json!({
+            "hero":hero(174),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
+            "idx":0,"mode":"walk","cam":0,"red":0,"t":1,"dt":0.016,
+            "left":0,"right":0,"moved":true,"trophyX":490,"width":192,"stop":36
+        }));
+        assert_eq!(result["hero"]["x"],174.0);
+        assert_eq!(result["mode"],"ask");
+        assert_eq!(result["ask"],true);
+        assert_eq!(result["enemies"][0]["st"],"ask");
+    }
+
+    #[test]
+    fn reaching_the_trophy_ends_the_walk_and_triggers_win_once() {
+        let result = advance_run_state(&json!({
+            "hero":hero(350),"enemies":[],
+            "idx":0,"mode":"walk","cam":0,"red":0,"t":1,"dt":0.016,
+            "left":0,"right":0,"moved":true,"trophyX":358,"width":192,"stop":36
+        }));
+        assert_eq!(result["hero"]["x"],350.0);
+        assert_eq!(result["mode"],"win");
+        assert_eq!(result["win"],true);
+    }
+
+    #[test]
+    fn updating_enemy_death_lunge_jump_landing_and_flash_remains_deterministic() {
+        let mut state = hero(26);
+        state["jz"] = json!(0.01);
+        state["jv"] = json!(-10.0);
+        state["flash"] = json!(0.3);
+        let result = advance_run_state(&json!({
+            "hero":state,
+            "enemies":[{"x":210,"st":"dead","p":0.2,"lunge":0,"lt":0.75}],
+            "idx":0,"mode":"ask","cam":0,"red":0.5,"t":1.0,"dt":0.1,
+            "left":0,"right":0,"moved":true,"trophyX":490,"width":192,"stop":36
+        }));
+        assert_eq!(result["landed"],true);
+        assert_eq!(result["hero"]["jz"],0.0);
+        assert_eq!(result["hero"]["flash"],0.2);
+        assert_eq!(result["red"],0.34);
+        assert!(result["enemies"][0]["p"].as_f64().unwrap() > 0.34);
+        assert!((result["enemies"][0]["lunge"].as_f64().unwrap() - 13.0).abs() < 1e-9);
+    }
+}
+
+
 fn person_color(color: &Value, light: f64, ambient: &Value) -> String {
     let channels = (0..3)
         .map(|index| {
@@ -13401,6 +13624,13 @@ pub unsafe extern "C" fn game_fx_burst_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn game_fx_step_json(pointer: u32, length: u32) -> u64 {
     output_json(&game_fx_step(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_run_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_run_state(&input_json(pointer, length)))
 }
 
 #[no_mangle]

@@ -172,6 +172,7 @@ const {
   render_game_controls_json,
   game_fx_burst_json,
   game_fx_step_json,
+  advance_run_state_json,
   person_sprite_json,
   sky_gradient_json,
   sprite_enemy_box_json,
@@ -1006,6 +1007,10 @@ export function gameFxBurst(input) {
 
 export function gameFxStep(particles, dt) {
   return callJson(game_fx_step_json, {particles, dt});
+}
+
+export function advanceRunState(input) {
+  return callJson(advance_run_state_json, input);
 }
 
 export function personSprite(input) {

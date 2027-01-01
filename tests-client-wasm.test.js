@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1115,4 +1115,57 @@ test('Rust selects the next lesson exercise while preserving unit priority and b
     randomSeed:0
   });
   assert.equal(none,null);
+});
+
+
+test('Rust advances the adventure run state for movement, encounter, victory and enemy animation',()=>{
+  const hero=x=>({
+    x,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,
+    flash:0,atk:0,jz:0,jv:0
+  });
+  const walking=advanceRunState({
+    hero:hero(90),
+    enemies:[{x:210,st:'idle',p:0,lunge:0,lt:-9}],
+    idx:0,mode:'walk',cam:0,red:0,t:.05,dt:.05,
+    left:0,right:1,moved:false,trophyX:490,width:192,stop:36
+  });
+  assert.equal(walking.hero.x,92.9);
+  assert.equal(walking.hero.pose,'walk');
+  assert.equal(walking.hero.ft,.45);
+  assert.equal(walking.moved,true);
+  assert.equal(walking.justMoved,true);
+  assert.ok(walking.cam>0);
+  assert.equal(walking.ask,false);
+
+  const encounter=advanceRunState({
+    hero:hero(174),
+    enemies:[{x:210,st:'idle',p:0,lunge:0,lt:-9}],
+    idx:0,mode:'walk',cam:0,red:0,t:1,dt:.016,
+    left:0,right:0,moved:true,trophyX:490,width:192,stop:36
+  });
+  assert.equal(encounter.mode,'ask');
+  assert.equal(encounter.ask,true);
+  assert.equal(encounter.enemies[0].st,'ask');
+
+  const victory=advanceRunState({
+    hero:hero(350),enemies:[],
+    idx:0,mode:'walk',cam:0,red:0,t:1,dt:.016,
+    left:0,right:0,moved:true,trophyX:358,width:192,stop:36
+  });
+  assert.equal(victory.mode,'win');
+  assert.equal(victory.win,true);
+
+  const falling=hero(26);
+  falling.jz=.01;falling.jv=-10;falling.flash=.3;
+  const animation=advanceRunState({
+    hero:falling,enemies:[{x:210,st:'dead',p:.2,lunge:0,lt:.75}],
+    idx:0,mode:'ask',cam:0,red:.5,t:1,dt:.1,
+    left:0,right:0,moved:true,trophyX:490,width:192,stop:36
+  });
+  assert.equal(animation.landed,true);
+  assert.equal(animation.hero.jz,0);
+  assert.ok(Math.abs(animation.hero.flash-.2)<1e-12);
+  assert.ok(Math.abs(animation.red-.34)<1e-12);
+  assert.ok(animation.enemies[0].p>.34);
+  assert.ok(Math.abs(animation.enemies[0].lunge-13)<1e-9);
 });
