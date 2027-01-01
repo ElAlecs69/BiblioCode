@@ -49,6 +49,7 @@ const {
   is_guest_session_json,
   session_store_key_json,
   google_client_session_json,
+  normalize_api_response_json,
   coach_facts_json,
   local_study_plan_json,
   rollover_state_json,
@@ -457,6 +458,28 @@ export function googleClientSession(input) {
     pic:user.picture,
     provider:'google'
   };
+}
+
+function normalizeApiResponseFallback(input={}) {
+  const status=Number(input.status)||0;
+  if(input.ok)return {ok:true,data:input.body??null,unauthorized:false};
+  const extra=input.body?.error&&typeof input.body.error==='object'?input.body.error:{};
+  return {
+    ok:false,
+    unauthorized:status===401&&!input.quiet401,
+    error:{
+      status,
+      code:extra.code||'error',
+      message:extra.message||`Error ${status}`,
+      extra
+    }
+  };
+}
+
+export function normalizeApiResponse(input) {
+  return typeof normalize_api_response_json==='function'
+    ?callJson(normalize_api_response_json,input)
+    :normalizeApiResponseFallback(input);
 }
 
 export function initializeLocalState(serialized, now) {
