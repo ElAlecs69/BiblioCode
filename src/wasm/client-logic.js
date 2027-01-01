@@ -50,6 +50,10 @@ const {
   session_store_key_json,
   google_client_session_json,
   normalize_api_response_json,
+  syncable_account_state_json,
+  should_adopt_server_state_json,
+  sanitize_guest_xp_history_json,
+  merge_conflict_state_json,
   coach_facts_json,
   local_study_plan_json,
   rollover_state_json,
@@ -480,6 +484,63 @@ export function normalizeApiResponse(input) {
   return typeof normalize_api_response_json==='function'
     ?callJson(normalize_api_response_json,input)
     :normalizeApiResponseFallback(input);
+}
+
+function syncableAccountStateFallback({state={}}={}) {
+  const output={...state};
+  for(const key of ['me','since','lg','cy','lres','fr','bl','rp','cl','myclan'])delete output[key];
+  if(output.learning?.events)output.learning={...output.learning,events:output.learning.events.slice(-300)};
+  return output;
+}
+
+function shouldAdoptServerStateFallback({server={},local=null,localVersion=0}={}) {
+  return !!server.data&&(!local||(server.version>localVersion&&(server.data.xp||0)>=(local.xp||0)));
+}
+
+function sanitizeGuestXpHistoryFallback({history={}}={}) {
+  const out={};
+  for(const [day,amount] of Object.entries(history||{})){
+    if(/^\d{4}-\d{2}-\d{2}$/.test(day)&&amount>0)out[day]=Math.min(4000,Math.floor(amount));
+  }
+  return out;
+}
+
+function mergeConflictStateFallback({local={},serverData={}}={}) {
+  return {
+    ...local,
+    ...serverData,
+    me:local.me,
+    since:local.since,
+    lg:local.lg,
+    cy:local.cy,
+    wk:local.wk,
+    fr:local.fr,
+    bl:local.bl
+  };
+}
+
+export function syncableAccountState(input) {
+  return typeof syncable_account_state_json==='function'
+    ?callJson(syncable_account_state_json,input)
+    :syncableAccountStateFallback(input);
+}
+
+export function shouldAdoptServerState(input) {
+  return typeof should_adopt_server_state_json==='function'
+    ?callJson(should_adopt_server_state_json,input)
+    :shouldAdoptServerStateFallback(input);
+}
+
+export function sanitizeGuestXpHistory(input) {
+  return typeof sanitize_guest_xp_history_json==='function'
+    ?callJson(sanitize_guest_xp_history_json,input)
+    :sanitizeGuestXpHistoryFallback(input);
+}
+
+export function mergeConflictState(input) {
+  return typeof merge_conflict_state_json==='function'
+    ?callJson(merge_conflict_state_json,input)
+    :mergeConflictStateFallback(input);
 }
 
 export function initializeLocalState(serialized, now) {
