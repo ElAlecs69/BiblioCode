@@ -4659,7 +4659,7 @@ mod mark_lessons_tests {
             "lessonScore":10
         }));
         assert_eq!(result["completed"],0);
-        assert_eq!(result["score"],100);
+        assert_eq!(result["score"],100.0);
     }
 }
 
