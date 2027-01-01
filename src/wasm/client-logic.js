@@ -603,6 +603,19 @@ function lessonCountersFallback(input) {
   return {state,result:null,changed:true};
 }
 
+function lessonActivityFallback(input) {
+  const state={...(input.state||{})};
+  const activity={...(state.act||{}),[input.today]:1};
+  const keys=Array.isArray(input.activityKeys)?[...input.activityKeys]:Object.keys(state.act||{});
+  if(!keys.includes(input.today))keys.push(input.today);
+  if(keys.length>60)delete activity[keys[0]];
+  state.act=activity;
+  const weekly={...(state.wr||{})};
+  weekly[input.weekId]=Math.min(weekly[input.weekId]??99,input.rank);
+  state.wr=weekly;
+  return {state,result:null,changed:true};
+}
+
 function lessonCalendarFallback(input) {
   const state={...(input.state||{})};
   const counters={...(state.c||{})};
@@ -637,6 +650,7 @@ export function trackProgress(input) {
   const result=callJson(track_progress_json,input);
   if(result.error&&input.action==='lesson_counters')return lessonCountersFallback(input);
   if(result.error&&input.action==='lesson_calendar')return lessonCalendarFallback(input);
+  if(result.error&&input.action==='lesson_activity')return lessonActivityFallback(input);
   if(result.error)throw new Error(`Unknown Rust progress action: ${input.action}`);
   return result;
 }
