@@ -9,9 +9,9 @@ export async function api(method,path,body,opts={}){
   let r;
   try{r=await fetch(base()+path,{method,credentials:'include',keepalive:!!opts.keepalive,headers:body!==undefined?{'Content-Type':'application/json'}:{},body:body!==undefined?JSON.stringify(body):undefined})}
   catch{throw new ApiError(0,'network','No hay conexión con el servidor.')}
-  const body=await r.json().catch(()=>null);
+  const responseBody=await r.json().catch(()=>null);
   const decoded=normalizeApiResponse({
-    status:r.status,ok:r.ok,body,quiet401:!!opts.quiet401
+    status:r.status,ok:r.ok,body:responseBody,quiet401:!!opts.quiet401
   });
   if(!decoded.ok){
     if(decoded.unauthorized)window.dispatchEvent(new CustomEvent('bc:unauthorized'));
