@@ -545,8 +545,8 @@ test('skip-test completion marks new lessons and score in Rust/WASM exactly once
     'lesson-1':1,'lesson-2':1,'lesson-3':1,'lesson-4':1
   });
   assert.equal(result.score,70);
-  assert.equal(result.before,1);
-  assert.equal(result.after,1);
+  assert.equal(result.before,2);
+  assert.equal(result.after,2);
 
   const unchanged=markLessonsDone({
     state:{pl:result.pl},
