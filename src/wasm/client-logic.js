@@ -31,6 +31,7 @@ const {
   compose_session_json,
   apply_learning_event_json,
   build_learning_event_json,
+  append_learning_event_json,
   trim_learning_history_json,
   rebuild_learning_rollups_json,
   lesson_statistics_json,
@@ -310,6 +311,11 @@ export function composeSession(input) {
 
 export function applyLearningEvent(input) {
   return callJson(apply_learning_event_json, input);
+}
+
+export function appendLearningEventState(input={}) {
+  if(typeof append_learning_event_json!=='function')return null;
+  return callJson(append_learning_event_json,input);
 }
 
 export function buildLearningEvent(input) {
