@@ -11650,14 +11650,14 @@ mod tests {
             "dailyLessons":4,
             "state":{"s":2,"bs":3,"cw":"old-week","cm":"2026-12","c":{}}
         }));
-        assert_eq!(first["state"]["s"], 3);
-        assert_eq!(first["state"]["bs"], 3);
+        assert_eq!(first["state"]["s"], 3.0);
+        assert_eq!(first["state"]["bs"], 3.0);
         assert_eq!(first["state"]["last"], "Thu Jan 01 2027");
-        assert_eq!(first["state"]["c"]["back7"], 1);
-        assert_eq!(first["state"]["c"]["back30"], 1);
-        assert_eq!(first["state"]["c"]["days"], 1);
-        assert_eq!(first["state"]["c"]["wkc"], 1);
-        assert_eq!(first["state"]["c"]["mo"], 1);
+        assert_eq!(first["state"]["c"]["back7"], 1.0);
+        assert_eq!(first["state"]["c"]["back30"], 1.0);
+        assert_eq!(first["state"]["c"]["days"], 1.0);
+        assert_eq!(first["state"]["c"]["wkc"], 1.0);
+        assert_eq!(first["state"]["c"]["mo"], 1.0);
         assert_eq!(first["state"]["c"]["bd"], 120.0);
         assert_eq!(first["state"]["c"]["bw"], 45.0);
         assert_eq!(first["state"]["c"]["bl"], 4.0);
@@ -11674,12 +11674,12 @@ mod tests {
             "dailyLessons":2,
             "state":first["state"]
         }));
-        assert_eq!(same_period["state"]["s"], 3);
+        assert_eq!(same_period["state"]["s"], 3.0);
         assert_eq!(same_period["state"]["last"], "Thu Jan 01 2027");
-        assert_eq!(same_period["state"]["c"]["days"], 1);
+        assert_eq!(same_period["state"]["c"]["days"], 1.0);
         assert_eq!(same_period["state"]["c"]["wknd"], Value::Null);
-        assert_eq!(same_period["state"]["c"]["wkc"], 1);
-        assert_eq!(same_period["state"]["c"]["mo"], 1);
+        assert_eq!(same_period["state"]["c"]["wkc"], 1.0);
+        assert_eq!(same_period["state"]["c"]["mo"], 1.0);
         assert_eq!(same_period["state"]["c"]["bd"], 120.0);
         assert_eq!(same_period["state"]["c"]["bw"], 45.0);
         assert_eq!(same_period["state"]["c"]["bl"], 4.0);
@@ -11697,12 +11697,12 @@ mod tests {
             "dailyLessons":5,
             "state":same_period["state"]
         }));
-        assert_eq!(next_period["state"]["s"], 4);
-        assert_eq!(next_period["state"]["bs"], 4);
-        assert_eq!(next_period["state"]["c"]["days"], 2);
-        assert_eq!(next_period["state"]["c"]["wknd"], 1);
-        assert_eq!(next_period["state"]["c"]["wkc"], 2);
-        assert_eq!(next_period["state"]["c"]["mo"], 2);
+        assert_eq!(next_period["state"]["s"], 4.0);
+        assert_eq!(next_period["state"]["bs"], 4.0);
+        assert_eq!(next_period["state"]["c"]["days"], 2.0);
+        assert_eq!(next_period["state"]["c"]["wknd"], 1.0);
+        assert_eq!(next_period["state"]["c"]["wkc"], 2.0);
+        assert_eq!(next_period["state"]["c"]["mo"], 2.0);
         assert_eq!(next_period["state"]["c"]["bd"], 130.0);
         assert_eq!(next_period["state"]["c"]["bw"], 50.0);
         assert_eq!(next_period["state"]["c"]["bl"], 5.0);
