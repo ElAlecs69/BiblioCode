@@ -4,18 +4,14 @@
 //  · Perfil, liga, amigos y bloqueados: el servidor manda y se copian a st como espejo de solo lectura.
 import {api,ApiError} from './api.js';
 import {getSession,storeKey} from '../features/auth/session.js';
+import {syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState} from '../wasm/client-logic.js';
 
 const DEFAULT_AV={bg:'#1cb0f6',skin:'#fcd5b0',hair:'#3a2a20',shirt:'#f2c63c',style:0,glass:1,acc:0,aura:''};
 const vKey=()=>'bc_sv_'+getSession()?.id;
 const readLocal=()=>{try{return JSON.parse(localStorage.getItem(storeKey())||'null')}catch{return null}};
 const writeLocal=o=>localStorage.setItem(storeKey(),JSON.stringify(o));
-// Estos campos los decide el servidor: no se sincronizan como parte del progreso.
-const MIRROR=['me','since','lg','cy','lres','fr','bl','rp','cl','myclan'];
-export function syncable(st){
-  const o={...st};for(const k of MIRROR)delete o[k];
-  if(o.learning?.events)o.learning={...o.learning,events:o.learning.events.slice(-300)};
-  return o;
-}
+// Las reglas para separar los espejos del servidor y recortar el historial viven en Rust.
+export const syncable=st=>syncableAccountState({state:st});
 const dayKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 
 // Perfil automático la primera vez (nombre de Google, país y zona del dispositivo): se puede editar después en «Editar perfil».
@@ -39,11 +35,11 @@ export async function prepare(me0){
   // 1) progreso: servidor ↔ dispositivo
   let srv={version:0,data:null};try{srv=await api.get('/api/state')}catch{}
   const lv=Number(localStorage.getItem(vKey())||0);
-  if(srv.data&&(!local||(srv.version>lv&&(srv.data.xp||0)>=(local.xp||0)))){local={...srv.data};localStorage.setItem(vKey(),String(srv.version))}
+  if(shouldAdoptServerState({server:srv,local,localVersion:lv})){local={...srv.data};localStorage.setItem(vKey(),String(srv.version))}
   local=local||{};
   // 2) importar el progreso de invitado una sola vez (con los topes diarios del servidor)
   if(me.profile&&!me.profile.importedXp&&local.xh&&Object.keys(local.xh).length){
-    const history={};for(const [d,n] of Object.entries(local.xh))if(n>0&&/^\d{4}-\d{2}-\d{2}$/.test(d))history[d]=Math.min(4000,Math.floor(n));
+    const history=sanitizeGuestXpHistory({history:local.xh});
     try{if(Object.keys(history).length)await api.post('/api/xp/import',{history});me=await api.get('/api/me')}catch{}
   }
   // 3) espejos del servidor
@@ -66,7 +62,7 @@ export function startSync(getSt){
       if(e instanceof ApiError&&e.status===409){
         const cur=e.extra?.current;
         if(cur?.data&&(cur.data.xp||0)>(getSt().xp||0)){   // otro dispositivo va más adelante: se adopta su progreso
-          reloading=true;const l=readLocal()||{};writeLocal({...l,...cur.data,me:l.me,since:l.since,lg:l.lg,cy:l.cy,wk:l.wk,fr:l.fr,bl:l.bl});
+          reloading=true;const l=readLocal()||{};writeLocal(mergeConflictState({local:l,serverData:cur.data}));
           localStorage.setItem(vKey(),String(cur.version));location.reload();
         }else if(cur)localStorage.setItem(vKey(),String(cur.version));   // este dispositivo va más adelante: se reintenta con la versión nueva
       }
