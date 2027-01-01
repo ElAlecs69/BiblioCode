@@ -5828,7 +5828,8 @@ mod boss_ai_tests {
     #[test]
     fn moves_and_faces_the_hero_during_the_move_phase() {
         let result = advance_boss_ai(&arena(boss("move"), hero(100.0, 90.0)));
-        assert!((result["boss"]["x"].as_f64().unwrap() - 197.4).abs() < 1e-9);
+        // El jefe se limita al borde derecho tras desplazarse.
+        assert_eq!(result["boss"]["x"].as_f64(), Some(180.0));
         assert!((result["boss"]["y"].as_f64().unwrap() - 82.2).abs() < 1e-9);
         assert_eq!(result["boss"]["dir"].as_f64(), Some(-1.0));
         assert!((result["boss"]["flash"].as_f64().unwrap() - 0.1).abs() < 1e-9);
@@ -5868,6 +5869,7 @@ mod boss_ai_tests {
         assert_eq!(dash_hit["stunDir"].as_f64(), Some(1.0));
 
         let mut projectile = arena(boss("rest"), hero(80.0, 80.0));
+        projectile["boss"]["x"] = json!(150.0);
         projectile["boss"]["shots"] = json!([{"x":80.0,"y":69.0,"vx":0.0,"vy":0.0}]);
         let shot_hit = advance_boss_ai(&projectile);
         assert_eq!(shot_hit["stunDir"].as_f64(), Some(-1.0));
