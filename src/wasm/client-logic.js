@@ -156,6 +156,8 @@ const {
   render_slide_graph_json,
   render_xp_chart_json,
   render_xp_panel_json,
+  render_league_badge_json,
+  render_difficulty_face_json,
   render_game_stage_json,
   render_game_controls_json,
   game_fx_burst_json,
@@ -920,6 +922,18 @@ export function renderXpChart(input) {
 
 export function renderXpPanel(input) {
   return callJson(render_xp_panel_json, input);
+}
+
+export function renderLeagueBadge(input) {
+  const result=callJson(render_league_badge_json,input);
+  if(typeof result!=='string')throw new Error(result?.error||'No se pudo generar la insignia.');
+  return result;
+}
+
+export function renderDifficultyFace(input) {
+  const result=callJson(render_difficulty_face_json,input);
+  if(typeof result!=='string')throw new Error(result?.error||'No se pudo generar la cara del logro.');
+  return result;
 }
 
 export function renderGameStage(input) {

@@ -4221,6 +4221,228 @@ pub fn render_xp_panel(input: &Value) -> Value {
     ))
 }
 
+
+fn badge_palette_color(palette: &Value, key: &str) -> String {
+    palette
+        .get(key)
+        .map(js_string)
+        .map(|value| escape_html(&value))
+        .unwrap_or_default()
+}
+
+fn badge_sword(palette: &Value) -> String {
+    let a = badge_palette_color(palette, "a");
+    let c = badge_palette_color(palette, "c");
+    let e = badge_palette_color(palette, "e");
+    format!(
+        "<path d=\"M50 30L56 38V64H44V38Z\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"1.5\"/><rect x=\"38\" y=\"64\" width=\"24\" height=\"5\" rx=\"2\" fill=\"{e}\"/><rect x=\"47\" y=\"69\" width=\"6\" height=\"12\" fill=\"{c}\"/>"
+    )
+}
+
+fn badge_wing(k: i32, palette: &Value) -> String {
+    let left = 4 - k * 4;
+    let control = -6 - k * 4;
+    let end = -4 - k * 3;
+    let lower = -2 - k * 2;
+    let fill = badge_palette_color(palette, "b");
+    let stroke = badge_palette_color(palette, "c");
+    format!(
+        "<path d=\"M14 24C{left} {upper} {control} 32 {end} {right}C{lower} {bottom} 6 74 14 {tip}Z\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"3\" stroke-linejoin=\"round\"/>",
+        upper = 18 - k * 4,
+        right = 50 + k * 4,
+        bottom = 64 + k * 4,
+        tip = 76 + k * 4
+    )
+}
+
+fn badge_emblem(emblem: &str, palette: &Value) -> Option<String> {
+    let a = badge_palette_color(palette, "a");
+    let b = badge_palette_color(palette, "b");
+    let c = badge_palette_color(palette, "c");
+    let d = badge_palette_color(palette, "d");
+    let e = badge_palette_color(palette, "e");
+    let svg = match emblem {
+        "sheet" => format!(
+            "<rect x=\"34\" y=\"36\" width=\"32\" height=\"42\" rx=\"2\" fill=\"{a}\"/><path d=\"M56 36h10v10z\" fill=\"{c}\"/><path d=\"M40 52h20M40 58h20M40 64h14\" stroke=\"{c}\" stroke-width=\"2\"/>"
+        ),
+        "brick" => format!(
+            "<rect x=\"32\" y=\"52\" width=\"36\" height=\"24\" rx=\"3\" fill=\"{a}\"/><rect x=\"32\" y=\"52\" width=\"36\" height=\"6\" rx=\"3\" fill=\"{e}\"/><circle cx=\"41\" cy=\"48\" r=\"4\" fill=\"{a}\"/><circle cx=\"59\" cy=\"48\" r=\"4\" fill=\"{a}\"/><circle cx=\"41\" cy=\"48\" r=\"2\" fill=\"{e}\"/><circle cx=\"59\" cy=\"48\" r=\"2\" fill=\"{e}\"/>"
+        ),
+        "planks" => format!(
+            "<rect x=\"30\" y=\"40\" width=\"40\" height=\"10\" fill=\"{a}\"/><rect x=\"30\" y=\"52\" width=\"40\" height=\"10\" fill=\"{b}\"/><rect x=\"30\" y=\"64\" width=\"40\" height=\"10\" fill=\"{a}\"/><path d=\"M30 51h40M30 63h40\" stroke=\"{c}\" stroke-width=\"2\"/><circle cx=\"35\" cy=\"45\" r=\"1.5\" fill=\"{c}\"/><circle cx=\"65\" cy=\"69\" r=\"1.5\" fill=\"{c}\"/>"
+        ),
+        "stitch" => format!(
+            "<rect x=\"32\" y=\"40\" width=\"36\" height=\"36\" rx=\"8\" fill=\"{a}\"/><rect x=\"37\" y=\"45\" width=\"26\" height=\"26\" rx=\"5\" fill=\"none\" stroke=\"{e}\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>"
+        ),
+        "gemhex" => format!(
+            "<polygon points=\"50,36 68,46 68,66 50,78 32,66 32,46\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><polygon points=\"50,36 68,46 50,58 32,46\" fill=\"{e}\" opacity=\".7\"/><path d=\"M50 58V78\" stroke=\"{c}\" stroke-width=\"1.5\"/>"
+        ),
+        "gemdia" => format!(
+            "<polygon points=\"32,48 40,38 60,38 68,48 50,80\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><path d=\"M32 48H68M40 38L46 48L50 38L54 48L60 38M46 48L50 80L54 48\" stroke=\"{c}\" stroke-width=\"1.5\" fill=\"none\"/>"
+        ),
+        "gememe" => format!(
+            "<polygon points=\"40,36 60,36 70,46 70,70 60,80 40,80 30,70 30,46\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><polygon points=\"42,44 58,44 62,50 62,66 58,72 42,72 38,66 38,50\" fill=\"{b}\"/>"
+        ),
+        "coin" => format!(
+            "<circle cx=\"50\" cy=\"58\" r=\"20\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"3\"/><circle cx=\"50\" cy=\"58\" r=\"13\" fill=\"none\" stroke=\"{e}\" stroke-width=\"2\"/><path d=\"M45 58h10M50 53v10\" stroke=\"{c}\" stroke-width=\"2.5\"/>"
+        ),
+        "sword" => badge_sword(palette),
+        "swords" => format!(
+            "<g transform=\"rotate(-38 50 58)\">{}</g><g transform=\"rotate(38 50 58)\">{}</g>",
+            badge_sword(palette),
+            badge_sword(palette)
+        ),
+        "star" => format!(
+            "<polygon points=\"50,32 57,50 76,50 61,61 67,79 50,68 33,79 39,61 24,50 43,50\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/>"
+        ),
+        "helm" => format!(
+            "<path d=\"M30 66C30 46 40 36 50 36S70 46 70 66V74H30Z\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"2\"/><rect x=\"36\" y=\"54\" width=\"28\" height=\"6\" fill=\"{d}\"/><path d=\"M30 50L22 40M70 50L78 40\" stroke=\"{e}\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M50 36V54\" stroke=\"{c}\" stroke-width=\"3\"/>"
+        ),
+        "skull" => format!(
+            "<path d=\"M32 58C32 44 40 36 50 36S68 44 68 58C68 64 64 66 64 70V76H36V70C36 66 32 64 32 58Z\" fill=\"{a}\"/><circle cx=\"43\" cy=\"56\" r=\"5\" fill=\"{d}\"/><circle cx=\"57\" cy=\"56\" r=\"5\" fill=\"{d}\"/><circle cx=\"43\" cy=\"56\" r=\"2.5\" fill=\"{e}\"/><circle cx=\"57\" cy=\"56\" r=\"2.5\" fill=\"{e}\"/><path d=\"M42 70V76M50 70V76M58 70V76\" stroke=\"{d}\" stroke-width=\"2\"/>"
+        ),
+        "crown" => format!(
+            "<path d=\"M28 74L32 44L43 58L50 38L57 58L68 44L72 74Z\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"2\" stroke-linejoin=\"round\"/><rect x=\"28\" y=\"74\" width=\"44\" height=\"7\" fill=\"{e}\"/><circle cx=\"50\" cy=\"38\" r=\"3\" fill=\"{e}\"/>"
+        ),
+        "sun" => {
+            let mut rays = String::new();
+            for k in 0..8 {
+                let angle = k as f64 * std::f64::consts::PI / 4.0;
+                let x1 = (50.0 + angle.cos() * 17.0) as i32;
+                let y1 = (58.0 + angle.sin() * 17.0) as i32;
+                let x2 = (50.0 + angle.cos() * 27.0) as i32;
+                let y2 = (58.0 + angle.sin() * 27.0) as i32;
+                rays.push_str(&format!("<path d=\"M{x1} {y1}L{x2} {y2}\"/>"));
+            }
+            format!(
+                "<circle cx=\"50\" cy=\"58\" r=\"12\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><g stroke=\"{e}\" stroke-width=\"3\" stroke-linecap=\"round\">{rays}</g>"
+            )
+        }
+        "atom" => format!(
+            "<g fill=\"none\" stroke=\"{a}\" stroke-width=\"2.5\"><ellipse cx=\"50\" cy=\"58\" rx=\"24\" ry=\"9\"/><ellipse cx=\"50\" cy=\"58\" rx=\"24\" ry=\"9\" transform=\"rotate(60 50 58)\"/><ellipse cx=\"50\" cy=\"58\" rx=\"24\" ry=\"9\" transform=\"rotate(120 50 58)\"/></g><circle cx=\"50\" cy=\"58\" r=\"6\" fill=\"{e}\"/>"
+        ),
+        _ => return None,
+    };
+    Some(svg)
+}
+
+pub fn render_league_badge(input: &Value) -> Value {
+    let league = input.get("league").unwrap_or(&Value::Null);
+    let palette = league.get("pal").unwrap_or(&Value::Null);
+    let emblem = league.get("emblem").and_then(Value::as_str).unwrap_or_default();
+    let Some(emblem_svg) = badge_emblem(emblem, palette) else {
+        return json!({"error":"Emblema de liga no válido."});
+    };
+    let index = number(input.get("index")).max(0.0) as i32;
+    let number = index + 1;
+    let wing_count = if number >= 14 { 3 } else if number >= 9 { 2 } else if number >= 5 { 1 } else { 0 };
+    let mut wings = String::new();
+    for k in 0..wing_count {
+        wings.push_str(&badge_wing(wing_count - k, palette));
+    }
+    let mirrored_wings = if wings.is_empty() {
+        String::new()
+    } else {
+        format!("<g>{wings}</g><g transform=\"translate(100 0) scale(-1 1)\">{wings}</g>")
+    };
+    let id = input.get("id").map(js_string).unwrap_or_else(|| "bd0".to_owned());
+    let id = escape_html(&id);
+    let name = league.get("name").map(js_string).unwrap_or_default();
+    let name = escape_html(&name);
+    let a = badge_palette_color(palette, "a");
+    let b = badge_palette_color(palette, "b");
+    let c = badge_palette_color(palette, "c");
+    let d = badge_palette_color(palette, "d");
+    let e = badge_palette_color(palette, "e");
+    let size = input.get("size").map(|value| number(Some(value))).unwrap_or(100.0);
+    let height = (size * 118.0 / 128.0) as i64;
+    let aura = if number == 14 {
+        format!("<circle cx=\"50\" cy=\"56\" r=\"62\" fill=\"url(#{id}g)\"/>")
+    } else {
+        String::new()
+    };
+    let aura_gradient = if number >= 14 {
+        format!("<radialGradient id=\"{id}g\"><stop offset=\"0\" stop-color=\"{e}\" stop-opacity=\".85\"/><stop offset=\"1\" stop-color=\"{e}\" stop-opacity=\"0\"/></radialGradient>")
+    } else {
+        String::new()
+    };
+    json!(format!(
+        "<svg viewBox=\"-14 -4 128 118\" width=\"{}\" height=\"{}\" role=\"img\" aria-label=\"Liga {}\"><defs><linearGradient id=\"{id}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{a}\"/><stop offset=\"1\" stop-color=\"{b}\"/></linearGradient>{aura_gradient}</defs>{aura}{mirrored_wings}<path d=\"M50 6L88 18V56C88 80 70 98 50 106C30 98 12 80 12 56V18Z\" fill=\"url(#{id})\" stroke=\"{c}\" stroke-width=\"4\" stroke-linejoin=\"round\"/><path d=\"M50 14L80 24V56C80 75 66 90 50 98C34 90 20 75 20 56V24Z\" fill=\"{d}\"/>{emblem_svg}</svg>",
+        chart_number(size),
+        height,
+        name
+    ))
+}
+
+fn face_eyes(difficulty: i64) -> &'static str {
+    match difficulty {
+        0 | 1 => "<circle cx=\"22\" cy=\"28\" r=\"5\" fill=\"#fff\"/><circle cx=\"42\" cy=\"28\" r=\"5\" fill=\"#fff\"/><circle cx=\"23\" cy=\"29\" r=\"2.6\" fill=\"#10222b\"/><circle cx=\"43\" cy=\"29\" r=\"2.6\" fill=\"#10222b\"/>",
+        2 => "<path d=\"M15 25L29 29M49 25L35 29\" stroke=\"#10222b\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"23\" cy=\"32\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"41\" cy=\"32\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"24\" cy=\"33\" r=\"2.2\" fill=\"#10222b\"/><circle cx=\"40\" cy=\"33\" r=\"2.2\" fill=\"#10222b\"/>",
+        3 => "<path d=\"M14 22L29 30M50 22L35 30\" stroke=\"#10222b\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><circle cx=\"23\" cy=\"34\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"41\" cy=\"34\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"24\" cy=\"35\" r=\"2.4\" fill=\"#10222b\"/><circle cx=\"40\" cy=\"35\" r=\"2.4\" fill=\"#10222b\"/>",
+        4 => "<path d=\"M13 21L30 31M51 21L34 31\" stroke=\"#10222b\" stroke-width=\"4\" stroke-linecap=\"round\"/><circle cx=\"23\" cy=\"35\" r=\"4.6\" fill=\"#fff\"/><circle cx=\"41\" cy=\"35\" r=\"4.6\" fill=\"#fff\"/><circle cx=\"23\" cy=\"35.5\" r=\"2\" fill=\"#d4147a\"/><circle cx=\"41\" cy=\"35.5\" r=\"2\" fill=\"#d4147a\"/>",
+        _ => "<path d=\"M12 20L30 32M52 20L34 32\" stroke=\"#12051f\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><path d=\"M14 36Q23 28 31 36Q23 41 14 36ZM33 36Q41 28 50 36Q41 41 33 36Z\" fill=\"#ffe14d\"/><circle cx=\"23\" cy=\"35.5\" r=\"2.4\" fill=\"#12051f\"/><circle cx=\"41\" cy=\"35.5\" r=\"2.4\" fill=\"#12051f\"/>",
+    }
+}
+
+fn face_mouth(difficulty: i64) -> &'static str {
+    match difficulty {
+        0 => "<path d=\"M20 44Q32 56 44 44\" fill=\"none\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        1 => "<path d=\"M22 46Q32 52 42 46\" fill=\"none\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        2 => "<path d=\"M23 48H41\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        3 => "<path d=\"M22 51Q32 43 42 51\" fill=\"none\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        4 => "<path d=\"M20 52Q32 40 44 52Z\" fill=\"#10222b\"/><path d=\"M25 48L27 52L29 47.5L32 52L35 47.5L37 52L39 48\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.6\"/>",
+        _ => "<path d=\"M18 50Q32 38 46 50Q32 58 18 50Z\" fill=\"#12051f\"/><path d=\"M23 46L25.5 52L28 46M36 46L38.5 52L41 46\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/>",
+    }
+}
+
+pub fn render_difficulty_face(input: &Value) -> Value {
+    let difficulty = number(input.get("difficulty")) as i64;
+    let size = input.get("size").map(|value| number(Some(value))).unwrap_or(48.0);
+    if difficulty < 0 {
+        return json!(format!(
+            "<svg viewBox=\"0 0 64 64\" width=\"{}\" height=\"{}\" role=\"img\" aria-label=\"Logro secreto\"><rect x=\"4\" y=\"6\" width=\"56\" height=\"52\" rx=\"16\" fill=\"#2b3a43\" stroke=\"#3b4d57\" stroke-width=\"3\"/><text x=\"32\" y=\"45\" text-anchor=\"middle\" font-size=\"34\" font-weight=\"900\" fill=\"#6f8794\" font-family=\"Nunito,sans-serif\">?</text></svg>",
+            chart_number(size),
+            chart_number(size)
+        ));
+    }
+    if difficulty > 5 {
+        return json!({"error":"Dificultad de logro no válida."});
+    }
+    let color = input.get("color").map(js_string).unwrap_or_default();
+    let color = escape_html(&color);
+    let name = input.get("name").map(js_string).unwrap_or_default();
+    let name = escape_html(&name);
+    let id = input.get("id").map(js_string).unwrap_or_else(|| "fc0".to_owned());
+    let id = escape_html(&id);
+    let locked = input.get("locked").is_some_and(truthy);
+    let horns = if difficulty == 5 {
+        format!("<path d=\"M12 18L6 2L24 12Z M52 18L58 2L40 12Z\" fill=\"#7a2bd6\" stroke=\"#12051f\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>")
+    } else if difficulty == 4 {
+        format!("<path d=\"M14 15L10 6L22 12Z M50 15L54 6L42 12Z\" fill=\"{color}\" stroke=\"#10222b\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>")
+    } else {
+        String::new()
+    };
+    let glow = if difficulty == 5 {
+        format!("<circle cx=\"32\" cy=\"34\" r=\"31\" fill=\"url(#{id}g)\"/>")
+    } else {
+        String::new()
+    };
+    let glow_gradient = if difficulty == 5 {
+        format!("<radialGradient id=\"{id}g\"><stop offset=\".6\" stop-color=\"{color}\" stop-opacity=\".55\"/><stop offset=\"1\" stop-color=\"{color}\" stop-opacity=\"0\"/></radialGradient>")
+    } else {
+        String::new()
+    };
+    json!(format!(
+        "<svg viewBox=\"0 0 64 64\" width=\"{}\" height=\"{}\" role=\"img\" aria-label=\"Dificultad {}\"{}><defs><linearGradient id=\"{id}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{color}\"/><stop offset=\"1\" stop-color=\"{color}\" stop-opacity=\".62\"/></linearGradient>{glow_gradient}</defs>{glow}{horns}<rect x=\"4\" y=\"8\" width=\"56\" height=\"52\" rx=\"17\" fill=\"url(#{id})\" stroke=\"#10222b\" stroke-width=\"3\"/><path d=\"M13 16Q32 8 51 16\" stroke=\"#fff\" stroke-opacity=\".35\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\"/>{eyes}{mouth}</svg>",
+        chart_number(size),
+        chart_number(size),
+        name,
+        if locked { " style=\"filter:grayscale(1) brightness(.62)\"" } else { "" },
+        eyes = face_eyes(difficulty),
+        mouth = face_mouth(difficulty)
+    ))
+}
+
 pub fn render_game_stage(input: &Value) -> Value {
     let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
     let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
@@ -11756,6 +11978,20 @@ pub unsafe extern "C" fn render_xp_panel_json(pointer: u32, length: u32) -> u64 
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_league_badge_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_league_badge(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_difficulty_face_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_difficulty_face(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_stage(&input_json(pointer, length)))
 }
@@ -12001,7 +12237,7 @@ mod tests {
         pick_questions, profile_avatar, profile_avatar_payload, profile_defaults, recall_at,
         render_achievement_results, render_achievements_shell, render_app_shell, render_banner,
         render_boot_error, render_challenges, render_code_exercise, render_duel,
-        render_exercise_widget, render_game_controls, render_game_feedback_panel,
+        render_difficulty_face, render_league_badge, render_exercise_widget, render_game_controls, render_game_feedback_panel,
         render_game_question_panel, render_game_stage, render_header_pop, render_intro_dots,
         render_intro_shell, render_language_options, render_language_picker_shell, render_league,
         render_league_result, render_lesson_summary, render_next_stage, render_onboarding_step,
@@ -12034,6 +12270,43 @@ mod tests {
         assert_eq!(game_clamp(5.0, 8.0, 4.0), 8.0);
         assert!(game_clamp(f64::NAN, 0.0, 1.0).is_nan());
         assert!(game_clamp(0.5, f64::NAN, 1.0).is_nan());
+    }
+
+    #[test]
+    fn renders_difficulty_faces_and_league_badges_in_rust() {
+        let easy = render_difficulty_face(&json!({
+            "difficulty":0,"size":48,"locked":false,"color":"#4cc9f0","name":"Fácil","id":"fc-test"
+        }));
+        assert!(easy.as_str().unwrap().contains("aria-label=\"Dificultad Fácil\""));
+        assert!(easy.as_str().unwrap().contains("Q32 56 44 44"));
+        let elite = render_difficulty_face(&json!({
+            "difficulty":5,"size":52,"locked":true,"color":"#a855f7","name":"Élite","id":"fc-elite"
+        }));
+        assert!(elite.as_str().unwrap().contains("filter:grayscale(1) brightness(.62)"));
+        assert!(elite.as_str().unwrap().contains("radialGradient id=\"fc-eliteg\""));
+        assert!(render_difficulty_face(&json!({"difficulty":-1,"size":34}))
+            .as_str().unwrap().contains("Logro secreto"));
+        assert!(render_difficulty_face(&json!({"difficulty":8}))
+            .get("error").is_some());
+
+        let catalog = league_catalog();
+        let leagues = catalog.as_array().unwrap();
+        assert!(!leagues.is_empty());
+        for (index, league) in leagues.iter().enumerate() {
+            let badge = render_league_badge(&json!({
+                "league":league,"index":index,"size":100,"id":format!("bd-test-{index}")
+            }));
+            let svg = badge.as_str().unwrap();
+            assert!(svg.contains("viewBox=\"-14 -4 128 118\""));
+            assert!(svg.contains(&format!("aria-label=\"Liga {}\"", league["name"].as_str().unwrap())));
+            assert!(svg.contains("<path d=\"M50 6L88 18"));
+        }
+        let elite_badge = render_league_badge(&json!({
+            "league":leagues[leagues.len()-1],"index":leagues.len()-1,"size":120,"id":"bd-elite"
+        }));
+        assert!(elite_badge.as_str().unwrap().contains("radialGradient id=\"bd-eliteg\""));
+        assert!(render_league_badge(&json!({"league":{"name":"bad","pal":{},"emblem":"unknown"},"index":0}))
+            .get("error").is_some());
     }
 
     #[test]
