@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {st} from './src/core/store.js';
 import {ACH} from './src/data/achievements.js';
 import {evaluate,isDone} from './src/features/achievements/engine.js';
-import {achievementCondition,achievementStats} from './src/wasm/client-logic.js';
+import {achievementCondition,achievementStats,filterAchievements} from './src/wasm/client-logic.js';
 
 test('Rust aggregates the achievement counters and league-week statistics',()=>{
   const stats=achievementStats({
@@ -29,6 +29,26 @@ test('Rust aggregates the achievement counters and league-week statistics',()=>{
   assert.equal(stats.min,2);
   assert.equal(stats.ach,2);
   assert.equal(stats.lg,3);
+});
+
+test('Rust filters and orders achievements with accent-insensitive search and secret hiding',()=>{
+  const catalog=[
+    {id:'alpha',cat:'lessons',d:2,key:'les',n:10,name:'Árbol',desc:'Completa lecciones'},
+    {id:'beta',cat:'xp',d:0,key:'xp',n:20,name:'Rayo',desc:'Gana experiencia'},
+    {id:'secret',cat:'secret',d:5,secret:true,key:'xp',n:1,name:'Manzana',desc:'Secreto'}
+  ];
+  const input={
+    catalog,unlocked:{},stats:{les:8,xp:12},
+    filters:{cat:'all',diff:-1,status:'all',sort:'close',q:''}
+  };
+  assert.deepEqual(filterAchievements(input).map(achievement=>achievement.id),['alpha','beta']);
+  input.filters.q='arbol';
+  assert.deepEqual(filterAchievements(input).map(achievement=>achievement.id),['alpha']);
+  input.filters.q='manzana';
+  assert.deepEqual(filterAchievements(input),[]);
+  input.unlocked.secret=3000;
+  input.filters.sort='cat';
+  assert.deepEqual(filterAchievements(input).map(achievement=>achievement.id),['secret']);
 });
 
 test('Rust evaluates special achievement rules using local date fields',()=>{

@@ -1,7 +1,8 @@
 // Sprites en pixel art dibujados por código (sin imágenes): héroe (tu avatar del perfil), enemigos, trofeo y armas.
 // Convención: (X,Y) = centro de los pies. Las coordenadas locales miran hacia +x; `dir` (1 | -1) refleja el sprite.
+import {spriteEnemyBox,spriteShadeChannel} from '../wasm/client-logic.js';
 const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-export const shade=(h,k)=>{const c=hx(h).map(v=>Math.max(0,Math.min(255,v*(1+k)|0)));return `rgb(${c})`};
+export const shade=(h,k)=>{const c=hx(h).map(v=>spriteShadeChannel(v,k));return `rgb(${c})`};
 const painter=(g,X,Y,dir,k=1,tint=null)=>(x,y,w,h,c)=>{g.fillStyle=tint||c;
   const L=dir>0?X+x*k:X-(x+w)*k;g.fillRect(Math.round(L),Math.round(Y+y*k),Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)))};
 export const shadow=(g,X,Y,w=10)=>{g.fillStyle='rgba(0,0,0,.28)';g.fillRect(Math.round(X-w/2),Math.round(Y-1),w,2);g.fillRect(Math.round(X-w/2+1),Math.round(Y-2),w-2,1)};
@@ -91,7 +92,7 @@ export function drawEnemy(g,X,Y,kind,o={}){
   }
   g.globalAlpha=1;
 }
-export const enemyBox=(kind,k=1)=>({w:{golem:16,beast:26,bird:14}[kind]*k,h:{golem:17,beast:14,bird:26}[kind]*k});
+export const enemyBox=spriteEnemyBox;
 
 // Signo de exclamación sobre un enemigo
 export function bang(g,x,y,t){if(Math.sin(t*12)<0)return;g.fillStyle='#ffd23f';g.fillRect(x-1,y-8,3,5);g.fillRect(x-1,y-2,3,2);g.fillStyle='#10222b';g.fillRect(x-2,y-9,1,7);g.fillRect(x+2,y-9,1,7)}

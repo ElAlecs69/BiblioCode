@@ -231,6 +231,319 @@ fn field_text(input: &Value, key: &str) -> String {
         .unwrap_or_else(|| "undefined".to_owned())
 }
 
+pub fn country_catalog() -> Value {
+    json!([
+        {"code":"MX","name":"México","g":"es","w":22},
+        {"code":"US","name":"Estados Unidos","g":"en","w":8},
+        {"code":"CO","name":"Colombia","g":"es","w":7},
+        {"code":"AR","name":"Argentina","g":"es","w":7},
+        {"code":"ES","name":"España","g":"es","w":7},
+        {"code":"CL","name":"Chile","g":"es","w":4},
+        {"code":"PE","name":"Perú","g":"es","w":5},
+        {"code":"BR","name":"Brasil","g":"pt","w":8},
+        {"code":"VE","name":"Venezuela","g":"es","w":3},
+        {"code":"EC","name":"Ecuador","g":"es","w":3},
+        {"code":"GT","name":"Guatemala","g":"es","w":2},
+        {"code":"BO","name":"Bolivia","g":"es","w":2},
+        {"code":"UY","name":"Uruguay","g":"es","w":1.5},
+        {"code":"DO","name":"Rep. Dominicana","g":"es","w":2},
+        {"code":"CR","name":"Costa Rica","g":"es","w":1.5},
+        {"code":"PA","name":"Panamá","g":"es","w":1.5},
+        {"code":"HN","name":"Honduras","g":"es","w":1.5},
+        {"code":"SV","name":"El Salvador","g":"es","w":1},
+        {"code":"NI","name":"Nicaragua","g":"es","w":1},
+        {"code":"PY","name":"Paraguay","g":"es","w":1},
+        {"code":"FR","name":"Francia","g":"fr","w":3},
+        {"code":"DE","name":"Alemania","g":"de","w":3},
+        {"code":"IN","name":"India","g":"hi","w":4},
+        {"code":"JP","name":"Japón","g":"ja","w":3},
+        {"code":"GB","name":"Reino Unido","g":"en","w":3},
+        {"code":"CA","name":"Canadá","g":"en","w":2}
+    ])
+}
+
+pub fn country_lookup(code: &Value) -> Value {
+    country_catalog()
+        .as_array()
+        .and_then(|countries| {
+            countries
+                .iter()
+                .find(|country| country.get("code") == Some(code))
+        })
+        .cloned()
+        .unwrap_or_else(|| country_catalog()[0].clone())
+}
+
+pub fn country_flag(code: &Value) -> Value {
+    let flag = code
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter_map(|character| char::from_u32(127397 + character as u32))
+        .collect::<String>();
+    json!(flag)
+}
+
+pub fn league_catalog() -> Value {
+    json!([
+        {"name":"Papel","min":0,"emblem":"sheet","pal":{"a":"#f4efe0","b":"#d9d2bd","c":"#a89f86","d":"#7d7660","e":"#ffffff"}},
+        {"name":"Plástico","min":100,"emblem":"brick","pal":{"a":"#6ec6ff","b":"#2e9be6","c":"#1b6fb0","d":"#124a78","e":"#ffd23f"}},
+        {"name":"Madera","min":250,"emblem":"planks","pal":{"a":"#c58b52","b":"#9a6234","c":"#6b4222","d":"#4a2d17","e":"#e2b27a"}},
+        {"name":"Cuero","min":500,"emblem":"stitch","pal":{"a":"#b5683a","b":"#8a4a26","c":"#5e3016","d":"#3e1f0e","e":"#e8b07a"}},
+        {"name":"Cristal","min":800,"emblem":"gemhex","pal":{"a":"#d9b8ff","b":"#9b5de5","c":"#6a2fb0","d":"#3f1a75","e":"#f2e6ff"}},
+        {"name":"Cobre","min":1200,"emblem":"coin","pal":{"a":"#f0a070","b":"#c8683a","c":"#8a3f1f","d":"#5a2512","e":"#ffd0a8"}},
+        {"name":"Bronce","min":1700,"emblem":"sword","pal":{"a":"#e0a55a","b":"#b87333","c":"#7a4a1f","d":"#4e2f12","e":"#f7d09a"}},
+        {"name":"Hierro","min":2300,"emblem":"swords","pal":{"a":"#c9ced6","b":"#8a929e","c":"#555c66","d":"#30353c","e":"#e8ecf2"}},
+        {"name":"Plata","min":3000,"emblem":"swords","pal":{"a":"#f2f5fa","b":"#b9c3d0","c":"#7d8896","d":"#4a5360","e":"#ffffff"}},
+        {"name":"Oro","min":3800,"emblem":"star","pal":{"a":"#ffe27a","b":"#f2b630","c":"#a8740f","d":"#6b4708","e":"#fff3b8"}},
+        {"name":"Diamante","min":4800,"emblem":"gemdia","pal":{"a":"#d8f6ff","b":"#6fd3f5","c":"#2c8fb8","d":"#175677","e":"#ffffff"}},
+        {"name":"Esmeralda","min":6000,"emblem":"gememe","pal":{"a":"#8cf0b0","b":"#2fc470","c":"#168045","d":"#0c4a28","e":"#d8ffe8"}},
+        {"name":"Maestros","min":7500,"emblem":"helm","pal":{"a":"#c9c9d4","b":"#7f7f94","c":"#454558","d":"#26263a","e":"#ff7a3a"}},
+        {"name":"Campeones","min":9500,"emblem":"skull","pal":{"a":"#ff7a5a","b":"#d63b2f","c":"#8a1f1a","d":"#4a0f0c","e":"#ffd23f"}},
+        {"name":"Titanes","min":12000,"emblem":"crown","pal":{"a":"#ffd04a","b":"#e09a1a","c":"#8a5a08","d":"#3a2504","e":"#fff7c8"}},
+        {"name":"Leyenda","min":15000,"emblem":"sun","pal":{"a":"#ff9ae8","b":"#c04bd8","c":"#6a1f8a","d":"#2b0b45","e":"#ffd23f"}},
+        {"name":"Antimateria","min":20000,"emblem":"atom","pal":{"a":"#6bfffa","b":"#1fb7d6","c":"#0b3b6e","d":"#05071a","e":"#7cff6b"}}
+    ])
+}
+
+pub fn league_standing(input: &Value) -> Value {
+    let leagues = league_catalog();
+    let leagues = leagues.as_array().expect("league catalog is an array");
+    let (level, index, division_index) = if input.get("xp").is_none() {
+        let level = number(input.get("level")).floor() as i64;
+        (level, (level / 3) as usize, (level % 3) as usize)
+    } else {
+        let xp = number(input.get("xp"));
+        let mut index = 0;
+        for (candidate, league) in leagues.iter().enumerate() {
+            if xp >= number(league.get("min")) {
+                index = candidate;
+            }
+        }
+        let current_min = number(leagues[index].get("min"));
+        let next_min = leagues
+            .get(index + 1)
+            .map(|next| number(next.get("min")))
+            .unwrap_or(current_min + 5000.0);
+        let fraction =
+            (((xp - current_min) / (next_min - current_min) * 3.0).floor() as i64).min(2);
+        ((index as i64) * 3 + fraction, index, fraction as usize)
+    };
+    let divisions = ["III", "II", "I"];
+    json!({
+        "lv":level,
+        "i":index,
+        "league":leagues[index],
+        "next":leagues.get(index + 1).cloned().unwrap_or(Value::Null),
+        "div":divisions.get(division_index).copied().unwrap_or("undefined")
+    })
+}
+
+pub fn league_cycle(input: &Value) -> Value {
+    const DAYS: f64 = 5.0;
+    const DAY_MS: f64 = 86_400_000.0;
+    let period_ms = DAYS * DAY_MS;
+    let now = number(input.get("now"));
+    let cycle_id = (now / period_ms).floor();
+    let cycle_end = (cycle_id + 1.0) * period_ms;
+    let cycle_fraction = (1.0 - (cycle_end - now) / period_ms).clamp(0.0, 1.0);
+    let milliseconds_left = (cycle_end - now).max(0.0);
+    let days_left = (milliseconds_left / DAY_MS).floor() as i64;
+    let hours_left = (milliseconds_left % DAY_MS / 3_600_000.0).floor() as i64;
+    let minutes_left = (milliseconds_left % 3_600_000.0 / 60_000.0).floor() as i64;
+    let time_left = if days_left > 0 {
+        format!("{days_left} d {hours_left} h")
+    } else if hours_left > 0 {
+        format!("{hours_left} h {minutes_left} min")
+    } else {
+        format!("{minutes_left} min")
+    };
+    let max_level = league_catalog()
+        .as_array()
+        .expect("league catalog is an array")
+        .len() as i64
+        * 3
+        - 1;
+    let level = number(input.get("level")).floor().max(0.0).min(max_level as f64);
+
+    json!({
+        "days":DAYS,
+        "maxLevel":max_level,
+        "id":cycle_id,
+        "end":cycle_end,
+        "fraction":cycle_fraction,
+        "timeLeft":time_left,
+        "level":level
+    })
+}
+
+pub fn league_result_presentation(input: &Value) -> Value {
+    let target = input.get("to").and_then(Value::as_i64).unwrap_or_default();
+    let league_index = (target / 3).max(0) as usize;
+    let division = ["III", "II", "I"]
+        .get((target % 3).max(0) as usize)
+        .copied()
+        .unwrap_or("undefined");
+    let league_name = league_catalog()
+        .get(league_index)
+        .and_then(|league| league.get("name"))
+        .map(js_string)
+        .unwrap_or_else(|| "undefined".to_owned());
+    let rank = field_text(input, "rank");
+    let up = field_text(input, "kind") == "up";
+    let down = field_text(input, "kind") == "down";
+    let title = if up {
+        "¡Ascendiste!"
+    } else if down {
+        "Descendiste"
+    } else {
+        "Te mantienes"
+    };
+    let rank_text = format!("Quedaste en el puesto {rank}");
+    let text = if up {
+        format!("{rank_text}. Ahora estás en {league_name} {division}.")
+    } else if down {
+        let missed = if input.get("missed").is_some_and(truthy) {
+            " y pasaste ciclos sin estudiar"
+        } else {
+            ""
+        };
+        format!(
+            "{rank_text}{missed}. Ahora estás en {league_name} {division}. ¡Recupérala este ciclo!"
+        )
+    } else {
+        format!("{rank_text}. Sigues en {league_name} {division}.")
+    };
+    json!({"title":title,"text":text,"up":up,"down":down,"leagueIndex":league_index})
+}
+
+pub fn monthly_challenges_catalog() -> Value {
+    json!({
+        "months":["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"],
+        "art":[
+            ["#2b8be0","❄️"],["#e0457b","💘"],["#34a853","🍀"],["#7a6cf0","🌧️"],
+            ["#e0589f","🌸"],["#f0a020","☀️"],["#e5483f","🎆"],["#12a8a0","🌊"],
+            ["#2f9e5b","🎺"],["#f07318","🎃"],["#d84fa0","🕯️"],["#c0392b","🎄"]
+        ]
+    })
+}
+
+pub fn shop_catalog() -> Value {
+    let items = json!([
+        {"id":"newton","name":"Newton Aprendiz","r":0,"t":"outfit","set":{"shirt":"#8a4a26","hair":"#d6d6d6","style":2,"glass":0,"acc":0,"bg":"#6b4222"},"pass":false,"price":200},
+        {"id":"leibniz","name":"Leibniz de París","r":1,"t":"outfit","set":{"shirt":"#2b70c9","hair":"#d6d6d6","style":2,"glass":2,"acc":0,"bg":"#a559d9"},"pass":false,"price":400},
+        {"id":"ninja","name":"Ninja de Límites","r":2,"t":"outfit","set":{"shirt":"#12100e","hair":"#12100e","style":1,"glass":1,"acc":6,"bg":"#1899d6"},"pass":false,"price":800},
+        {"id":"euler","name":"Euler Cósmico","r":2,"t":"outfit","set":{"shirt":"#1cb0f6","hair":"#3a2a20","style":1,"glass":2,"acc":0,"bg":"#131f5a","aura":"#1cb0f6"},"pass":false,"price":800},
+        {"id":"lagrange","name":"Reina Lagrange","r":3,"t":"outfit","set":{"shirt":"#ff4b4b","hair":"#b5651d","style":2,"glass":0,"acc":1,"bg":"#8a1f1a","aura":"#ffc800"},"pass":false,"price":1300},
+        {"id":"riemann","name":"Riemann Fantasma","r":3,"t":"outfit","set":{"shirt":"#e5e5e5","hair":"#d6d6d6","style":0,"glass":1,"acc":5,"bg":"#26263a","aura":"#9fb0b8"},"pass":false,"price":1300},
+        {"id":"noether","name":"Noether Legendaria","r":4,"t":"outfit","set":{"shirt":"#ce82ff","hair":"#e8c872","style":0,"glass":2,"acc":1,"bg":"#2b0b45","aura":"#ff9ae8"},"pass":false,"price":2000},
+        {"id":"gorra","name":"Gorra Roja","r":1,"t":"acc","set":{"acc":2},"pass":false,"price":400},
+        {"id":"gato","name":"Orejas de gato","r":1,"t":"acc","set":{"acc":4},"pass":false,"price":400},
+        {"id":"casco","name":"Casco de obra","r":2,"t":"acc","set":{"acc":3},"pass":false,"price":800},
+        {"id":"halo","name":"Halo","r":3,"t":"acc","set":{"acc":5},"pass":false,"price":1300},
+        {"id":"corona","name":"Corona","r":3,"t":"acc","set":{"acc":1},"pass":false,"price":1300},
+        {"id":"a_brisa","name":"Aura Brisa","r":1,"t":"aura","set":{"aura":"#58cc02"},"pass":false,"price":400},
+        {"id":"a_llama","name":"Aura Llamarada","r":2,"t":"aura","set":{"aura":"#ff9600"},"pass":false,"price":800},
+        {"id":"a_plasma","name":"Aura Plasma","r":3,"t":"aura","set":{"aura":"#ce82ff"},"pass":false,"price":1300},
+        {"id":"a_nova","name":"Aura Supernova","r":4,"t":"aura","set":{"aura":"#ffc800"},"pass":false,"price":2000},
+        {"id":"p_halo","name":"Halo de Temporada","r":3,"t":"acc","set":{"acc":5,"aura":"#ffe27a"},"pass":true,"price":1300},
+        {"id":"p_cosmo","name":"Cosmonauta","r":3,"t":"outfit","set":{"shirt":"#e5e5e5","hair":"#3a2a20","style":1,"glass":1,"acc":3,"bg":"#0b1d3a","aura":"#1cb0f6"},"pass":true,"price":1300},
+        {"id":"p_ember","name":"Aura Brasa","r":3,"t":"aura","set":{"aura":"#ff4b4b"},"pass":true,"price":1300},
+        {"id":"p_prism","name":"Prisma","r":4,"t":"outfit","set":{"shirt":"#6bfffa","hair":"#ce82ff","style":0,"glass":2,"acc":6,"bg":"#05071a","aura":"#6bfffa"},"pass":true,"price":2000},
+        {"id":"p_orejas","name":"Orejas Estelares","r":4,"t":"acc","set":{"acc":4,"aura":"#ff9ae8"},"pass":true,"price":2000},
+        {"id":"p_omega","name":"Omega Infinito","r":4,"t":"outfit","set":{"shirt":"#ffc800","hair":"#12100e","style":2,"glass":1,"acc":1,"bg":"#12051f","aura":"#ff9600"},"pass":true,"price":2000}
+    ]);
+    let sell = items
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| !item.get("pass").is_some_and(truthy))
+        .cloned()
+        .collect::<Vec<_>>();
+    json!({
+        "rarities":[
+            {"n":"Común","c":"#9fb0b8"},{"n":"Poco común","c":"#58cc02"},
+            {"n":"Raro","c":"#1cb0f6"},{"n":"Épico","c":"#ce82ff"},
+            {"n":"Legendario","c":"#ff9600"}
+        ],
+        "prices":[200,400,800,1300,2000],
+        "types":{"outfit":"Atuendo","acc":"Accesorio","aura":"Aura"},
+        "items":items,"sell":sell,
+        "levels":30,"xpPerLevel":100,"passPrice":500,"protectionPrice":200,
+        "multiplierPrice":150,"healthPrice":350,"multiplierMinimum":15
+    })
+}
+
+pub fn shop_item(input: &Value) -> Value {
+    let id = input.get("id").unwrap_or(input);
+    shop_catalog()["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item.get("id") == Some(id)))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+pub fn shop_reward(input: &Value) -> Value {
+    let level = input
+        .get("level")
+        .and_then(Value::as_i64)
+        .unwrap_or_default();
+    let premium = input.get("premium").is_some_and(truthy);
+    if premium {
+        let skin = match level {
+            5 => Some("p_halo"),
+            10 => Some("p_cosmo"),
+            15 => Some("p_ember"),
+            20 => Some("p_prism"),
+            25 => Some("p_orejas"),
+            30 => Some("p_omega"),
+            _ => None,
+        };
+        if let Some(id) = skin {
+            return json!({"t":"skin","id":id});
+        }
+        if level % 5 == 0 {
+            json!({"t":"mult"})
+        } else if level % 7 == 0 {
+            json!({"t":"prot"})
+        } else {
+            json!({"t":"gem","n":if level % 2 == 1 {25} else {40}})
+        }
+    } else if level % 10 == 0 {
+        json!({"t":"prot"})
+    } else if level % 4 == 0 {
+        json!({"t":"hp"})
+    } else {
+        json!({"t":"gem","n":10 + level / 5 * 5})
+    }
+}
+
+pub fn secret_gem_reward() -> Value {
+    json!(5)
+}
+
+pub fn secret_discovery(input: &Value) -> Value {
+    let landmark = input.get("landmark").unwrap_or(&Value::Null);
+    let name = landmark
+        .get("talk")
+        .and_then(|talk| talk.get("n"))
+        .filter(|name| truthy(name));
+    let valid_secret = field_text(landmark, "kind") == "egg" && name.is_some();
+    let found = valid_secret
+        && name.is_some_and(|name| {
+            input
+                .get("eggs")
+                .and_then(|eggs| eggs.get(js_string(name).as_str()))
+                .is_some_and(truthy)
+        });
+    json!({
+        "eligible":valid_secret && !found,
+        "found":found,
+        "count":js_object_key_count(input.get("eggs")),
+        "gems":5
+    })
+}
+
 pub fn render_stats(input: &Value) -> Value {
     let badge = escape_html(&field_text(input, "badge"));
     let level = escape_html(&field_text(input, "level"));
@@ -563,6 +876,120 @@ pub fn render_previous_stage(stage: &Value) -> Value {
         "<button class=\"prevstage\">← Etapa {}</button>",
         escape_html(&js_string(stage))
     ))
+}
+
+fn path_node_done(node: &Value, progress: &Value) -> bool {
+    let lesson_ids = node
+        .get("lessons")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_array);
+    match lesson_ids {
+        Some(lesson_ids) => lesson_ids
+            .iter()
+            .all(|lesson_id| progress.get(js_property_key(lesson_id)).is_some_and(truthy)),
+        None => node
+            .get("lessonId")
+            .and_then(|lesson_id| progress.get(js_property_key(lesson_id)))
+            .is_some_and(truthy),
+    }
+}
+
+fn path_unit_done(unit: &Value, progress: &Value) -> bool {
+    unit.get("nodes")
+        .and_then(Value::as_array)
+        .is_some_and(|nodes| nodes.iter().all(|node| path_node_done(node, progress)))
+}
+
+fn path_unit_started(unit: &Value, progress: &Value) -> bool {
+    unit.get("nodes")
+        .and_then(Value::as_array)
+        .is_some_and(|nodes| {
+            nodes.iter().any(|node| {
+                let lesson_ids = node
+                    .get("lessons")
+                    .filter(|value| truthy(value))
+                    .and_then(Value::as_array);
+                match lesson_ids {
+                    Some(lesson_ids) => lesson_ids.iter().any(|lesson_id| {
+                        progress.get(js_property_key(lesson_id)).is_some_and(truthy)
+                    }),
+                    None => node
+                        .get("lessonId")
+                        .and_then(|lesson_id| progress.get(js_property_key(lesson_id)))
+                        .is_some_and(truthy),
+                }
+            })
+        })
+}
+
+pub fn path_stage_view(input: &Value) -> Value {
+    let units = input
+        .get("units")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let progress = input.get("progress").unwrap_or(&Value::Null);
+    let stages = units.iter().filter_map(|unit| unit.get("etapa")).fold(
+        Vec::<Value>::new(),
+        |mut stages, stage| {
+            if !stages.contains(stage) {
+                stages.push(stage.clone());
+            }
+            stages
+        },
+    );
+    let open = stages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, stage)| {
+            let first_unit_index = units
+                .iter()
+                .position(|unit| unit.get("etapa") == Some(stage))
+                .unwrap_or(0);
+            let unlocked = index == 0
+                || units[..first_unit_index]
+                    .iter()
+                    .all(|unit| path_unit_done(unit, progress))
+                || units
+                    .iter()
+                    .filter(|unit| unit.get("etapa") == Some(stage))
+                    .any(|unit| path_unit_started(unit, progress));
+            unlocked.then_some(stage)
+        })
+        .collect::<Vec<_>>();
+    let requested = input.get("picked").unwrap_or(&Value::Null);
+    let stage = open
+        .iter()
+        .find(|stage| **stage == requested)
+        .copied()
+        .or_else(|| open.last().copied());
+    let stage_index = stage.and_then(|stage| stages.iter().position(|item| item == stage));
+    let previous = stage_index
+        .filter(|index| *index > 0)
+        .map(|index| stages[index - 1].clone())
+        .unwrap_or(Value::Null);
+    let next_stage = stage_index.and_then(|index| stages.get(index + 1));
+    let next = next_stage.and_then(|next_stage| {
+        units
+            .iter()
+            .find(|unit| unit.get("etapa") == Some(next_stage))
+            .cloned()
+    });
+    let shown = stage.map_or_else(Vec::new, |stage| {
+        units
+            .iter()
+            .filter(|unit| unit.get("etapa") == Some(stage))
+            .cloned()
+            .collect()
+    });
+
+    json!({
+        "shown": shown,
+        "etapa": stage.cloned().unwrap_or(Value::Null),
+        "prev": previous,
+        "next": next,
+        "nextOpen": next_stage.is_some_and(|next_stage| open.contains(&next_stage))
+    })
 }
 
 fn practice_percent(value: Option<&Value>) -> u64 {
@@ -1182,6 +1609,52 @@ pub fn render_profile_people(input: &Value) -> Value {
     json!(render_profile_people_markup(input))
 }
 
+const PROFILE_EDITOR_BG: &[&str] = &[
+    "#1cb0f6", "#58cc02", "#ce82ff", "#ff9600", "#ff4b4b", "#2b70c9",
+];
+const PROFILE_EDITOR_SKIN: &[&str] = &["#fcd5b0", "#f0b98a", "#c68642", "#8d5524"];
+const PROFILE_EDITOR_HAIR: &[&str] = &["#3a2a20", "#12100e", "#b5651d", "#e8c872", "#d6d6d6"];
+const PROFILE_EDITOR_SHIRT: &[&str] = &[
+    "#f2c63c", "#58cc02", "#ff4b4b", "#ce82ff", "#1cb0f6", "#e5e5e5",
+];
+const PROFILE_EDITOR_STYLE: &[&str] = &["Rizado", "Corto", "Largo"];
+const PROFILE_EDITOR_GLASS: &[&str] = &["Sin lentes", "De sol", "Redondos"];
+
+fn profile_editor_options(input: &Value, key: &str) -> Vec<(String, String, bool)> {
+    let colors = match key {
+        "bg" => Some(PROFILE_EDITOR_BG),
+        "skin" => Some(PROFILE_EDITOR_SKIN),
+        "hair" => Some(PROFILE_EDITOR_HAIR),
+        "shirt" => Some(PROFILE_EDITOR_SHIRT),
+        _ => None,
+    };
+    if let Some(colors) = colors {
+        let selected = field_text(input, key);
+        return colors
+            .iter()
+            .map(|value| ((*value).to_owned(), String::new(), selected == *value))
+            .collect();
+    }
+
+    let labels = match key {
+        "style" => Some(PROFILE_EDITOR_STYLE),
+        "glass" => Some(PROFILE_EDITOR_GLASS),
+        _ => None,
+    };
+    labels
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            (
+                index.to_string(),
+                (*label).to_owned(),
+                input.get(key).and_then(Value::as_u64) == Some(index as u64),
+            )
+        })
+        .collect()
+}
+
 pub fn render_profile_editor(input: &Value) -> Value {
     let mut html = format!(
         "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Editar perfil\"><div class=\"pmc\"><h2>Editar perfil</h2><div class=\"pprev\" style=\"background:{}\">{} </div><label>Nombre<input class=\"inp\" id=\"pn\" maxlength=\"20\" value=\"{}\"></label><label>Usuario<input class=\"inp\" id=\"pu\" maxlength=\"20\" value=\"{}\"></label><label>País (para el ranking nacional)<select class=\"inp\" id=\"pc\">",
@@ -1220,31 +1693,234 @@ pub fn render_profile_editor(input: &Value) -> Value {
         ("shirt", "Camiseta"),
     ] {
         html.push_str(&format!("<div class=\"pg\"><span>{title}</span>"));
-        if let Some(options) = input
-            .get("options")
-            .and_then(|options| options.get(key))
-            .and_then(Value::as_array)
-        {
-            for option in options {
-                let value = escape_html(&field_text(option, "value"));
-                let selected = option.get("selected").is_some_and(truthy);
-                let class = if selected { " sel" } else { "" };
-                if key == "style" || key == "glass" {
-                    html.push_str(&format!(
-                        "<button class=\"cat{class}\" data-o=\"{key}\" data-v=\"{value}\">{}</button>",
-                        escape_html(&field_text(option, "label"))
-                    ));
-                } else {
-                    html.push_str(&format!(
+        for (raw_value, label, selected) in profile_editor_options(input, key) {
+            let value = escape_html(&raw_value);
+            let class = if selected { " sel" } else { "" };
+            if key == "style" || key == "glass" {
+                html.push_str(&format!(
+                    "<button class=\"cat{class}\" data-o=\"{key}\" data-v=\"{value}\">{}</button>",
+                    escape_html(&label)
+                ));
+            } else {
+                html.push_str(&format!(
                         "<button class=\"sw{class}\" data-o=\"{key}\" data-v=\"{value}\" style=\"background:{value}\" aria-label=\"{key} {value}\"></button>"
                     ));
-                }
             }
         }
         html.push_str("</div>");
     }
     html.push_str("<div class=\"prow\"><button class=\"pbtn\" data-act=\"cancel\">Cancelar</button><button class=\"big\" data-act=\"save\">Guardar</button></div></div></div>");
     json!(html)
+}
+
+pub fn profile_defaults(input: &Value) -> Value {
+    let mut profile = json!({
+        "name":"Jugador","user":"jugador","country":"MX","bg":"#1cb0f6",
+        "skin":"#fcd5b0","hair":"#3a2a20","style":0,"glass":1,
+        "shirt":"#f2c63c","acc":0,"aura":""
+    });
+    if let (Some(defaults), Some(overrides)) = (profile.as_object_mut(), input.as_object()) {
+        defaults.extend(overrides.clone());
+    }
+    profile
+}
+
+pub fn profile_avatar(input: &Value) -> Value {
+    const ACCESSORIES: [&str; 7] = [
+        "",
+        r##"<path d="M40 30L44 14L52 24L60 10L68 24L76 14L80 30Z" fill="#ffc800" stroke="#a8740f" stroke-width="2" stroke-linejoin="round"/>"##,
+        r##"<path d="M36 42Q38 18 60 18Q82 18 84 42Z" fill="#ff4b4b"/><path d="M34 42H102" stroke="#c93030" stroke-width="6" stroke-linecap="round"/>"##,
+        r##"<path d="M33 46Q33 14 60 14Q87 14 87 46Z" fill="#c9ced6" stroke="#555c66" stroke-width="3"/><rect x="56" y="14" width="8" height="30" fill="#8a929e"/>"##,
+        r##"<path d="M36 38L33 12L52 26ZM84 38L87 12L68 26Z" fill="#ff9ae8" stroke="#10222b" stroke-width="2" stroke-linejoin="round"/>"##,
+        r##"<ellipse cx="60" cy="12" rx="22" ry="6" fill="none" stroke="#ffe27a" stroke-width="4"/>"##,
+        r##"<rect x="35" y="36" width="50" height="8" rx="3" fill="#1cb0f6"/><path d="M85 40l13 7M85 40l12-8" stroke="#1cb0f6" stroke-width="4" stroke-linecap="round"/>"##,
+    ];
+    const HAIR_BACK: [&str; 3] = [
+        r#"<g fill="{hair}"><circle cx="36" cy="42" r="16"/><circle cx="60" cy="28" r="20"/><circle cx="84" cy="42" r="16"/><circle cx="44" cy="30" r="14"/><circle cx="76" cy="30" r="14"/></g>"#,
+        "",
+        r#"<rect x="31" y="24" width="58" height="72" rx="26" fill="{hair}"/>"#,
+    ];
+    const GLASSES: [&str; 3] = [
+        r##"<circle cx="50" cy="56" r="2.6" fill="#10222b"/><circle cx="70" cy="56" r="2.6" fill="#10222b"/>"##,
+        r##"<rect x="37" y="49" width="21" height="13" rx="5" fill="#10222b"/><rect x="62" y="49" width="21" height="13" rx="5" fill="#10222b"/><path d="M58 53h4" stroke="#10222b" stroke-width="2.5"/>"##,
+        r##"<g fill="none" stroke="#10222b" stroke-width="2.4"><circle cx="49" cy="56" r="8"/><circle cx="71" cy="56" r="8"/><path d="M57 56h6"/></g><circle cx="49" cy="56" r="2.4" fill="#10222b"/><circle cx="71" cy="56" r="2.4" fill="#10222b"/>"##,
+    ];
+    let hair = escape_html(&field_text(input, "hair"));
+    let style = input.get("style").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let glass = input.get("glass").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let accessory = input
+        .get("acc")
+        .and_then(Value::as_i64)
+        .map(|value| value as i32 as usize)
+        .and_then(|index| ACCESSORIES.get(index))
+        .copied()
+        .unwrap_or_default();
+    let aura = input.get("aura").filter(|value| truthy(value));
+    let aura = aura
+        .map(|value| {
+            let color = escape_html(&js_string(value));
+            let id = escape_html(&field_text(input, "id"));
+            format!("<defs><radialGradient id=\"{id}\"><stop offset=\".4\" stop-color=\"{color}\" stop-opacity=\".85\"/><stop offset=\"1\" stop-color=\"{color}\" stop-opacity=\"0\"/></radialGradient></defs><circle cx=\"60\" cy=\"62\" r=\"60\" fill=\"url(#{id})\"/>")
+        })
+        .unwrap_or_default();
+    let front = if style == 0 {
+        format!(
+            r#"<path d="M36 48Q36 24 60 24Q84 24 84 48Q72 36 60 38Q48 36 36 48Z" fill="{hair}"/>"#
+        )
+    } else {
+        format!(r#"<path d="M35 50Q34 24 60 24Q86 24 85 50Q70 38 35 50Z" fill="{hair}"/>"#)
+    };
+    let name = escape_html(&field_text(input, "name"));
+    let skin = escape_html(&field_text(input, "skin"));
+    let shirt = escape_html(&field_text(input, "shirt"));
+    let size = input
+        .get("size")
+        .filter(|value| !value.is_null())
+        .map(js_string)
+        .unwrap_or_else(|| "120".to_owned());
+    let size = escape_html(&size);
+    let back = HAIR_BACK
+        .get(style)
+        .copied()
+        .unwrap_or_default()
+        .replace("{hair}", &hair);
+    let glasses = GLASSES.get(glass).copied().unwrap_or_default();
+    json!(format!(
+        r##"<svg viewBox="0 0 120 120" width="{size}" height="{size}" role="img" aria-label="Avatar de {name}">{aura}{back}<rect x="51" y="76" width="18" height="16" fill="{skin}"/><path d="M18 120Q20 88 60 84Q100 88 102 120Z" fill="{shirt}"/><ellipse cx="60" cy="56" rx="24" ry="28" fill="{skin}"/>{front}{glasses}{accessory}<path d="M53 71Q60 77 67 71" fill="none" stroke="#10222b" stroke-width="2.6" stroke-linecap="round"/></svg>"##
+    ))
+}
+
+pub fn profile_avatar_payload(input: &Value) -> Value {
+    let mut payload = serde_json::Map::new();
+    for key in ["bg", "skin", "hair", "shirt", "style", "glass"] {
+        if let Some(value) = input.get(key) {
+            payload.insert(key.to_owned(), value.clone());
+        }
+    }
+    payload.insert(
+        "acc".to_owned(),
+        input
+            .get("acc")
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(|| json!(0)),
+    );
+    payload.insert(
+        "aura".to_owned(),
+        input
+            .get("aura")
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(|| json!("")),
+    );
+    Value::Object(payload)
+}
+
+fn truncate_utf16(value: &str, max_units: usize) -> String {
+    let units = value.encode_utf16().take(max_units).collect::<Vec<_>>();
+    String::from_utf16_lossy(&units)
+}
+
+pub fn normalize_profile_save(input: &Value) -> Value {
+    let draft = input.get("draft").unwrap_or(&Value::Null);
+    let defaults = profile_defaults(&Value::Null);
+    let mut profile = draft.as_object().cloned().unwrap_or_default();
+    let mut name = draft
+        .get("name")
+        .map(js_string)
+        .unwrap_or_default()
+        .trim_matches(|character: char| character.is_whitespace() || character == '\u{feff}')
+        .to_owned();
+    name = truncate_utf16(&name, 20);
+    if name.is_empty() {
+        name = field_text(&defaults, "name");
+    }
+    let username = draft
+        .get("user")
+        .map(js_string)
+        .unwrap_or_default()
+        .to_lowercase()
+        .chars()
+        .filter(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || *character == '_'
+        })
+        .take(20)
+        .collect::<String>();
+    let username = if username.is_empty() {
+        field_text(&defaults, "user")
+    } else {
+        username
+    };
+    profile.insert("name".to_owned(), json!(name));
+    profile.insert("user".to_owned(), json!(username));
+    let avatar = profile_avatar_payload(draft);
+    let mut body = json!({"displayName":name,"avatar":avatar});
+    if let Some(country) = draft.get("country") {
+        body["country"] = country.clone();
+    }
+    if username
+        != input
+            .get("currentUsername")
+            .map(js_string)
+            .unwrap_or_default()
+    {
+        body["username"] = json!(username);
+    }
+    json!({"profile":profile,"body":body})
+}
+
+fn format_profile_count(value: Option<&Value>) -> String {
+    let number = number(value).floor();
+    if number.is_nan() {
+        return "NaN".to_owned();
+    }
+    if number.is_infinite() {
+        return if number.is_sign_negative() {
+            "-∞".to_owned()
+        } else {
+            "∞".to_owned()
+        };
+    }
+    let digits = format!("{:.0}", number.abs());
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().rev().enumerate() {
+        if index > 0 && index % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    let grouped = grouped.chars().rev().collect::<String>();
+    if number.is_sign_negative() {
+        format!("-{grouped}")
+    } else {
+        grouped
+    }
+}
+
+pub fn profile_statistics(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let achievement_stats = achievement_stats(&json!({"state":state}));
+    let done = js_object_key_count(state.get("ach"));
+    let total = input
+        .get("achievementTotal")
+        .cloned()
+        .unwrap_or_else(|| json!(0));
+    let lessons = state_counter(state, "les");
+    let league_value = format!(
+        "{} {}",
+        field_text(input, "leagueName"),
+        field_text(input, "leagueDivision")
+    );
+    json!([
+        {"icon":"🔥","value":format_profile_count(state.get("s")),"label":"días de racha"},
+        {"icon":"⚡","value":format_profile_count(state.get("xp")),"label":"EXP totales"},
+        {"iconHtml":input.get("leagueBadgeHtml").cloned().unwrap_or_else(|| json!("")),"value":league_value,"label":"liga actual"},
+        {"icon":"🥇","value":format_profile_count(achievement_stats.get("top3")),"label":"veces en el top 3"},
+        {"icon":"🏆","value":format_profile_count(achievement_stats.get("bs")),"label":"mejor racha"},
+        {"icon":"📚","value":format_profile_count(Some(&lessons)),"label":"lecciones"},
+        {"icon":"🎖️","value":format!("{done} / {}", js_string(&total)),"label":"logros"},
+        {"icon":"💎","value":format_profile_count(state.get("g")),"label":"gemas"}
+    ])
 }
 
 pub fn render_profile(input: &Value) -> Value {
@@ -3355,6 +4031,211 @@ pub fn render_game_controls(input: &Value) -> Value {
     }
 }
 
+pub fn game_fx_burst(input: &Value) -> Value {
+    let count = input.get("n").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let x = field_number(input, "x");
+    let y = field_number(input, "y");
+    let speed = field_number(input, "sp");
+    let upward_speed = field_number(input, "up");
+    let colors = input
+        .get("colors")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let random = input
+        .get("random")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    json!((0..count)
+        .map(|index| {
+            let sample = |offset: usize| {
+                random
+                    .get(index * 4 + offset)
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0)
+            };
+            json!({
+                "x": x,
+                "y": y,
+                "vx": (sample(0) - 0.5) * speed * 2.0,
+                "vy": -sample(1) * upward_speed - 8.0,
+                "l": 0.5 + sample(2) * 0.6,
+                "c": colors.get(index % colors.len().max(1)),
+                "s": if sample(3) < 0.3 { 2 } else { 1 }
+            })
+        })
+        .collect::<Vec<_>>())
+}
+
+pub fn game_fx_step(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let particles = input
+        .get("particles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|particle| {
+            let life = field_number(particle, "l") - dt;
+            if life <= 0.0 {
+                return None;
+            }
+            Some(json!({
+                "x": field_number(particle, "x") + field_number(particle, "vx") * dt,
+                "y": field_number(particle, "y") + field_number(particle, "vy") * dt,
+                "vx": field_number(particle, "vx"),
+                "vy": field_number(particle, "vy") + 130.0 * dt,
+                "l": life,
+                "c": particle.get("c").cloned().unwrap_or(Value::Null),
+                "s": particle.get("s").cloned().unwrap_or(Value::Null)
+            }))
+        })
+        .collect::<Vec<_>>();
+    json!(particles)
+}
+
+fn person_color(color: &Value, light: f64, ambient: &Value) -> String {
+    let channels = (0..3)
+        .map(|index| {
+            let component = color
+                .as_array()
+                .and_then(|values| values.get(index))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let multiplier = ambient
+                .as_array()
+                .and_then(|values| values.get(index))
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0);
+            (component * light * multiplier) as i32
+        })
+        .collect::<Vec<_>>();
+    format!("rgb({},{},{})", channels[0], channels[1], channels[2])
+}
+
+fn person_box_commands(
+    x: f64,
+    y: f64,
+    width: i32,
+    height: i32,
+    color: &Value,
+    ambient: &Value,
+) -> Vec<Value> {
+    let half = width >> 1;
+    let mut commands = Vec::with_capacity(3);
+    if height > 0 {
+        let left = (0..width)
+            .map(|index| {
+                json!([
+                    x - f64::from(width) + f64::from(index),
+                    y - f64::from(height) + f64::from(index >> 1),
+                    1,
+                    height
+                ])
+            })
+            .collect::<Vec<_>>();
+        commands.push(json!({"color":person_color(color, 0.8, ambient),"rects":left}));
+        let right = (0..width)
+            .map(|index| {
+                json!([
+                    x + f64::from(index),
+                    y - f64::from(height) + f64::from(half - ((index + 1) >> 1)),
+                    1,
+                    height
+                ])
+            })
+            .collect::<Vec<_>>();
+        commands.push(json!({"color":person_color(color, 0.62, ambient),"rects":right}));
+    }
+    let top = (-half..=half)
+        .map(|offset| {
+            let span = width - 2 * offset.abs();
+            json!([
+                x - f64::from(span),
+                y - f64::from(height) + f64::from(offset),
+                2 * span,
+                1
+            ])
+        })
+        .collect::<Vec<_>>();
+    commands.push(json!({"color":person_color(color, 1.0, ambient),"rects":top}));
+    commands
+}
+
+pub fn person_sprite(input: &Value) -> Value {
+    let x = field_number(input, "x");
+    let y = field_number(input, "y");
+    let t = field_number(input, "t");
+    let raised = (t * 3.0).sin().abs() * 2.0;
+    let y = y - f64::from(raised as i32);
+    let ambient = input.get("ambient").unwrap_or(&Value::Null);
+    let hair = input.get("hair").unwrap_or(&Value::Null);
+    let coat = input.get("coat").unwrap_or(&Value::Null);
+    let default_skin = json!([242, 198, 160]);
+    let skin = input.get("skin").unwrap_or(&default_skin);
+    let shoes = json!([58, 42, 32]);
+    let mut commands = vec![json!({
+        "color":"rgba(0,0,0,.25)",
+        "rects":[[x-5.0,field_number(input,"y")-1.0,10,2]]
+    })];
+    for (width, height, color) in [(3, 5, &shoes), (4, 8, coat), (4, 8, hair), (3, 5, skin)] {
+        commands.extend(person_box_commands(x, y, width, height, color, ambient));
+    }
+    commands.push(json!({
+        "color":"#222",
+        "rects":[[x-2.0,y-16.0,1,1],[x+1.0,y-16.0,1,1]]
+    }));
+    json!(commands)
+}
+
+fn parse_hex_rgb(value: &Value) -> Option<[i32; 3]> {
+    let hex = value.as_str()?.strip_prefix('#')?;
+    if hex.len() != 6 {
+        return None;
+    }
+    let mut channels = [0; 3];
+    for (index, channel) in channels.iter_mut().enumerate() {
+        let pair = std::str::from_utf8(&hex.as_bytes()[index * 2..index * 2 + 2]).ok()?;
+        *channel = i32::from(u8::from_str_radix(pair, 16).ok()?);
+    }
+    Some(channels)
+}
+
+pub fn sky_gradient(input: &Value) -> Value {
+    let Some(start) = input.get("start").and_then(parse_hex_rgb) else {
+        return json!({"error":"El color inicial del cielo debe ser #RRGGBB."});
+    };
+    let Some(end) = input.get("end").and_then(parse_hex_rgb) else {
+        return json!({"error":"El color final del cielo debe ser #RRGGBB."});
+    };
+    let steps = input.get("steps").and_then(Value::as_u64).unwrap_or(0) as usize;
+    json!((0..steps)
+        .map(|index| {
+            let amount = index as f64 / steps as f64;
+            let channels = (0..3)
+                .map(|channel| {
+                    (f64::from(start[channel]) + f64::from(end[channel] - start[channel]) * amount)
+                        as i32
+                })
+                .collect::<Vec<_>>();
+            format!("rgb({},{},{})", channels[0], channels[1], channels[2])
+        })
+        .collect::<Vec<_>>())
+}
+
+pub fn sprite_enemy_box(input: &Value) -> Value {
+    let kind = input.get("kind").and_then(Value::as_str).unwrap_or("");
+    let (width, height) = match kind {
+        "golem" => (16.0, 17.0),
+        "beast" => (26.0, 14.0),
+        "bird" => (14.0, 26.0),
+        _ => return json!({"error":"Tipo de enemigo no válido."}),
+    };
+    let scale = input.get("k").and_then(Value::as_f64).unwrap_or(1.0);
+    json!({"w":width*scale,"h":height*scale})
+}
+
 pub fn render_world_talk_shell() -> Value {
     json!("<b></b><p></p><i class=\"nx\">▼</i>")
 }
@@ -4125,6 +5006,139 @@ pub fn achievement_stats(input: &Value) -> Value {
     }
     stats.insert("ach".into(), json!(js_object_key_count(state.get("ach"))));
     Value::Object(stats)
+}
+
+fn achievement_search_key(value: &str) -> String {
+    value
+        .nfd()
+        .filter(|character| !('\u{300}'..='\u{36f}').contains(character))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn achievement_completion(achievement: &Value, stats: &Value) -> f64 {
+    let Some(key) = achievement
+        .get("key")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_str)
+    else {
+        return 0.0;
+    };
+    let value = number(stats.get(key));
+    let target = number(achievement.get("n"));
+    if value.is_nan() || target.is_nan() {
+        f64::NAN
+    } else {
+        value.min(target) / target
+    }
+}
+
+pub fn filter_achievements(input: &Value) -> Value {
+    let catalog = input
+        .get("catalog")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let unlocked = input.get("unlocked").filter(|value| truthy(value));
+    let stats = input.get("stats").unwrap_or(&Value::Null);
+    let filters = input.get("filters").unwrap_or(&Value::Null);
+    let category = filters.get("cat").and_then(Value::as_str).unwrap_or("all");
+    let difficulty = number(filters.get("diff"));
+    let status = filters
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("all");
+    let sort = filters.get("sort").and_then(Value::as_str).unwrap_or("cat");
+    let query = filters
+        .get("q")
+        .and_then(Value::as_str)
+        .map(trim_js_whitespace)
+        .unwrap_or_default();
+    let needle = achievement_search_key(query);
+    let is_unlocked = |achievement: &Value| {
+        achievement
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| unlocked.and_then(|values| values.get(id)))
+            .is_some_and(truthy)
+    };
+
+    let mut visible = catalog
+        .into_iter()
+        .filter(|achievement| {
+            if category != "all" && achievement.get("cat").and_then(Value::as_str) != Some(category)
+            {
+                return false;
+            }
+            if difficulty >= 0.0 && number(achievement.get("d")) != difficulty {
+                return false;
+            }
+            let unlocked = is_unlocked(achievement);
+            if (status == "on" && !unlocked) || (status == "off" && unlocked) {
+                return false;
+            }
+            if !needle.is_empty() {
+                let secret = achievement.get("secret").is_some_and(truthy);
+                let haystack = if unlocked || !secret {
+                    format!(
+                        "{} {}",
+                        achievement
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                        achievement
+                            .get("desc")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                    )
+                } else {
+                    String::new()
+                };
+                if !achievement_search_key(&haystack).contains(&needle) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect::<Vec<_>>();
+
+    match sort {
+        "diff" => visible.sort_by(|left, right| {
+            number(left.get("d"))
+                .partial_cmp(&number(right.get("d")))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }),
+        "recent" => {
+            visible.retain(|achievement| is_unlocked(achievement));
+            visible.sort_by(|left, right| {
+                let left_time = left
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| unlocked.and_then(|values| values.get(id)));
+                let right_time = right
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| unlocked.and_then(|values| values.get(id)));
+                number(right_time)
+                    .partial_cmp(&number(left_time))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+        "close" => {
+            visible.retain(|achievement| {
+                !is_unlocked(achievement) && !achievement.get("secret").is_some_and(truthy)
+            });
+            visible.sort_by(|left, right| {
+                achievement_completion(right, stats)
+                    .partial_cmp(&achievement_completion(left, stats))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+        _ => {}
+    }
+
+    json!(visible.into_iter().cloned().collect::<Vec<_>>())
 }
 
 fn achievement_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
@@ -6682,6 +7696,113 @@ pub fn course_outline(input: &Value) -> Value {
     json!({ "lessonIds": lesson_ids, "locations": locations })
 }
 
+fn revision_cell(value: Option<&Value>) -> String {
+    value
+        .map(js_string)
+        .unwrap_or_else(|| "undefined".to_owned())
+        .replace('|', "\\|")
+        .replace('\n', " ")
+}
+
+pub fn revision_unit_3_report(input: &Value) -> Value {
+    let course = input
+        .get("courses")
+        .and_then(Value::as_array)
+        .and_then(|courses| {
+            courses.iter().find(|course| {
+                course.get("id").and_then(Value::as_str) == Some("ingenieria-computacion")
+            })
+        });
+    let Some(course) = course else {
+        return json!({"error":"No se encontró el programa de Ingeniería en Computación."});
+    };
+    let Some(lessons) = input.get("lessons").and_then(Value::as_object) else {
+        return json!({"error":"No se encontró el banco de lecciones."});
+    };
+
+    let mut markdown = String::from(
+        "# Revisión docente · Unidad 3: El ingeniero y su entorno socioeconómico\n\n\
+         Generado automáticamente con `node scripts-revision-unidad-3.mjs`. Cada fila: pregunta · respuesta correcta · justificación mostrada al estudiante.\n\
+         Los retos «profundidad» y «contraintuitivo» se generan con variaciones numéricas; aquí se muestra una instancia. Marca ✔ lo revisado y anota correcciones.\n\n",
+    );
+    let mut question_count = 0;
+    for unit in course
+        .get("units")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|unit| unit.get("n").and_then(Value::as_i64) == Some(3))
+    {
+        markdown.push_str(&format!(
+            "## Sección {} · {}\n_{}_\n\n",
+            revision_cell(unit.get("section")),
+            revision_cell(unit.get("title")),
+            revision_cell(unit.get("place"))
+        ));
+        for node in unit
+            .get("nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let ids = match node.get("lessons").filter(|value| truthy(value)) {
+                Some(Value::Array(ids)) => ids.clone(),
+                Some(_) => {
+                    return json!({"error":"Los identificadores de lecciones deben ser una lista."})
+                }
+                None => vec![node.get("lessonId").cloned().unwrap_or(Value::Null)],
+            };
+            for id in &ids {
+                let id_key = js_string(id);
+                let Some(exercises) = lessons.get(&id_key).and_then(Value::as_array) else {
+                    return json!({"error":format!("No se encontró el banco de ejercicios «{id_key}».")});
+                };
+                markdown.push_str(&format!(
+                    "### {} · banco `{id_key}`\n\n| ✔ | Pregunta | Respuesta | Justificación |\n|---|---|---|---|\n",
+                    revision_cell(node.get("title"))
+                ));
+                for exercise in exercises {
+                    question_count += 1;
+                    let answer = if exercise.get("t").and_then(Value::as_str) == Some("mc") {
+                        exercise
+                            .get("o")
+                            .and_then(Value::as_array)
+                            .and_then(|options| {
+                                exercise
+                                    .get("a")
+                                    .and_then(Value::as_u64)
+                                    .and_then(|index| options.get(index as usize))
+                            })
+                            .map(js_string)
+                            .unwrap_or_else(|| "undefined".to_owned())
+                    } else {
+                        let Some(parts) = exercise.get("a").and_then(Value::as_array) else {
+                            return json!({"error":format!("Respuesta inválida en «{id_key}».")});
+                        };
+                        parts.iter().map(js_string).collect::<Vec<_>>().join(" / ")
+                    };
+                    let challenge = exercise
+                        .get("challengeKind")
+                        .filter(|value| truthy(value))
+                        .map(|value| format!(" _(reto {})_", js_string(value)))
+                        .unwrap_or_default();
+                    markdown.push_str(&format!(
+                        "| ☐ | {}{challenge} | {} | {} |\n",
+                        revision_cell(exercise.get("q")),
+                        revision_cell(Some(&json!(answer))),
+                        revision_cell(exercise.get("why"))
+                    ));
+                }
+                markdown.push('\n');
+            }
+        }
+    }
+    markdown.push_str(&format!(
+        "\n_Total de preguntas listadas: {question_count}._\n"
+    ));
+    json!({"markdown":markdown,"questionCount":question_count})
+}
+
 fn fresh_theory_card() -> Value {
     json!({"ef":2.3,"n":0,"ivl":0,"due":0,"lapses":0,"last":0})
 }
@@ -8054,6 +9175,13 @@ pub unsafe extern "C" fn achievement_stats_json(pointer: u32, length: u32) -> u6
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn filter_achievements_json(pointer: u32, length: u32) -> u64 {
+    output_json(&filter_achievements(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn initialize_local_state_json(pointer: u32, length: u32) -> u64 {
     output_json(&initialize_local_state(&input_json(pointer, length)))
 }
@@ -8123,6 +9251,13 @@ pub unsafe extern "C" fn course_reports_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn course_outline_json(pointer: u32, length: u32) -> u64 {
     output_json(&course_outline(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn revision_unit_3_report_json(pointer: u32, length: u32) -> u64 {
+    output_json(&revision_unit_3_report(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -8242,6 +9377,55 @@ pub unsafe extern "C" fn render_stats_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn country_catalog_json(_pointer: u32, _length: u32) -> u64 {
+    output_json(&country_catalog())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn country_lookup_json(pointer: u32, length: u32) -> u64 {
+    output_json(&country_lookup(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn country_flag_json(pointer: u32, length: u32) -> u64 {
+    output_json(&country_flag(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// The input pointer and length must reference valid UTF-8 JSON.
+pub unsafe extern "C" fn league_catalog_json(_pointer: u32, _length: u32) -> u64 {
+    output_json(&league_catalog())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_standing_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_standing(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_cycle_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_cycle(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// The input pointer and length must reference valid UTF-8 JSON.
+pub unsafe extern "C" fn monthly_challenges_catalog_json(_pointer: u32, _length: u32) -> u64 {
+    output_json(&monthly_challenges_catalog())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_banner_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_banner(&input_json(pointer, length)))
 }
@@ -8314,6 +9498,13 @@ pub unsafe extern "C" fn render_theory_end_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_skip_intro_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_skip_intro(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn path_stage_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&path_stage_view(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -8404,6 +9595,41 @@ pub unsafe extern "C" fn render_profile_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn profile_defaults_json(pointer: u32, length: u32) -> u64 {
+    output_json(&profile_defaults(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn profile_avatar_json(pointer: u32, length: u32) -> u64 {
+    output_json(&profile_avatar(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn profile_avatar_payload_json(pointer: u32, length: u32) -> u64 {
+    output_json(&profile_avatar_payload(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn normalize_profile_save_json(pointer: u32, length: u32) -> u64 {
+    output_json(&normalize_profile_save(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn profile_statistics_json(pointer: u32, length: u32) -> u64 {
+    output_json(&profile_statistics(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_profile_people_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_profile_people(&input_json(pointer, length)))
 }
@@ -8413,6 +9639,41 @@ pub unsafe extern "C" fn render_profile_people_json(pointer: u32, length: u32) -
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_profile_editor_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_profile_editor(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_catalog_json(_pointer: u32, _length: u32) -> u64 {
+    output_json(&shop_catalog())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_item_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_item(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_reward_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_reward(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// The input pointer and length are ignored.
+pub unsafe extern "C" fn secret_gem_reward_json(_pointer: u32, _length: u32) -> u64 {
+    output_json(&secret_gem_reward())
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn secret_discovery_json(pointer: u32, length: u32) -> u64 {
+    output_json(&secret_discovery(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -8509,6 +9770,13 @@ pub unsafe extern "C" fn render_league_result_json(pointer: u32, length: u32) ->
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_result_presentation_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_result_presentation(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_score_scene_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_score_scene(&input_json(pointer, length)))
 }
@@ -8595,6 +9863,41 @@ pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_controls_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_controls(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn game_fx_burst_json(pointer: u32, length: u32) -> u64 {
+    output_json(&game_fx_burst(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn game_fx_step_json(pointer: u32, length: u32) -> u64 {
+    output_json(&game_fx_step(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn person_sprite_json(pointer: u32, length: u32) -> u64 {
+    output_json(&person_sprite(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn sky_gradient_json(pointer: u32, length: u32) -> u64 {
+    output_json(&sky_gradient(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn sprite_enemy_box_json(pointer: u32, length: u32) -> u64 {
+    output_json(&sprite_enemy_box(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -8721,16 +10024,44 @@ pub unsafe extern "C" fn normalize(pointer: u32, length: u32) -> u64 {
     (u64::from(output_length) << 32) | u64::from(output_pointer)
 }
 
+#[no_mangle]
+pub extern "C" fn iso_mix_component(from: f64, to: f64, amount: f64) -> f64 {
+    from + (to - from) * amount
+}
+
+#[no_mangle]
+pub extern "C" fn iso_smoothstep(edge0: f64, edge1: f64, value: f64) -> f64 {
+    let amount = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    amount * amount * (3.0 - 2.0 * amount)
+}
+
+#[no_mangle]
+pub extern "C" fn game_clamp(value: f64, min: f64, max: f64) -> f64 {
+    if value.is_nan() || min.is_nan() || max.is_nan() {
+        return f64::NAN;
+    }
+    value.min(max).max(min)
+}
+
+#[no_mangle]
+pub extern "C" fn sprite_shade_channel(channel: i32, factor: f64) -> i32 {
+    ((f64::from(channel) * (1.0 + factor)) as i32).clamp(0, 255)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         achievement_condition, achievement_stats, apply_learning_event, arrange_exercises,
         bkt_update, build_learning_event, build_theory_session, claim_daily_quest, coach_facts,
-        count_theory, course_outline, daily_challenge_ids, daily_quests, days_until_recall,
-        due_topics, ensure_battle_pass, evaluate_achievements, fresh_theory_card, gain_gems,
-        gain_xp, initialize_local_state, interleave_challenges, lesson_models, lesson_statistics,
-        local_study_plan, matches_code_output, migrate_xp_history, next_half_life,
-        normalize_answer, normalize_code_output, pick_questions, recall_at,
+        count_theory, country_catalog, country_flag, country_lookup, course_outline,
+        daily_challenge_ids, daily_quests, days_until_recall, due_topics, ensure_battle_pass,
+        evaluate_achievements, filter_achievements, fresh_theory_card, gain_gems, gain_xp,
+        game_clamp, game_fx_burst, game_fx_step, initialize_local_state, interleave_challenges,
+        iso_mix_component, iso_smoothstep, league_catalog, league_result_presentation,
+        league_standing, lesson_models, lesson_statistics, local_study_plan, matches_code_output,
+        migrate_xp_history, monthly_challenges_catalog, next_half_life, normalize_answer,
+        normalize_code_output, normalize_profile_save, path_stage_view, person_sprite,
+        pick_questions, profile_avatar, profile_avatar_payload, profile_defaults, recall_at,
         render_achievement_results, render_achievements_shell, render_app_shell, render_banner,
         render_boot_error, render_challenges, render_code_exercise, render_duel,
         render_exercise_widget, render_game_controls, render_game_feedback_panel,
@@ -8741,13 +10072,279 @@ mod tests {
         render_previous_stage, render_quests, render_quiz_feedback, render_quiz_finish,
         render_quiz_question, render_score_overlay, render_score_scene, render_skip_intro,
         render_slide_graph, render_stats, render_theory_card, render_theory_end, render_toast,
-        render_world_talk_shell, review_theory_card, rollover_state, score_level,
-        section_skip_plan, select_adaptive_exercise, sync_daily_quests, theory_card,
-        track_progress, trim_learning_history, tutor_error_message, tutor_prompt, update_score,
-        weak_topics,
+        render_world_talk_shell, review_theory_card, revision_unit_3_report, rollover_state,
+        score_level, secret_discovery, secret_gem_reward, section_skip_plan,
+        select_adaptive_exercise, shop_catalog, shop_item, shop_reward, sky_gradient,
+        sprite_enemy_box, sprite_shade_channel, sync_daily_quests, theory_card, track_progress,
+        trim_learning_history, tutor_error_message, tutor_prompt, update_score, weak_topics,
     };
     use serde_json::{json, Value};
     use std::collections::HashSet;
+
+    #[test]
+    fn computes_isometric_blending_and_smooth_zone_transitions() {
+        assert_eq!(iso_mix_component(0.5, 1.0, 0.25), 0.625);
+        assert_eq!(iso_smoothstep(0.0, 1.0, -0.5), 0.0);
+        assert_eq!(iso_smoothstep(0.0, 1.0, 0.5), 0.5);
+        assert_eq!(iso_smoothstep(0.0, 1.0, 1.5), 1.0);
+        assert!(iso_smoothstep(2.0, 2.0, 2.0).is_nan());
+    }
+
+    #[test]
+    fn clamps_game_values_with_javascript_min_max_semantics() {
+        assert_eq!(game_clamp(5.0, 0.0, 4.0), 4.0);
+        assert_eq!(game_clamp(-5.0, 0.0, 4.0), 0.0);
+        assert_eq!(game_clamp(5.0, 8.0, 4.0), 8.0);
+        assert!(game_clamp(f64::NAN, 0.0, 1.0).is_nan());
+        assert!(game_clamp(0.5, f64::NAN, 1.0).is_nan());
+    }
+
+    #[test]
+    fn computes_enemy_hitboxes_and_shaded_sprite_channels_in_rust() {
+        assert_eq!(
+            sprite_enemy_box(&json!({"kind":"golem"})),
+            json!({"w":16.0,"h":17.0})
+        );
+        assert_eq!(
+            sprite_enemy_box(&json!({"kind":"beast","k":2.3})),
+            json!({"w":59.8,"h":32.199999999999996})
+        );
+        assert_eq!(
+            sprite_enemy_box(&json!({"kind":"unknown"})),
+            json!({"error":"Tipo de enemigo no válido."})
+        );
+        assert_eq!(sprite_shade_channel(16, 0.15), 18);
+        assert_eq!(sprite_shade_channel(255, 0.15), 255);
+        assert_eq!(sprite_shade_channel(15, -0.2), 12);
+        assert_eq!(sprite_shade_channel(-20, 0.0), 0);
+    }
+
+    #[test]
+    fn simulates_game_particles_in_rust_with_legacy_random_samples() {
+        let particles = game_fx_burst(&json!({
+            "x":10,"y":20,"n":2,"sp":40,"up":30,
+            "colors":["red","blue"],
+            "random":[0.0,0.25,0.5,0.2,0.75,1.0,0.0,0.9]
+        }));
+        assert_eq!(
+            particles,
+            json!([
+                {"x":10.0,"y":20.0,"vx":-40.0,"vy":-15.5,"l":0.8,"c":"red","s":2},
+                {"x":10.0,"y":20.0,"vx":20.0,"vy":-38.0,"l":0.5,"c":"blue","s":1}
+            ])
+        );
+
+        assert_eq!(
+            game_fx_step(&json!({"dt":0.1,"particles":particles})),
+            json!([
+                {"x":6.0,"y":18.45,"vx":-40.0,"vy":-2.5,"l":0.7000000000000001,"c":"red","s":2},
+                {"x":12.0,"y":16.2,"vx":20.0,"vy":-25.0,"l":0.4,"c":"blue","s":1}
+            ])
+        );
+        assert_eq!(
+            game_fx_step(
+                &json!({"dt":0.5,"particles":[{"x":0,"y":0,"vx":0,"vy":0,"l":0.5,"c":"x","s":1}]})
+            ),
+            json!([])
+        );
+    }
+
+    #[test]
+    fn generates_voxel_person_geometry_and_shading_in_rust() {
+        let commands = person_sprite(&json!({
+            "x":10,"y":30,"t":0,
+            "hair":[100,90,80],"coat":[200,100,50],"skin":[240,190,150],
+            "ambient":[1,1,1]
+        }));
+        assert_eq!(commands.as_array().unwrap().len(), 14);
+        assert_eq!(
+            commands[0],
+            json!({
+                "color":"rgba(0,0,0,.25)","rects":[[5.0,29.0,10,2]]
+            })
+        );
+        assert_eq!(commands[1]["color"], "rgb(46,33,25)");
+        assert_eq!(commands[1]["rects"][0], json!([7.0, 25.0, 1, 5]));
+        assert_eq!(
+            commands[13],
+            json!({
+                "color":"#222","rects":[[8.0,14.0,1,1],[11.0,14.0,1,1]]
+            })
+        );
+        let default_skin = person_sprite(&json!({
+            "x":10,"y":30,"t":0,
+            "hair":[100,90,80],"coat":[200,100,50],"ambient":[1,1,1]
+        }));
+        assert_eq!(default_skin[12]["color"], "rgb(242,198,160)");
+
+        let animated = person_sprite(&json!({
+            "x":10,"y":30,"t":std::f64::consts::FRAC_PI_6,
+            "hair":[100,90,80],"coat":[200,100,50],"skin":[240,190,150],
+            "ambient":[1,1,1]
+        }));
+        assert_eq!(animated[1]["rects"][0][1], 23.0);
+        assert_eq!(animated[13]["rects"][0][1], 12.0);
+    }
+
+    #[test]
+    fn generates_the_game_sky_gradient_with_legacy_channel_truncation() {
+        assert_eq!(
+            sky_gradient(&json!({"start":"#000000","end":"#ffffff","steps":4})),
+            json!([
+                "rgb(0,0,0)",
+                "rgb(63,63,63)",
+                "rgb(127,127,127)",
+                "rgb(191,191,191)"
+            ])
+        );
+        assert_eq!(
+            sky_gradient(&json!({"start":"#F2A65A","end":"#FFE6B0","steps":3})),
+            json!(["rgb(242,166,90)", "rgb(246,187,118)", "rgb(250,208,147)"])
+        );
+        assert_eq!(
+            sky_gradient(&json!({"start":"red","end":"#ffffff","steps":1})),
+            json!({"error":"El color inicial del cielo debe ser #RRGGBB."})
+        );
+    }
+
+    #[test]
+    fn keeps_the_country_catalog_and_flag_lookup_contract() {
+        let countries = country_catalog();
+        assert_eq!(countries.as_array().unwrap().len(), 26);
+        assert_eq!(
+            countries[0],
+            json!({"code":"MX","name":"México","g":"es","w":22})
+        );
+        assert_eq!(
+            country_lookup(&json!("BR")),
+            json!({"code":"BR","name":"Brasil","g":"pt","w":8})
+        );
+        assert_eq!(country_lookup(&json!("unknown")), countries[0]);
+        assert_eq!(country_flag(&json!("MX")), "🇲🇽");
+        assert_eq!(country_flag(&json!("GB")), "🇬🇧");
+    }
+
+    #[test]
+    fn keeps_league_and_monthly_challenge_catalogs_stable() {
+        let leagues = league_catalog();
+        assert_eq!(leagues.as_array().unwrap().len(), 17);
+        assert_eq!(leagues[0]["min"], 0);
+        assert_eq!(leagues[0]["pal"]["e"], "#ffffff");
+        assert_eq!(leagues[16]["name"], "Antimateria");
+
+        let challenges = monthly_challenges_catalog();
+        assert_eq!(challenges["months"].as_array().unwrap().len(), 12);
+        assert_eq!(challenges["months"][0], "enero");
+        assert_eq!(challenges["art"][11], json!(["#c0392b", "🎄"]));
+    }
+
+    #[test]
+    fn computes_league_standings_and_result_copy_in_rust() {
+        let current = league_standing(&json!({"level":4}));
+        assert_eq!(current["lv"], 4);
+        assert_eq!(current["i"], 1);
+        assert_eq!(current["league"]["name"], "Plástico");
+        assert_eq!(current["div"], "II");
+
+        let xp = league_standing(&json!({"xp":200}));
+        assert_eq!(xp["lv"], 5);
+        assert_eq!(xp["league"]["name"], "Plástico");
+        assert_eq!(xp["div"], "I");
+        assert_eq!(league_standing(&json!({"xp":25_000}))["next"], Value::Null);
+
+        assert_eq!(
+            league_result_presentation(&json!({
+                "kind":"down","to":10,"rank":18,"missed":true
+            })),
+            json!({
+                "title":"Descendiste","text":"Quedaste en el puesto 18 y pasaste ciclos sin estudiar. Ahora estás en Cuero II. ¡Recupérala este ciclo!",
+                "up":false,"down":true,"leagueIndex":3
+            })
+        );
+        assert_eq!(
+            league_result_presentation(&json!({"kind":"up","to":1,"rank":2}))["text"],
+            "Quedaste en el puesto 2. Ahora estás en Papel II."
+        );
+    }
+
+    #[test]
+    fn computes_utc_league_cycle_timing_and_level_limits_in_rust() {
+        let start = league_cycle(&json!({"now":0,"level":-3}));
+        assert_eq!(start["days"], 5);
+        assert_eq!(start["id"], 0);
+        assert_eq!(start["end"], 432_000_000.0);
+        assert_eq!(start["fraction"], 0.0);
+        assert_eq!(start["timeLeft"], "5 d 0 h");
+        assert_eq!(start["level"], 0.0);
+
+        let middle = league_cycle(&json!({"now":216_000_000,"level":1.8}));
+        assert_eq!(middle["fraction"], 0.5);
+        assert_eq!(middle["timeLeft"], "2 d 12 h");
+        assert_eq!(middle["level"], 1.0);
+
+        let ending = league_cycle(&json!({"now":431_940_000,"level":1000}));
+        assert_eq!(ending["id"], 0);
+        assert_eq!(ending["timeLeft"], "1 min");
+        assert_eq!(ending["level"], ending["maxLevel"]);
+
+        let next = league_cycle(&json!({"now":432_000_000,"level":0}));
+        assert_eq!(next["id"], 1);
+        assert_eq!(next["fraction"], 0.0);
+    }
+
+    #[test]
+    fn keeps_shop_items_and_reward_precedence_stable() {
+        let shop = shop_catalog();
+        assert_eq!(shop["items"].as_array().unwrap().len(), 22);
+        assert_eq!(shop["sell"].as_array().unwrap().len(), 16);
+        assert_eq!(shop_item(&json!({"id":"p_halo"}))["pass"], true);
+        assert_eq!(shop_item(&json!({"id":"missing"})), Value::Null);
+        assert_eq!(
+            shop_reward(&json!({"level":5,"premium":true})),
+            json!({"t":"skin","id":"p_halo"})
+        );
+        assert_eq!(
+            shop_reward(&json!({"level":6,"premium":true})),
+            json!({"t":"gem","n":40})
+        );
+        assert_eq!(
+            shop_reward(&json!({"level":7,"premium":true})),
+            json!({"t":"prot"})
+        );
+        assert_eq!(
+            shop_reward(&json!({"level":4,"premium":false})),
+            json!({"t":"hp"})
+        );
+        assert_eq!(
+            shop_reward(&json!({"level":10,"premium":false})),
+            json!({"t":"prot"})
+        );
+    }
+
+    #[test]
+    fn awards_world_secrets_only_once_and_counts_saved_discoveries() {
+        assert_eq!(secret_gem_reward(), 5);
+        assert_eq!(
+            secret_discovery(&json!({
+                "landmark":{"kind":"egg","talk":{"n":"La respuesta"}},
+                "eggs":{"otra":123}
+            })),
+            json!({"eligible":true,"found":false,"count":1,"gems":5})
+        );
+        assert_eq!(
+            secret_discovery(&json!({
+                "landmark":{"kind":"egg","talk":{"n":"La respuesta"}},
+                "eggs":{"La respuesta":123}
+            })),
+            json!({"eligible":false,"found":true,"count":1,"gems":5})
+        );
+        assert_eq!(
+            secret_discovery(&json!({
+                "landmark":{"kind":"tree","talk":{"n":"No secreto"}}
+            }))["eligible"],
+            false
+        );
+    }
 
     #[test]
     fn builds_socratic_tutor_prompt_and_maps_errors() {
@@ -8850,6 +10447,55 @@ mod tests {
         assert_eq!(normalize_answer(" 3 · X² + 1.0 "), "3x^2+10");
         assert_eq!(normalize_answer("A\tB\nX³+Y⁴"), "abx^3+y^4");
         assert_eq!(normalize_answer("\u{0085}A\u{0085}"), "\u{0085}a\u{0085}");
+    }
+
+    #[test]
+    fn moves_profile_defaults_avatar_markup_and_save_normalization_to_rust() {
+        assert_eq!(
+            profile_defaults(&json!({"name":"Ana","custom":true})),
+            json!({
+                "name":"Ana","user":"jugador","country":"MX","bg":"#1cb0f6",
+                "skin":"#fcd5b0","hair":"#3a2a20","style":0,"glass":1,
+                "shirt":"#f2c63c","acc":0,"aura":"","custom":true
+            })
+        );
+        assert_eq!(
+            profile_avatar_payload(&json!({"bg":"blue","acc":0,"aura":""})),
+            json!({"bg":"blue","acc":0,"aura":""})
+        );
+        let avatar = profile_avatar(&json!({
+            "id":"au1","size":26,"name":"<Ana>","hair":"#111",
+            "skin":"#222","shirt":"#333","style":2,"glass":2,"acc":5,"aura":"#abc"
+        }));
+        let avatar = avatar.as_str().unwrap();
+        assert!(avatar.contains("width=\"26\" height=\"26\""));
+        assert!(avatar.contains("aria-label=\"Avatar de &lt;Ana&gt;\""));
+        assert!(avatar.contains("id=\"au1\""));
+        assert!(avatar.contains("fill=\"#111\""));
+        assert!(avatar.contains("stroke=\"#ffe27a\""));
+        assert!(!avatar.contains("fill=\"#222\"><script"));
+
+        let saved = normalize_profile_save(&json!({
+            "draft":{
+                "name":"  Ana 🐈 sobrante  ","user":"A-na !1_","country":"MX",
+                "bg":"blue","skin":"skin","hair":"hair","shirt":"shirt",
+                "style":1,"glass":2,"acc":0,"aura":""
+            },
+            "currentUsername":"ana1_"
+        }));
+        assert_eq!(saved["profile"]["name"], "Ana 🐈 sobrante");
+        assert_eq!(saved["profile"]["user"], "ana1_");
+        assert_eq!(saved["body"]["displayName"], "Ana 🐈 sobrante");
+        assert!(saved["body"].get("username").is_none());
+        assert_eq!(saved["body"]["avatar"]["acc"], 0);
+
+        let renamed = normalize_profile_save(&json!({
+            "draft":{"name":"   ","user":"New User","country":"CL"},
+            "currentUsername":"old"
+        }));
+        assert_eq!(renamed["profile"]["name"], "Jugador");
+        assert_eq!(renamed["profile"]["user"], "newuser");
+        assert_eq!(renamed["body"]["username"], "newuser");
     }
 
     #[test]
@@ -9027,6 +10673,55 @@ mod tests {
         assert_eq!(stats["dawn"], 0);
         assert_eq!(stats["ach"], 2);
         assert_eq!(stats["lg"], 3);
+    }
+
+    #[test]
+    fn filters_and_orders_achievements_like_the_client() {
+        let ids = |achievements: Value| {
+            json!(achievements
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|achievement| achievement["id"].clone())
+                .collect::<Vec<_>>())
+        };
+        let mut input = json!({
+            "catalog":[
+                {"id":"alpha","cat":"lessons","d":2,"key":"les","n":10,"name":"Árbol","desc":"Completa lecciones"},
+                {"id":"beta","cat":"xp","d":0,"key":"xp","n":20,"name":"Rayo","desc":"Gana experiencia"},
+                {"id":"secret","cat":"secret","d":5,"secret":true,"key":"xp","n":1,"name":"Manzana","desc":"Secreto"},
+                {"id":"recent_old","cat":"xp","d":1,"key":"xp","n":20,"name":"Antiguo","desc":"Desbloqueo"},
+                {"id":"recent_new","cat":"xp","d":3,"key":"xp","n":20,"name":"Nuevo","desc":"Desbloqueo"}
+            ],
+            "unlocked":{"recent_old":1000,"recent_new":2000},
+            "stats":{"les":8,"xp":12},
+            "filters":{"cat":"all","diff":-1,"status":"all","sort":"diff","q":""}
+        });
+
+        assert_eq!(
+            ids(filter_achievements(&input)),
+            json!(["beta", "recent_old", "alpha", "recent_new", "secret"])
+        );
+        input["filters"]["q"] = json!("ARBOL");
+        assert_eq!(ids(filter_achievements(&input)), json!(["alpha"]));
+        input["filters"]["q"] = json!("manzana");
+        assert_eq!(ids(filter_achievements(&input)), json!([]));
+
+        input["unlocked"]["secret"] = json!(3000);
+        assert_eq!(ids(filter_achievements(&input)), json!(["secret"]));
+        input["filters"]["q"] = json!("");
+        input["filters"]["sort"] = json!("recent");
+        assert_eq!(
+            ids(filter_achievements(&input)),
+            json!(["secret", "recent_new", "recent_old"])
+        );
+
+        input["filters"]["sort"] = json!("close");
+        assert_eq!(ids(filter_achievements(&input)), json!(["alpha", "beta"]));
+        input["filters"]["cat"] = json!("xp");
+        input["filters"]["status"] = json!("off");
+        input["filters"]["sort"] = json!("cat");
+        assert_eq!(ids(filter_achievements(&input)), json!(["beta"]));
     }
 
     #[test]
@@ -9409,6 +11104,39 @@ mod tests {
         assert_eq!(outline["locations"][0]["subjectName"], "math");
         assert_eq!(outline["locations"][0]["index"], 1);
         assert_eq!(outline["locations"][1]["nodeLessonCount"], 2);
+    }
+
+    #[test]
+    fn generates_the_unit_three_review_report_in_rust() {
+        let report = revision_unit_3_report(&json!({
+            "courses":[{
+                "id":"ingenieria-computacion",
+                "units":[
+                    {"n":2,"section":1,"title":"Ignorada","nodes":[]},
+                    {"n":3,"section":2,"title":"Sociedad | y economía","place":"Lugar\nA","nodes":[
+                        {"title":"Tema","lessons":["lesson-a"]}
+                    ]}
+                ]
+            }],
+            "lessons":{"lesson-a":[
+                {"t":"mc","q":"Pregunta | uno","o":["Correcta"],"a":0,"why":"Justificación"},
+                {"t":"type","q":"Pregunta dos","a":["x","y"],"why":"Otra","challengeKind":"profundidad"}
+            ]}
+        }));
+        let markdown = report["markdown"].as_str().unwrap();
+        assert_eq!(report["questionCount"], 2);
+        assert!(markdown.contains("## Sección 2 · Sociedad \\| y economía\n_Lugar A_"));
+        assert!(markdown.contains("| ☐ | Pregunta \\| uno | Correcta | Justificación |"));
+        assert!(markdown.contains("| ☐ | Pregunta dos _(reto profundidad)_ | x / y | Otra |"));
+        assert!(!markdown.contains("Ignorada"));
+        assert!(markdown.ends_with("_Total de preguntas listadas: 2._\n"));
+    }
+
+    #[test]
+    fn reports_missing_curriculum_data_instead_of_emitting_an_empty_report() {
+        let result = revision_unit_3_report(&json!({"courses":[],"lessons":{}}));
+        assert!(result["error"].as_str().unwrap().contains("programa"));
+        assert!(result.get("markdown").is_none());
     }
 
     #[test]
@@ -9951,6 +11679,34 @@ mod tests {
             render_world_talk_shell(),
             "<b></b><p></p><i class=\"nx\">▼</i>"
         );
+    }
+
+    #[test]
+    fn computes_path_stages_from_completion_and_started_progress() {
+        let units = json!([
+            {"id":"u1","etapa":1,"nodes":[{"lessons":["a","b"]}]},
+            {"id":"u2","etapa":2,"nodes":[{"lessonId":"c"}]},
+            {"id":"u3","etapa":3,"nodes":[{"lessonId":"d"}]}
+        ]);
+        let started_later = path_stage_view(&json!({
+            "units":units,
+            "progress":{"a":true,"d":true},
+            "picked":2
+        }));
+        assert_eq!(started_later["etapa"], 3);
+        assert_eq!(started_later["prev"], 2);
+        assert_eq!(started_later["shown"][0]["id"], "u3");
+        assert_eq!(started_later["next"], Value::Null);
+
+        let completed_first = path_stage_view(&json!({
+            "units":units,
+            "progress":{"a":true,"b":true},
+            "picked":2
+        }));
+        assert_eq!(completed_first["etapa"], 2);
+        assert_eq!(completed_first["prev"], 1);
+        assert_eq!(completed_first["next"]["id"], "u3");
+        assert!(!completed_first["nextOpen"].as_bool().unwrap());
     }
 
     #[test]

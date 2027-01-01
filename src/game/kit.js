@@ -1,8 +1,13 @@
 // Utilidades compartidas del modo aventura: partículas, entrada (teclado + botones táctiles) y bucle de juego.
+import {gameClamp,gameFxBurst,gameFxStep} from '../wasm/client-logic.js';
+
 export class Fx{
   constructor(){this.a=[]}
-  burst(x,y,n,cols,sp=40,up=30){for(let i=0;i<n;i++)this.a.push({x,y,vx:(Math.random()-.5)*sp*2,vy:-Math.random()*up-8,l:.5+Math.random()*.6,c:cols[i%cols.length],s:Math.random()<.3?2:1})}
-  step(dt){this.a=this.a.filter(p=>(p.l-=dt)>0);this.a.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=130*dt})}
+  burst(x,y,n,cols,sp=40,up=30){
+    const random=Array.from({length:n*4},()=>Math.random());
+    this.a.push(...gameFxBurst({x,y,n,colors:cols,sp,up,random}));
+  }
+  step(dt){this.a=gameFxStep(this.a,dt)}
   draw(g,cam=0){this.a.forEach(p=>{g.fillStyle=p.c;g.fillRect(Math.round(p.x-cam),Math.round(p.y),p.s,p.s)})}
 }
 const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName||'');
@@ -32,4 +37,4 @@ export function loop(fn,paused=()=>false){
 }
 // Temporizador por tiempo de juego (se detiene con la pausa).
 export const timers=()=>{let q=[],now=0;return{at(sec,fn){q.push({t:now+sec,fn})},tick(t){now=t;const d=q.filter(x=>x.t<=t);q=q.filter(x=>x.t>t);d.forEach(x=>x.fn())},clear(){q=[]}}};
-export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+export {gameClamp as clamp};

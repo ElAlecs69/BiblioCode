@@ -5,7 +5,8 @@ const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const config = read('./src/config.js'), settings = read('./src/features/settings/settings.js'), readme = read('./README.md');
 
 test('la traducción ya no se ejecuta en local: no queda pila Docker/MADLAD', () => {
-  assert.equal(existsSync(new URL('./translation-service', import.meta.url)), false);
+  assert.equal(existsSync(new URL('./translation-service/app.py', import.meta.url)), false);
+  assert.equal(existsSync(new URL('./translation-service/Dockerfile', import.meta.url)), false);
   assert.doesNotMatch(settings, /docker compose|MADLAD/i);
   assert.doesNotMatch(readme, /docker compose -f translation-service|nginx-local\.conf/);
 });

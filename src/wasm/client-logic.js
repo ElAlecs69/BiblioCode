@@ -16,6 +16,9 @@ const {
   alloc,
   dealloc,
   normalize,
+  iso_mix_component,
+  iso_smoothstep,
+  game_clamp,
   bkt_update,
   next_half_life,
   recall_at,
@@ -34,6 +37,7 @@ const {
   grade_exercise_json,
   normalize_code_output_json,
   achievement_stats_json,
+  filter_achievements_json,
   achievement_condition_json,
   evaluate_achievements_json,
   initialize_local_state_json,
@@ -50,6 +54,7 @@ const {
   select_adaptive_exercise_json,
   course_reports_json,
   course_outline_json,
+  revision_unit_3_report_json,
   arrange_exercises_json,
   interleave_challenges_json,
   daily_challenge_ids_json,
@@ -65,6 +70,18 @@ const {
   rank_exercises_json,
   score_config_json,
   render_app_shell_json,
+  country_catalog_json,
+  country_lookup_json,
+  country_flag_json,
+  league_catalog_json,
+  league_standing_json,
+  league_result_presentation_json,
+  monthly_challenges_catalog_json,
+  shop_catalog_json,
+  shop_item_json,
+  shop_reward_json,
+  secret_gem_reward_json,
+  secret_discovery_json,
   render_stats_json,
   render_banner_json,
   render_quests_json,
@@ -77,6 +94,7 @@ const {
   render_theory_card_json,
   render_theory_end_json,
   render_skip_intro_json,
+  path_stage_view_json,
   render_path_unit_json,
   render_next_stage_json,
   render_previous_stage_json,
@@ -89,6 +107,11 @@ const {
   render_guide_body_json,
   filter_guide_content_json,
   render_profile_json,
+  profile_defaults_json,
+  profile_avatar_json,
+  profile_avatar_payload_json,
+  normalize_profile_save_json,
+  profile_statistics_json,
   render_profile_people_json,
   render_profile_editor_json,
   render_shop_json,
@@ -117,6 +140,12 @@ const {
   render_slide_graph_json,
   render_game_stage_json,
   render_game_controls_json,
+  game_fx_burst_json,
+  game_fx_step_json,
+  person_sprite_json,
+  sky_gradient_json,
+  sprite_enemy_box_json,
+  sprite_shade_channel,
   render_world_talk_shell_json,
   tutor_prompt_json,
   tutor_error_message_json,
@@ -166,6 +195,73 @@ export function recallAt(h, days) {
 
 export function daysUntilRecall(h, target) {
   return days_until_recall(h, target);
+}
+
+export function isoMixComponent(from, to, amount) {
+  return iso_mix_component(from, to, amount);
+}
+
+export function isoSmoothstep(edge0, edge1, value) {
+  return iso_smoothstep(edge0, edge1, value);
+}
+
+export function gameClamp(value, min, max) {
+  return game_clamp(value, min, max);
+}
+
+export function spriteShadeChannel(channel, factor) {
+  return sprite_shade_channel(channel, factor);
+}
+
+export function countryCatalog() {
+  return callJson(country_catalog_json, {});
+}
+
+export function countryByCode(code) {
+  return callJson(country_lookup_json, code);
+}
+
+export function countryFlag(code) {
+  if (typeof code !== 'string') throw new TypeError('Expected an ISO country code');
+  return callJson(country_flag_json, code);
+}
+
+export function leagueCatalog() {
+  return callJson(league_catalog_json, {});
+}
+
+export function leagueStanding(input) {
+  const result=callJson(league_standing_json, input);
+  if(result.next===null)result.next=undefined;
+  return result;
+}
+
+export function leagueResultPresentation(input) {
+  return callJson(league_result_presentation_json, input);
+}
+
+export function monthlyChallengesCatalog() {
+  return callJson(monthly_challenges_catalog_json, {});
+}
+
+export function shopCatalog() {
+  return callJson(shop_catalog_json, {});
+}
+
+export function shopItem(id) {
+  return callJson(shop_item_json, {id});
+}
+
+export function shopReward(level, premium) {
+  return callJson(shop_reward_json, {level, premium});
+}
+
+export function secretGemReward() {
+  return callJson(secret_gem_reward_json, {});
+}
+
+export function secretDiscovery(input) {
+  return callJson(secret_discovery_json, input);
 }
 
 export function lessonModels(events, courseId, now) {
@@ -222,6 +318,10 @@ export function normalizeCodeOutput(value) {
 
 export function achievementStats(input) {
   return callJson(achievement_stats_json, input);
+}
+
+export function filterAchievements(input) {
+  return callJson(filter_achievements_json, input);
 }
 
 export function achievementCondition(input) {
@@ -309,6 +409,12 @@ export function courseReports(input) {
 
 export function courseOutline(course) {
   return callJson(course_outline_json, {course});
+}
+
+export function revisionUnit3Report(input) {
+  const result = callJson(revision_unit_3_report_json, input);
+  if (result?.error) throw new Error(result.error);
+  return result;
 }
 
 export function arrangeExercises(items) {
@@ -479,6 +585,30 @@ export function renderGameControls(input) {
   return callJson(render_game_controls_json, input);
 }
 
+export function gameFxBurst(input) {
+  return callJson(game_fx_burst_json, input);
+}
+
+export function gameFxStep(particles, dt) {
+  return callJson(game_fx_step_json, {particles, dt});
+}
+
+export function personSprite(input) {
+  return callJson(person_sprite_json, input);
+}
+
+export function skyGradient(start, end, steps) {
+  const result=callJson(sky_gradient_json,{start,end,steps});
+  if(!Array.isArray(result))throw new Error(result.error||'No se pudo generar el gradiente del cielo.');
+  return result;
+}
+
+export function spriteEnemyBox(kind, scale=1) {
+  const result=callJson(sprite_enemy_box_json,{kind,k:scale});
+  if(result.error)throw new Error(result.error);
+  return result;
+}
+
 export function renderWorldTalkShell() {
   return callJson(render_world_talk_shell_json, {});
 }
@@ -517,6 +647,26 @@ export function renderPlayer(input) {
 
 export function renderProfile(input) {
   return callJson(render_profile_json, input);
+}
+
+export function profileDefaults(input={}) {
+  return callJson(profile_defaults_json, input);
+}
+
+export function profileAvatar(input) {
+  return callJson(profile_avatar_json, input);
+}
+
+export function profileAvatarPayload(input) {
+  return callJson(profile_avatar_payload_json, input);
+}
+
+export function normalizeProfileSave(input) {
+  return callJson(normalize_profile_save_json, input);
+}
+
+export function profileStatistics(input) {
+  return callJson(profile_statistics_json, input);
 }
 
 export function renderProfilePeople(input) {
@@ -565,6 +715,10 @@ export function renderSkipIntro(input) {
 
 export function renderPathUnit(unit) {
   return callJson(render_path_unit_json, unit);
+}
+
+export function pathStageView(input) {
+  return callJson(path_stage_view_json, input);
 }
 
 export function renderNextStage(input) {

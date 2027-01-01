@@ -4,13 +4,12 @@ import {box,rnd} from '../world/iso.js';
 import {BIOMES} from '../world/biomes.js';
 import {themeOf} from './themes.js';
 import {drawSight} from './sights.js';
+import {skyGradient} from '../wasm/client-logic.js';
 export const W=192,H=108,HOR=50,LANE=90;   // LANE = y de los pies del héroe en el camino
-const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t|0);
 const disc=(g,cx,cy,r)=>{for(let y=-r;y<=r;y++){const w=Math.round(Math.sqrt(r*r-y*y));g.fillRect(cx-w,cy+y,2*w+1,1)}};
 
 export function makeScene(world,sights){
-  const th=themeOf(world),SG=sights?.length?sights:(themeOf(world).sights||[]),B=BIOMES[world]||BIOMES.ishango,m=B.amb,s0=hx(th.sky[0]),s1=hx(th.sky[1]);
+  const th=themeOf(world),SG=sights?.length?sights:(themeOf(world).sights||[]),B=BIOMES[world]||BIOMES.ishango,m=B.amb,sky=skyGradient(th.sky[0],th.sky[1],HOR+8);
   // objetos del paisaje que el bioma sabe dibujar (los de scatter + edificios sin diálogo)
   const kinds=[];for(let r=0;r<1;r+=.01){const k=B.scatter(r);if(k)kinds.push(k)}
   const big=(B.landmarks||[]).filter(l=>(!l.talk||l.bld)&&!['table','fire','desk'].includes(l.kind)).map(l=>l.kind);
@@ -18,7 +17,7 @@ export function makeScene(world,sights){
   const ridge=(g,c,par,cam,amp,fq,base)=>{g.fillStyle=c;for(let x=0;x<W;x++){const u=x+cam*par;
     const h=base+Math.abs(Math.sin(u*fq))*amp+Math.sin(u*fq*2.7+1)*amp*.25|0;g.fillRect(x,HOR-h,1,h+1)}};
   const back=(g,cam,t)=>{
-    for(let y=0;y<HOR+8;y++){g.fillStyle=`rgb(${lerp(s0,s1,y/(HOR+8))})`;g.fillRect(0,y,W,1)}
+    for(let y=0;y<HOR+8;y++){g.fillStyle=sky[y];g.fillRect(0,y,W,1)}
     g.fillStyle=th.sun;disc(g,150,17,7);
     if(far.kind==='mount'){ridge(g,far.c2,.08,cam,15,.03,5);ridge(g,far.c,.18,cam,12,.05,3)}
     else if(far.kind==='dunes'){ridge(g,far.c2,.08,cam,8,.02,3);

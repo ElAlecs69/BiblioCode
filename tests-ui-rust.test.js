@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   renderAppShell,renderBanner,renderLeague,renderNextStage,renderPathPop,
-  renderPathSkip,renderPathUnit,renderPracticeHome,renderPreviousStage,
+  renderPathSkip,renderPathUnit,pathStageView,renderPracticeHome,renderPreviousStage,
+  leagueCatalog,leagueStanding,leagueResultPresentation,monthlyChallengesCatalog,
   renderAchievementsShell,renderAchievementResults,renderChallenges,
   renderQuests,renderStats,renderSettings,renderGuide,renderGuideBody,
-  renderProfile,renderProfilePeople,renderProfileEditor,renderShop,
+  renderProfile,profileDefaults,profileAvatar,profileAvatarPayload,normalizeProfileSave,
+  profileStatistics,renderProfilePeople,renderProfileEditor,renderShop,
   renderLeagues,renderLeagueGroup,renderLeagueBoard,renderClans,
   renderClanChatShell,renderClanChatMessages,renderClanWar,
   renderGate,renderLanding,renderLandingGoogle,renderPlayer,
@@ -17,8 +19,66 @@ import {
   renderExerciseWidget,renderCodeExercise,renderSlideGraph,
   renderGameStage,renderGameControls,renderWorldTalkShell,
   renderGameQuestionPanel,renderGameFeedbackPanel,tutorPrompt,tutorErrorMessage,
-  filterGuideContent
+  filterGuideContent,secretGemReward,secretDiscovery
 } from './src/wasm/client-logic.js';
+import {COUNTRIES,countryOf,flag} from './src/data/countries.js';
+import {CAT,SELL,item,reward} from './src/data/shop.js';
+
+test('Rust owns the country catalog, lookup fallback, and flag generation',()=>{
+  assert.equal(COUNTRIES.length,26);
+  assert.deepEqual(COUNTRIES[0],{code:'MX',name:'México',g:'es',w:22});
+  assert.deepEqual(countryOf('BR'),{code:'BR',name:'Brasil',g:'pt',w:8});
+  assert.deepEqual(countryOf('unknown'),COUNTRIES[0]);
+  assert.equal(flag('MX'),'🇲🇽');
+  assert.equal(flag('GB'),'🇬🇧');
+});
+
+test('Rust owns league thresholds and monthly challenge presentation catalogs',()=>{
+  const leagues=leagueCatalog();
+  assert.equal(leagues.length,17);
+  assert.deepEqual(leagues[0],{
+    name:'Papel',min:0,emblem:'sheet',
+    pal:{a:'#f4efe0',b:'#d9d2bd',c:'#a89f86',d:'#7d7660',e:'#ffffff'}
+  });
+  assert.equal(leagues.at(-1).name,'Antimateria');
+  const standing=leagueStanding({xp:200});
+  assert.equal(standing.lv,5);
+  assert.equal(standing.i,1);
+  assert.equal(standing.div,'I');
+  assert.equal(leagueStanding({xp:25000}).next,undefined);
+  const result=leagueResultPresentation({kind:'down',to:10,rank:18,missed:true});
+  assert.equal(result.title,'Descendiste');
+  assert.equal(result.text,'Quedaste en el puesto 18 y pasaste ciclos sin estudiar. Ahora estás en Cuero II. ¡Recupérala este ciclo!');
+  const challenges=monthlyChallengesCatalog();
+  assert.equal(challenges.months.length,12);
+  assert.equal(challenges.months[0],'enero');
+  assert.deepEqual(challenges.art[11],['#c0392b','🎄']);
+});
+
+test('Rust owns shop data, lookup, and battle-pass reward rules',()=>{
+  assert.equal(CAT.length,22);
+  assert.equal(SELL.length,16);
+  assert.equal(item('p_halo').pass,true);
+  assert.equal(item('missing'),undefined);
+  assert.deepEqual(reward(5,true),{t:'skin',id:'p_halo'});
+  assert.deepEqual(reward(6,true),{t:'gem',n:40});
+  assert.deepEqual(reward(7,true),{t:'prot'});
+  assert.deepEqual(reward(4,false),{t:'hp'});
+  assert.deepEqual(reward(10,false),{t:'prot'});
+});
+
+test('Rust decides first-time discovery rewards for world secrets',()=>{
+  assert.equal(secretGemReward(),5);
+  const eligible=secretDiscovery({
+    landmark:{kind:'egg',talk:{n:'La respuesta'}},eggs:{another:123}
+  });
+  assert.deepEqual(eligible,{eligible:true,found:false,count:1,gems:5});
+  assert.deepEqual(secretDiscovery({
+    landmark:{kind:'egg',talk:{n:'La respuesta'}},eggs:{'La respuesta':123}
+  }),{eligible:false,found:true,count:1,gems:5});
+  assert.equal(secretDiscovery({landmark:{kind:'tree',talk:{n:'No secreto'}}}).eligible,false);
+  assert.equal(secretDiscovery({landmark:{kind:'egg',talk:{n:''}}}).eligible,false);
+});
 
 test('Rust renders the full application shell and all JavaScript mount points',()=>{
   const shell=renderAppShell();
@@ -73,6 +133,25 @@ test('Rust renders banner and sidebar templates with safely escaped content',()=
   assert.match(unit,/<div class="mark"><b>Lugar · Héroe<\/b><small>Nota<\/small><\/div>/);
   assert.equal((unit.match(/class="nw"/g)||[]).length,2);
   assert.match(unit,/margin-left:-90px/);
+});
+
+test('Rust chooses accessible learning stages from completed and started lessons',()=>{
+  const units=[
+    {id:'u1',etapa:1,nodes:[{lessons:['a','b']}]},
+    {id:'u2',etapa:2,nodes:[{lessonId:'c'}]},
+    {id:'u3',etapa:3,nodes:[{lessonId:'d'}]}
+  ];
+  const started=pathStageView({units,progress:{a:true,d:true},picked:2});
+  assert.equal(started.etapa,3);
+  assert.equal(started.prev,2);
+  assert.deepEqual(started.shown.map(unit=>unit.id),['u3']);
+  assert.equal(started.next,null);
+
+  const completed=pathStageView({units,progress:{a:true,b:true},picked:2});
+  assert.equal(completed.etapa,2);
+  assert.equal(completed.prev,1);
+  assert.equal(completed.next.id,'u3');
+  assert.equal(completed.nextOpen,false);
 });
 
 test('Rust renders quiz, theory, and section-skip templates with escaped learner content',()=>{
@@ -516,6 +595,7 @@ test('Rust renders profile screens, friends, and editor from structured data',()
     people:[{id:'p"&',name:'<Friend>',avatarHtml:'<span class="av">F</span>',flagHtml:'🇨🇱',wk:'3',action:'unf'}],
     peopleEmpty:'empty',suggestions:[],suggestionsEmpty:'No suggestions',query:'q"&'
   });
+
   assert.match(profile,/style="background:&lt;color&gt;"/);
   assert.match(profile,/&lt;Player&gt;/);
   assert.match(profile,/data-clan="cl&quot;&amp;"/);
@@ -534,14 +614,56 @@ test('Rust renders profile screens, friends, and editor from structured data',()
   assert.match(renderProfilePeople({items:[],emptyText:'none'}),/none/);
 
   const editor=renderProfileEditor({
-    bg:'#fff',avatarHtml:'<svg></svg>',name:'<N>',user:'u',
+    bg:'#1cb0f6',skin:'#fcd5b0',hair:'#3a2a20',shirt:'#f2c63c',style:0,glass:2,
+    avatarHtml:'<svg></svg>',name:'<N>',user:'u',
     countries:[{code:'MX',name:'México',flagHtml:'🇲🇽',selected:true}],
-    options:{bg:[{value:'#fff',selected:true}],style:[{value:0,label:'Rizado',selected:true}]}
   });
   assert.match(editor,/&lt;N&gt;/);
   assert.match(editor,/value="MX" selected/);
   assert.match(editor,/data-o="bg"/);
   assert.match(editor,/data-o="style"/);
+  assert.match(editor,/class="sw sel" data-o="bg" data-v="#1cb0f6"/);
+  assert.match(editor,/data-v="2">Redondos<\/button>/);
+});
+
+test('Rust builds profile statistic cards with JavaScript-compatible values',()=>{
+  const cards=profileStatistics({
+    state:{
+      s:1234,xp:9876543,c:{les:12},bs:20,
+      wr:{first:0,second:1,third:4},ach:{one:true},g:1500
+    },
+    leagueName:'Oro',leagueDivision:2,leagueBadgeHtml:'<svg></svg>',
+    achievementTotal:400
+  });
+  assert.deepEqual(cards.map(({value})=>value),[
+    '1,234','9,876,543','Oro 2','2','1,234','12','1 / 400','1,500'
+  ]);
+  assert.equal(cards[2].iconHtml,'<svg></svg>');
+});
+
+test('Rust owns profile defaults, avatar markup, avatar payloads, and save normalization',()=>{
+  assert.equal(profileDefaults({name:'Ana'}).name,'Ana');
+  assert.equal(profileDefaults({}).user,'jugador');
+  const avatar=profileAvatar({
+    id:'au-test',size:26,name:'<Ana>',hair:'#111',skin:'#222',shirt:'#333',
+    style:2,glass:2,acc:5,aura:'#abc'
+  });
+  assert.match(avatar,/width="26" height="26"/);
+  assert.match(avatar,/aria-label="Avatar de &lt;Ana&gt;"/);
+  assert.match(avatar,/id="au-test"/);
+  assert.match(avatar,/stroke="#ffe27a"/);
+  assert.deepEqual(profileAvatarPayload({bg:'blue',acc:0,aura:''}),{
+    bg:'blue',acc:0,aura:''
+  });
+  const result=normalizeProfileSave({
+    draft:{name:' Ana ',user:'A-na',country:'MX',bg:'#fff',acc:0,aura:''},
+    currentUsername:'ana'
+  });
+  assert.equal(result.profile.name,'Ana');
+  assert.equal(result.profile.user,'ana');
+  assert.equal(result.body.displayName,'Ana');
+  assert.equal(result.body.username,undefined);
+  assert.deepEqual(result.body.avatar,{bg:'#fff',acc:0,aura:''});
 });
 
 test('Rust renders store, battle pass, and league screens with escaped view data',()=>{

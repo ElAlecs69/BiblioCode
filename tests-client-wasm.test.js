@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {courseOutline,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState} from './src/wasm/client-logic.js';
+import {gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {mix,sm} from './src/world/iso.js';
+import {THEMES} from './src/game/themes.js';
+import {clamp} from './src/game/kit.js';
+import {enemyBox,shade} from './src/game/sprites.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -35,6 +40,92 @@ test('code-output normalization and prompt-aware matching run in Rust/WASM',()=>
   assert.equal(matchesOutput('prompt: ',''),false);
 });
 
+test('adventure particle creation and simulation run in Rust/WASM',()=>{
+  const particles=gameFxBurst({
+    x:10,y:20,n:2,sp:40,up:30,colors:['red','blue'],
+    random:[0,.25,.5,.2,.75,1,0,.9]
+  });
+  assert.deepEqual(particles,[
+    {x:10,y:20,vx:-40,vy:-15.5,l:.8,c:'red',s:2},
+    {x:10,y:20,vx:20,vy:-38,l:.5,c:'blue',s:1}
+  ]);
+  assert.deepEqual(gameFxStep(particles,.1),[
+    {x:6,y:18.45,vx:-40,vy:-2.5,l:.7000000000000001,c:'red',s:2},
+    {x:12,y:16.2,vx:20,vy:-25,l:.4,c:'blue',s:1}
+  ]);
+  assert.deepEqual(gameFxStep([{x:0,y:0,vx:0,vy:0,l:.5,c:'x',s:1}],.5),[]);
+});
+
+test('isometric person geometry, lighting, and idle bob run in Rust/WASM',()=>{
+  const commands=personSprite({
+    x:10,y:30,t:0,hair:[100,90,80],coat:[200,100,50],ambient:[1,1,1]
+  });
+  assert.equal(commands.length,14);
+  assert.deepEqual(commands[0],{
+    color:'rgba(0,0,0,.25)',rects:[[5,29,10,2]]
+  });
+  assert.equal(commands[1].color,'rgb(46,33,25)');
+  assert.deepEqual(commands[1].rects[0],[7,25,1,5]);
+  assert.equal(commands[12].color,'rgb(242,198,160)');
+  assert.deepEqual(commands[13].rects,[[8,14,1,1],[11,14,1,1]]);
+  const bobbing=personSprite({
+    x:10,y:30,t:Math.PI/6,hair:[100,90,80],coat:[200,100,50],
+    skin:[240,190,150],ambient:[1,1,1]
+  });
+  assert.equal(bobbing[1].rects[0][1],23);
+  assert.equal(bobbing[13].rects[0][1],12);
+});
+
+test('isometric palette blending and zone smoothing run in Rust/WASM',()=>{
+  assert.equal(isoMixComponent(0.5,1,0.25),0.625);
+  assert.equal(isoSmoothstep(0,1,-0.5),0);
+  assert.equal(isoSmoothstep(0,1,0.5),0.5);
+  assert.equal(isoSmoothstep(0,1,1.5),1);
+  assert.ok(Number.isNaN(isoSmoothstep(2,2,2)));
+  assert.deepEqual(mix([0.5,0],[1,1],0.25),[0.625,0.25]);
+  assert.equal(sm(0,1,0.5),0.5);
+});
+
+test('adventure bounds use Rust clamp semantics in the game adapter',()=>{
+  assert.equal(gameClamp(5,0,4),4);
+  assert.equal(gameClamp(-5,0,4),0);
+  assert.equal(gameClamp(5,8,4),8);
+  assert.ok(Number.isNaN(gameClamp(Number.NaN,0,1)));
+  assert.ok(Number.isNaN(gameClamp(.5,Number.NaN,1)));
+  assert.equal(clamp(2,0,4),2);
+});
+
+test('enemy collision dimensions and sprite shading are Rust-backed',()=>{
+  assert.deepEqual(spriteEnemyBox('golem'),{w:16,h:17});
+  assert.deepEqual(spriteEnemyBox('beast',2.3),{w:59.8,h:32.199999999999996});
+  assert.throws(()=>spriteEnemyBox('unknown'),/Tipo de enemigo/);
+  assert.equal(spriteShadeChannel(16,.15),18);
+  assert.equal(spriteShadeChannel(255,.15),255);
+  assert.equal(shade('#1020ff',.15),'rgb(18,36,255)');
+  assert.equal(shade('#000f80',-.2),'rgb(0,12,102)');
+  assert.deepEqual(enemyBox('bird',2),{w:28,h:52});
+});
+
+test('adventure sky gradients are computed once in Rust/WASM with legacy RGB truncation',()=>{
+  assert.deepEqual(skyGradient('#000000','#ffffff',4),[
+    'rgb(0,0,0)','rgb(63,63,63)','rgb(127,127,127)','rgb(191,191,191)'
+  ]);
+  assert.deepEqual(skyGradient('#F2A65A','#FFE6B0',3),[
+    'rgb(242,166,90)','rgb(246,187,118)','rgb(250,208,147)'
+  ]);
+  assert.deepEqual(skyGradient('#000000','#ffffff',0),[]);
+  assert.throws(()=>skyGradient('red','#ffffff',1),/color inicial/);
+  const rgb=color=>[1,3,5].map(index=>parseInt(color.slice(index,index+2),16));
+  for(const {sky:[start,end]} of Object.values(THEMES)){
+    const from=rgb(start),to=rgb(end);
+    const expected=Array.from({length:58},(_,index)=>{
+      const channels=from.map((value,channel)=>(value+(to[channel]-value)*index/58)|0);
+      return `rgb(${channels})`;
+    });
+    assert.deepEqual(skyGradient(start,end,58),expected);
+  }
+});
+
 test('course outline extraction and practice ordering run in Rust/WASM',()=>{
   const outline=courseOutline({name:'Math',units:[{id:'u1',n:1,title:'Unit',nodes:[
     {id:'node',title:'Topic',lessons:['a','b']},{kind:'boss',lessonId:'boss'},{lessonId:'a'}
@@ -47,6 +138,18 @@ test('course outline extraction and practice ordering run in Rust/WASM',()=>{
     {_lessonId:'b',_risk:.6,_why:'risk',id:'b1'},
     {_lessonId:'c',_risk:.2,_why:'risk',id:'c1'}
   ]).map(x=>x.id),['c1','a1','b1','a2']);
+});
+
+test('unit three review report generation runs in Rust/WASM',()=>{
+  const report=revisionUnit3Report({
+    courses:[{id:'ingenieria-computacion',units:[{n:3,section:1,title:'Sociedad',place:'Campus',nodes:[
+      {title:'Economía',lessons:['lesson-a']}
+    ]}]}],
+    lessons:{'lesson-a':[{t:'mc',q:'Pregunta',o:['Respuesta'],a:0,why:'Justificación'}]}
+  });
+  assert.equal(report.questionCount,1);
+  assert.match(report.markdown,/Pregunta \| Respuesta \| Justificación/);
+  assert.throws(()=>revisionUnit3Report({courses:[],lessons:{}}),/programa/);
 });
 
 test('adaptive exercise selection runs in Rust and only draws randomness when a replacement exists',()=>{

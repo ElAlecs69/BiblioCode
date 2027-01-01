@@ -4,27 +4,19 @@ import {face} from './faces.js';
 import {progressOf} from './engine.js';
 import {statsFor} from './stats.js';
 import {track} from '../progress/track.js';
-import {renderAchievementsShell,renderAchievementResults} from '../../wasm/client-logic.js';
+import {filterAchievements,renderAchievementsShell,renderAchievementResults} from '../../wasm/client-logic.js';
 
 const F={cat:'all',diff:-1,status:'all',sort:'cat',q:'',lim:40};
 const fmt=n=>n.toLocaleString('es-MX');
 const when=t=>new Date(t).toLocaleDateString(document.documentElement.lang||'es-MX',{day:'numeric',month:'short',year:'numeric'});
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-const pct=(a,stats)=>{const p=progressOf(a,stats);return p?p.v/p.n:0};
+const catalog=ACH.map(({id,cat,d,secret,name,desc,key,n})=>({id,cat,d,secret,name,desc,key,n}));
 
 function visible(stats){
-  let l=ACH.filter(a=>{
-    const on=!!st.ach[a.id];
-    if(F.cat!=='all'&&a.cat!==F.cat)return false;
-    if(F.diff>=0&&a.d!==F.diff)return false;
-    if(F.status==='on'&&!on)return false;if(F.status==='off'&&on)return false;
-    if(F.q){const hay=norm(on||!a.secret?a.name+' '+a.desc:'');if(!hay.includes(norm(F.q)))return false}
-    return true;
+  return filterAchievements({
+    catalog,unlocked:st.ach,stats,
+    filters:{cat:F.cat,diff:F.diff,status:F.status,sort:F.sort,q:F.q}
   });
-  if(F.sort==='diff')l=[...l].sort((a,b)=>a.d-b.d);
-  if(F.sort==='recent')l=[...l].filter(a=>st.ach[a.id]).sort((a,b)=>st.ach[b.id]-st.ach[a.id]);
-  if(F.sort==='close')l=[...l].filter(a=>!st.ach[a.id]&&!a.secret).sort((a,b)=>pct(b,stats)-pct(a,stats));
-  return l;
 }
 export function renderAchievements(root,{fresh=false}={}){
   const since=root._since??(root._since=st.aseen||0);

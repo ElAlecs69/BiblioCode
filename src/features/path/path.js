@@ -3,7 +3,7 @@ import {lessons} from '../../data/exercises.js';
 import {mountWorld} from '../../world/engine.js';
 import {closeTalk} from '../../world/talk.js';
 import {nodeDesc} from '../../data/nodeInfo.js';
-import {renderPathPop,renderPathSkip,renderPathUnit,renderNextStage,renderPreviousStage} from '../../wasm/client-logic.js';
+import {pathStageView,renderPathPop,renderPathSkip,renderPathUnit,renderNextStage,renderPreviousStage} from '../../wasm/client-logic.js';
 const closePop=root=>root.querySelectorAll('.pop').forEach(p=>p.remove());
 // Ventana flotante bajo el nodo: título, "Lección k de N" y botón de empezar.
 const ids=n=>n.lessons||[n.lessonId],doneN=n=>ids(n).every(i=>st.pl[i]),nextId=n=>ids(n).find(i=>!st.pl[i])||ids(n)[0];
@@ -73,14 +73,7 @@ function paintProgress(root){
 }
 
 // Cada etapa es una pantalla aparte. Se abre al terminar (o saltar) lo anterior, o si ya se empezó.
-const stageView=(units,picked)=>{
-  const stages=[...new Set(units.map(u=>u.etapa))];
-  const started=u=>u.nodes.some(n=>ids(n).some(x=>st.pl[x]));
-  const open=stages.filter((e,i)=>!i||units.slice(0,units.findIndex(u=>u.etapa===e)).every(u=>u.nodes.every(doneN))||units.some(u=>u.etapa===e&&started(u)));
-  const etapa=open.includes(picked)?picked:open.at(-1),i=stages.indexOf(etapa);
-  const next=units.find(u=>u.etapa===stages[i+1])||null;
-  return {shown:units.filter(u=>u.etapa===etapa),etapa,prev:i>0?stages[i-1]:null,next,nextOpen:!!next&&open.includes(next.etapa)};
-};
+const stageView=(units,picked)=>pathStageView({units,progress:st.pl,picked});
 function nextCard(root,u,isOpen,onClick){
   const holder=document.createElement('div');
   holder.innerHTML=renderNextStage({isOpen,name:u.etapaName,about:u.etapaAbout||u.subjectName});
@@ -131,7 +124,7 @@ export function renderPath(root,allUnits,{onStart,onUnit,onIntro,onSkip}){
       const w=fragment.querySelectorAll('.nw')[k],b=w.querySelector('.node');
       w.style.setProperty('--unit',u.color);w.style.setProperty('--unit-d',u.dark);
       b.onclick=()=>{const locked=!(doneN(n)||root._pathModel?.curId===n.id);openPop(root,w,u,n,k,onStart,onIntro,locked)};
-      const entry={u,n,k,w,b};entries.push(entry);section.entries.push(entry);if(k===0)section.firstEntry=entry;
+      const entry={u,n,k,w,b};section.entries.push(entry);if(k===0)section.firstEntry=entry;
     });
     mk._unitData=u;
     root.append(fragment);unitObserver.observe(mk);

@@ -355,22 +355,27 @@ const RESERVED: &[&str] = &[
     "yo",
 ];
 
-pub fn username(raw: &str) -> Result<String, HttpError> {
-    let s = raw.trim_matches(crate::text::is_space).to_lowercase();
-    let shape = (3..=20).contains(&s.len())
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    if !shape {
-        return Err(HttpError::bad(
-            "invalid_u",
+pub fn username(raw: &str, field: &str) -> Result<String, HttpError> {
+    let trimmed = raw.trim_matches(crate::text::is_space);
+    let length = trimmed.encode_utf16().count();
+    if !(3..=20).contains(&length) {
+        return Err(invalid(
+            field,
+            &format!("«{field}» debe tener entre 3 y 20 caracteres."),
+        ));
+    }
+    let s = trimmed.to_lowercase();
+    if !s
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err(invalid(
+            field,
             "El usuario solo puede tener letras minúsculas, números y guion bajo (3 a 20).",
         ));
     }
     if RESERVED.contains(&s.as_str()) {
-        return Err(HttpError::bad(
-            "invalid_u",
-            "Ese usuario no está disponible.",
-        ));
+        return Err(invalid(field, "Ese usuario no está disponible."));
     }
     Ok(s)
 }
@@ -472,9 +477,26 @@ mod tests {
     }
     #[test]
     fn usuarios() {
-        assert_eq!(username("  Ana_99 ").unwrap(), "ana_99");
-        assert!(username("ab").is_err());
-        assert!(username("con espacio").is_err());
-        assert!(username(RESERVED[0]).is_err());
+        assert_eq!(username("  Ana_99 ", "username").unwrap(), "ana_99");
+        let short_query = username("ab", "u").unwrap_err();
+        assert_eq!(short_query.code, "invalid_u");
+        assert_eq!(
+            short_query.message,
+            "«u» debe tener entre 3 y 20 caracteres."
+        );
+        assert_eq!(
+            username("con espacio", "username").unwrap_err().code,
+            "invalid_username"
+        );
+        assert_eq!(
+            username("😀".repeat(11).as_str(), "username")
+                .unwrap_err()
+                .message,
+            "«username» debe tener entre 3 y 20 caracteres."
+        );
+        assert_eq!(
+            username(RESERVED[0], "username").unwrap_err().code,
+            "invalid_username"
+        );
     }
 }

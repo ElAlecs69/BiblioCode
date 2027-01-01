@@ -247,7 +247,7 @@ async fn username_available(
     let (user, t, stale) = session(&app, &headers).await?;
     limit(&app, format!("uname:{user}"), 40)?;
     let name = validate::required_query_string(q.get("u").map(String::as_str), "u", 3, 20, true)
-        .and_then(|value| validate::username(&value))
+        .and_then(|value| validate::username(&value, "u"))
         .map_err(|e| error(StatusCode::BAD_REQUEST, &e.code, &e.message))?;
     let taken: Option<i32> = sqlx::query_scalar("SELECT 1 FROM profiles WHERE username = $1")
         .bind(&name)
@@ -414,12 +414,6 @@ async fn put_state(
     }
 }
 
-// `validate::username` usa el código de `?u=`; en el cuerpo el campo se llama `username`.
-fn bad_username(mut e: HttpError) -> Response {
-    e.code = "invalid_username".into();
-    error(StatusCode::BAD_REQUEST, &e.code, &e.message)
-}
-
 async fn create_profile(
     State(app): State<App>,
     ConnectInfo(peer): Peer,
@@ -438,8 +432,8 @@ async fn create_profile(
     })?;
     let invalid = |e: HttpError| error(StatusCode::BAD_REQUEST, &e.code, &e.message);
     let username = validate::required_string(b.get("username"), "username", 3, 20, true)
-        .and_then(|value| validate::username(&value))
-        .map_err(bad_username)?;
+        .and_then(|value| validate::username(&value, "username"))
+        .map_err(invalid)?;
     let display_name = validate::required_string(b.get("displayName"), "displayName", 1, 60, false)
         .and_then(|value| validate::display_name(&value))
         .map_err(invalid)?;
@@ -504,10 +498,10 @@ async fn patch_profile(
             .get("username")
             .map(|value| {
                 validate::required_string(Some(value), "username", 3, 20, true)
-                    .and_then(|value| validate::username(&value))
+                    .and_then(|value| validate::username(&value, "username"))
             })
             .transpose()
-            .map_err(bad_username)?,
+            .map_err(invalid)?,
         display_name: b
             .get("displayName")
             .map(|value| {
