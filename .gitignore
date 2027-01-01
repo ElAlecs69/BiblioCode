@@ -1,7 +1,8 @@
 # Claves del servidor.
 .env
 
-# Dependencias y temporales.
+# Dependencias, artefactos de compilación y temporales.
 node_modules/
+**/target/
 .DS_Store
 Thumbs.db
