@@ -4334,8 +4334,8 @@ pub fn render_league_badge(input: &Value) -> Value {
         return json!({"error":"Emblema de liga no válido."});
     };
     let index = number(input.get("index")).max(0.0) as i32;
-    let number = index + 1;
-    let wing_count = if number >= 14 { 3 } else if number >= 9 { 2 } else if number >= 5 { 1 } else { 0 };
+    let league_number = index + 1;
+    let wing_count = if league_number >= 14 { 3 } else if league_number >= 9 { 2 } else if league_number >= 5 { 1 } else { 0 };
     let mut wings = String::new();
     for k in 0..wing_count {
         wings.push_str(&badge_wing(wing_count - k, palette));
@@ -4356,12 +4356,12 @@ pub fn render_league_badge(input: &Value) -> Value {
     let e = badge_palette_color(palette, "e");
     let size = input.get("size").map(|value| number(Some(value))).unwrap_or(100.0);
     let height = (size * 118.0 / 128.0) as i64;
-    let aura = if number == 14 {
+    let aura = if league_number >= 14 {
         format!("<circle cx=\"50\" cy=\"56\" r=\"62\" fill=\"url(#{id}g)\"/>")
     } else {
         String::new()
     };
-    let aura_gradient = if number >= 14 {
+    let aura_gradient = if league_number >= 14 {
         format!("<radialGradient id=\"{id}g\"><stop offset=\"0\" stop-color=\"{e}\" stop-opacity=\".85\"/><stop offset=\"1\" stop-color=\"{e}\" stop-opacity=\"0\"/></radialGradient>")
     } else {
         String::new()
