@@ -4811,7 +4811,7 @@ mod safe_hint_tests {
             "a":0,
             "why":"La regla de la potencia da 3x²."
         });
-        let hint = non_revealing_hint(&json!({"exercise":exercise,"failedAttempts":2}));
+        let hint = non_revealing_hint(&json!({"exercise":exercise.clone(),"failedAttempts":2}));
         let hint = hint.as_str().unwrap();
         assert!(hint.len() > 20);
         assert!(hint_does_not_expose_explanation(&json!({
