@@ -8969,6 +8969,112 @@ pub fn rank_exercises(input: &Value) -> Value {
     Value::Array(candidates)
 }
 
+fn xp_queue(input: &Value) -> serde_json::Map<String, Value> {
+    input.get("queue").and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+fn xp_queue_number(queue: &serde_json::Map<String, Value>, key: &str) -> i64 {
+    queue.get(key)
+        .map(|value| number(Some(value)))
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(0.0)
+        .min(i64::MAX as f64) as i64
+}
+
+fn queue_xp(input: &Value) -> Value {
+    let mut queue = xp_queue(input);
+    let amount = number(input.get("amount"));
+    if amount.is_finite() && amount > 0.0 {
+        let amount = amount.floor().min(1_000_000.0) as i64;
+        let pending = xp_queue_number(&queue, "pending").saturating_add(amount);
+        queue.insert("pending".to_owned(), json!(pending));
+    }
+    Value::Object(queue)
+}
+
+fn prepare_xp_batch(input: &Value) -> Value {
+    let mut queue = xp_queue(input);
+    let max = input.get("max")
+        .map(|value| number(Some(value)))
+        .filter(|value| value.is_finite() && *value >= 1.0)
+        .unwrap_or(600.0)
+        .min(100_000.0) as i64;
+
+    if let Some(inflight) = queue.get("inflight").filter(|value| value.is_object()).cloned() {
+        return json!({ "queue": Value::Object(queue), "batch": inflight });
+    }
+
+    let pending = xp_queue_number(&queue, "pending");
+    if pending <= 0 {
+        return json!({ "queue": Value::Object(queue), "batch": Value::Null });
+    }
+
+    let amount = pending.min(max);
+    let sequence = xp_queue_number(&queue, "seq").saturating_add(1).max(1);
+    let batch = json!({ "seq": sequence, "xp": amount });
+    queue.insert("pending".to_owned(), json!(pending - amount));
+    queue.insert("seq".to_owned(), json!(sequence));
+    queue.insert("inflight".to_owned(), batch.clone());
+    json!({ "queue": Value::Object(queue), "batch": batch })
+}
+
+fn settle_xp_batch(input: &Value) -> Value {
+    let mut queue = xp_queue(input);
+    let expected = input.get("seq").and_then(Value::as_i64);
+    let actual = queue.get("inflight")
+        .and_then(|batch| batch.get("seq"))
+        .and_then(Value::as_i64);
+    if expected.is_some() && expected == actual {
+        queue.insert("inflight".to_owned(), Value::Null);
+    }
+    Value::Object(queue)
+}
+
+#[cfg(test)]
+mod xp_queue_tests {
+    use super::{prepare_xp_batch, queue_xp, settle_xp_batch};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn queues_integer_xp_without_touching_an_inflight_batch() {
+        let initial = queue_xp(&json!({"queue":{"pending":4},"amount":2.9}));
+        assert_eq!(initial["pending"], 6);
+        let prepared = prepare_xp_batch(&json!({"queue":initial,"max":600}));
+        assert_eq!(prepared["batch"]["seq"], 1);
+        assert_eq!(prepared["batch"]["xp"], 6);
+        assert_eq!(prepared["queue"]["pending"], 0);
+
+        let queued = queue_xp(&json!({"queue":prepared["queue"],"amount":9}));
+        let still_inflight = prepare_xp_batch(&json!({"queue":queued,"max":600}));
+        assert_eq!(still_inflight["batch"]["seq"], 1);
+        assert_eq!(still_inflight["batch"]["xp"], 6);
+        assert_eq!(still_inflight["queue"]["pending"], 9);
+    }
+
+    #[test]
+    fn batches_respect_the_limit_and_acknowledgement_preserves_pending_xp() {
+        let prepared = prepare_xp_batch(&json!({"queue":{"pending":1250},"max":600}));
+        assert_eq!(prepared["batch"]["xp"], 600);
+        assert_eq!(prepared["queue"]["pending"], 650);
+
+        let acknowledged = settle_xp_batch(&json!({"queue":prepared["queue"],"seq":1}));
+        let next = prepare_xp_batch(&json!({"queue":acknowledged,"max":600}));
+        assert_eq!(next["batch"]["seq"], 2);
+        assert_eq!(next["batch"]["xp"], 600);
+        assert_eq!(next["queue"]["pending"], 50);
+    }
+
+    #[test]
+    fn discarding_a_permanently_rejected_batch_keeps_later_xp() {
+        let prepared = prepare_xp_batch(&json!({"queue":{"pending":20},"max":600}));
+        let with_more = queue_xp(&json!({"queue":prepared["queue"],"amount":7}));
+        let discarded = settle_xp_batch(&json!({"queue":with_more,"seq":1}));
+        assert_eq!(discarded["pending"], 7);
+        assert_eq!(discarded["inflight"], Value::Null);
+    }
+}
+
+
 fn preference_defaults(input: &Value) -> Value {
     let lang = input
         .get("defaultLanguage")
@@ -9146,6 +9252,27 @@ fn output_json(value: &Value) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
     output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn queue_xp_json(pointer: u32, length: u32) -> u64 {
+    output_json(&queue_xp(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn prepare_xp_batch_json(pointer: u32, length: u32) -> u64 {
+    output_json(&prepare_xp_batch(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn settle_xp_batch_json(pointer: u32, length: u32) -> u64 {
+    output_json(&settle_xp_batch(&input_json(pointer, length)))
 }
 
 #[no_mangle]
