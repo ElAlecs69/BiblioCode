@@ -9204,6 +9204,157 @@ pub fn grade_exercise(input: &Value) -> Value {
     Value::Bool(correct)
 }
 
+
+pub fn grade_lesson_answer(input: &Value) -> Value {
+    if input.get("locked").is_some_and(truthy) {
+        return json!({"accepted":false});
+    }
+
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let value = input.get("value").unwrap_or(&Value::Null);
+    let good = grade_exercise(&json!({"exercise":exercise,"value":value}))
+        .as_bool().unwrap_or(false);
+    let state = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    let tries_value = input.get("tries").cloned().unwrap_or_else(|| json!(0));
+    let tries = number(Some(&tries_value)).max(0.0);
+    let first_try = !truthy(&tries_value);
+    let response_ms = number(input.get("ms"));
+    let practice = input.get("practice").is_some_and(truthy);
+    let infinite = input.get("infinite").is_some_and(truthy);
+    let exercise_type = exercise.get("t").cloned().unwrap_or(Value::Null);
+
+    let hp_after = if good {
+        number(state.get("hp"))
+    } else {
+        let current_hp = number(state.get("hp"));
+        if practice || infinite { current_hp } else { js_max(0.0, current_hp - 1.0) }
+    };
+    let tracked = track_progress(&json!({
+        "state":state,
+        "action":if good {"right"} else {"wrong"},
+        "type":exercise_type,
+        "tries":tries_value,
+        "ms":response_ms,
+        "hp":hp_after
+    }));
+    let mut next_state = tracked.get("state").cloned().unwrap_or_else(|| json!({}));
+    if let Some(object) = next_state.as_object_mut() {
+        object.insert("hp".to_owned(), json!(hp_after));
+    }
+
+    let mut bonus = 0.0;
+    let mut combo = next_state.get("cmb").cloned().unwrap_or_else(|| json!(0));
+    let mut gain = 0.0;
+    let mut next_tries = tries;
+    let mut hint = Value::Null;
+    let visible_hp;
+
+    if good {
+        bonus = tracked.get("result").and_then(|result| result.get("bonus"))
+            .map(|value| number(Some(value))).unwrap_or(0.0);
+        combo = tracked.get("result").and_then(|result| result.get("combo"))
+            .cloned().unwrap_or(combo);
+        gain = (if first_try { 10.0 } else { 5.0 }) + bonus;
+        let gems = gain_gems(&json!({
+            "state":{
+                "g":next_state.get("g").cloned().unwrap_or(Value::Null),
+                "c":next_state.get("c").cloned().unwrap_or_else(|| json!({}))
+            },
+            "amount":2
+        }));
+        if let Some(object) = next_state.as_object_mut() {
+            object.insert("g".to_owned(), gems.get("g").cloned().unwrap_or(Value::Null));
+            let counters = object.entry("c".to_owned()).or_insert_with(|| json!({}));
+            if !counters.is_object() { *counters = json!({}); }
+            if let Some(counters) = counters.as_object_mut() {
+                counters.insert("gem".to_owned(), gems.get("gem").cloned().unwrap_or(Value::Null));
+            }
+        }
+        visible_hp = hp_after;
+    } else {
+        next_tries += 1.0;
+        hint = non_revealing_hint(&json!({"exercise":exercise,"failedAttempts":next_tries}));
+        visible_hp = if practice { js_max(1.0, hp_after) } else { hp_after };
+    }
+
+    json!({
+        "accepted":true,"good":good,"state":next_state,"tries":next_tries,
+        "gain":gain,"bonus":bonus,"combo":combo,"firstTry":first_try,
+        "fast":first_try && response_ms < 6_000.0,"hp":visible_hp,"hint":hint
+    })
+}
+
+#[cfg(test)]
+mod lesson_answer_tests {
+    use super::grade_lesson_answer;
+    use serde_json::json;
+
+    #[test]
+    fn correct_first_answer_updates_combo_xp_gems_and_progress_in_rust() {
+        let result = grade_lesson_answer(&json!({
+            "exercise":{"t":"mc","q":"Choose","a":1},"value":1,"tries":0,"ms":1200,
+            "practice":false,"infinite":false,
+            "state":{"hp":3,"g":10,"c":{"gem":4},"dc":{},"cmb":2,"la":0,"seen":{}}
+        }));
+        assert_eq!(result["accepted"],true);
+        assert_eq!(result["good"],true);
+        assert_eq!(result["gain"].as_f64(),Some(13.0));
+        assert_eq!(result["bonus"].as_f64(),Some(3.0));
+        assert_eq!(result["combo"].as_f64(),Some(3.0));
+        assert_eq!(result["firstTry"],true);
+        assert_eq!(result["fast"],true);
+        assert_eq!(result["state"]["g"].as_f64(),Some(12.0));
+        assert_eq!(result["state"]["c"]["gem"].as_f64(),Some(6.0));
+        assert_eq!(result["state"]["c"]["ok"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["dc"]["ft"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["hp"].as_f64(),Some(3.0));
+    }
+
+    #[test]
+    fn wrong_answer_updates_lives_counters_and_returns_a_safe_hint() {
+        let result = grade_lesson_answer(&json!({
+            "exercise":{"t":"type","a":["42"],"why":"La respuesta es 42."},
+            "value":"incorrecto","tries":0,"ms":9000,"practice":false,"infinite":false,
+            "state":{"hp":2,"g":0,"c":{},"dc":{},"cmb":2}
+        }));
+        assert_eq!(result["good"],false);
+        assert_eq!(result["tries"].as_f64(),Some(1.0));
+        assert_eq!(result["hp"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["hp"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["c"]["bad"].as_f64(),Some(1.0));
+        assert!(!result["hint"].as_str().unwrap().contains("42"));
+        assert!(!result["hint"].as_str().unwrap().contains("La respuesta"));
+    }
+
+    #[test]
+    fn practice_and_infinite_health_rules_remain_compatible() {
+        let practice = grade_lesson_answer(&json!({
+            "exercise":{"t":"mc","a":0},"value":1,"tries":0,"ms":1000,
+            "practice":true,"infinite":false,"state":{"hp":0,"g":0,"c":{},"dc":{}}
+        }));
+        assert_eq!(practice["good"],false);
+        assert_eq!(practice["state"]["hp"].as_f64(),Some(0.0));
+        assert_eq!(practice["hp"].as_f64(),Some(1.0));
+
+        let elite = grade_lesson_answer(&json!({
+            "exercise":{"t":"mc","a":0},"value":1,"tries":0,"ms":1000,
+            "practice":false,"infinite":true,"state":{"hp":2,"g":0,"c":{},"dc":{}}
+        }));
+        assert_eq!(elite["state"]["hp"].as_f64(),Some(2.0));
+        assert_eq!(elite["hp"].as_f64(),Some(2.0));
+    }
+
+    #[test]
+    fn locked_answers_are_ignored_without_changing_state() {
+        let result = grade_lesson_answer(&json!({
+            "locked":true,"exercise":{"t":"mc","a":1},"value":1,
+            "state":{"hp":2,"c":{}}
+        }));
+        assert_eq!(result,json!({"accepted":false}));
+    }
+}
+
+
 struct SubjectRows {
     id: Value,
     name: Value,

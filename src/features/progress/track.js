@@ -8,6 +8,7 @@ import {rankings} from '../leagues/leagues.js';
 import {trackProgress as trackProgressWasm} from '../../wasm/client-logic.js';
 
 const settle=ctx=>{syncQuests();evaluate(ctx);save()};
+export const applyRustProgressState=state=>{Object.assign(st,state||{});settle()};
 const update=(action,fields={})=>{
   const result=trackProgressWasm({
     state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen,s:st.s,bs:st.bs,last:st.last,cw:st.cw,wid:st.wid,cm:st.cm,act:st.act,wr:st.wr},

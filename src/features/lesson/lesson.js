@@ -11,8 +11,6 @@ import {music} from '../../core/music.js';
 import {lessons} from '../../data/exercises.js';
 import {prefetchExerciseTranslations} from '../../i18n/lesson-content.js';
 import {locate,course} from '../../data/course.js';
-import {types} from '../exercises/types.js';
-import {nonRevealingHint} from '../exercises/hints.js';
 import {confetti} from '../../ui/effects.js';
 import {track} from '../progress/track.js';
 import {recordAttempt,recordLessonCompleted} from '../../services/learning-analytics.js';

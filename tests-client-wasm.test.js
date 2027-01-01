@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -974,4 +974,58 @@ test('Rust samples intro curves for geometry, physics, programming and linear al
   const linear=introGeometryPlot({id:'al-sistemas',mode:'linear',index:0,t:0});
   assert.deepEqual(linear[0],{x:18,y:23.02});
   assert.deepEqual(introGeometryPlot({id:'ga-intro',mode:'known',t:-10}),[]);
+});
+
+
+test('Rust grades lesson answers and applies rewards, combo, health and safe hints in one state transition',()=>{
+  const success=gradeLessonAnswer({
+    exercise:{t:'mc',q:'Choose',a:1},value:1,tries:0,ms:1200,
+    practice:false,infinite:false,
+    state:{hp:3,g:10,c:{gem:4},dc:{},cmb:2,la:0,seen:{}}
+  });
+  assert.equal(success.accepted,true);
+  assert.equal(success.good,true);
+  assert.equal(success.gain,13);
+  assert.equal(success.bonus,3);
+  assert.equal(success.combo,3);
+  assert.equal(success.state.g,12);
+  assert.equal(success.state.c.gem,6);
+  assert.equal(success.state.c.ok,1);
+  assert.equal(success.state.dc.ft,1);
+  assert.equal(success.state.hp,3);
+
+  const retry=gradeLessonAnswer({
+    exercise:{t:'type',a:['42']},value:'42',tries:2,ms:8000,
+    state:{hp:2,g:0,c:{},dc:{},cmb:0}
+  });
+  assert.equal(retry.good,true);
+  assert.equal(retry.gain,5);
+  assert.equal(retry.bonus,0);
+  assert.equal(retry.state.c.retry,1);
+  assert.equal(retry.state.dc.ft,undefined);
+
+  const wrong=gradeLessonAnswer({
+    exercise:{t:'type',a:['42'],why:'La respuesta es 42.'},value:'incorrecto',
+    tries:0,ms:9000,practice:false,infinite:false,
+    state:{hp:2,g:0,c:{},dc:{},cmb:2}
+  });
+  assert.equal(wrong.good,false);
+  assert.equal(wrong.tries,1);
+  assert.equal(wrong.hp,1);
+  assert.equal(wrong.state.hp,1);
+  assert.equal(wrong.state.c.bad,1);
+  assert.ok(!wrong.hint.includes('42'));
+  assert.ok(!wrong.hint.includes('La respuesta'));
+
+  const practice=gradeLessonAnswer({
+    exercise:{t:'mc',a:0},value:1,tries:0,ms:1000,
+    practice:true,state:{hp:0,g:0,c:{},dc:{}}
+  });
+  assert.equal(practice.state.hp,0);
+  assert.equal(practice.hp,1);
+
+  const locked=gradeLessonAnswer({
+    locked:true,exercise:{t:'mc',a:1},value:1,state:{hp:2,c:{}}
+  });
+  assert.deepEqual(locked,{accepted:false});
 });
