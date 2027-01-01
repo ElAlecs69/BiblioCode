@@ -16,6 +16,35 @@ globalThis.window??=globalThis;
 const {st}=await import('./src/core/store.js');
 const {track}=await import('./src/features/progress/track.js');
 
+test('Rust records lesson-specific counters, streak rewards and time-of-day bonuses',()=>{
+  const previous=structuredClone(st);
+  try{
+    Object.assign(st,{
+      c:{ps:2},dc:{},cmb:0,la:0,seen:{},
+      hp:1,act:{},last:null,s:0,bs:0,wid:'week-test',cw:null,
+      wr:{},xt:0,wk:0
+    });
+    track.lesson({practice:true,hpBefore:0,perfect:true,ms:12000,flash:true,bonus:3});
+
+    assert.equal(st.c.les,1);
+    assert.equal(st.dc.les,1);
+    assert.equal(st.c.prac,1);
+    assert.equal(st.dc.prac,1);
+    assert.equal(st.c.refill,1);
+    assert.equal(st.c.revive,1);
+    assert.equal(st.c.perf,1);
+    assert.equal(st.dc.perf,1);
+    assert.equal(st.c.ps,3);
+    assert.equal(st.c.bps,3);
+    assert.equal(st.c.sprint,1);
+    assert.equal(st.c.flash,1);
+    assert.equal(st.c.bonus,3);
+    assert.equal(st.dc.bonus,3);
+  }finally{
+    Object.assign(st,previous);
+  }
+});
+
 test('Rust updates progress counters used by answer, time, tutor, and view events',()=>{
   const previous=structuredClone(st);
   try{
