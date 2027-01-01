@@ -8,7 +8,7 @@ import {drawHero,drawEnemy,drawTrophy,drawShot,bang,enemyBox,shadow} from './spr
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
-import {advanceBossAi,advanceBossHero,renderGameControls} from '../wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossHero,renderGameControls} from '../wasm/client-logic.js';
 
 const BOSS_HURTS_HERO=true;   // los golpes del jefe quitan una vida (además de empujar y aturdir)
 const DMG={melee:7,ranged:4,bonus:5};
@@ -21,14 +21,14 @@ export function mountBoss(root,ctl){
   const bb=enemyBox(B.kind,B.k),TH=Array.from({length:n},(_,i)=>100-(i+1)*100/(n+1));   // 4 preguntas → 80, 60, 40, 20
   const boss={x:W-52,y:LANE-4,hp:100,st:'move',until:0,flash:0,dir:-1,q:0,shots:[],lunge:0,vx:0,vy:0,p:0};
   const hero={x:34,y:LANE,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,flash:0,atk:0,inv:0,kx:0,cd:0,hit:false,jz:0,jv:0};
-  let weapon='melee',mode='intro',t=0,red=0,trophy=null,won=0,jumpRequested=false;
+  let weapon='melee',mode='intro',t=0,red=0,trophy=null,won=0,jumpRequested=false,attackRequested=false;
   const W_=()=>th.weapons[weapon];
   ui.lives(ctl.hp());ui.prog(0);ui.boss(B.name,1);
-  const act=a=>{if(a==='swap')setWeapon(weapon==='melee'?'ranged':'melee');else if(a==='w1')setWeapon('melee');else if(a==='w2')setWeapon('ranged');else if(a==='atk')attack();else if(a==='jump')jumpRequested=true}
+  const act=a=>{if(a==='swap')setWeapon(weapon==='melee'?'ranged':'melee');else if(a==='w1')setWeapon('melee');else if(a==='w2')setWeapon('ranged');else if(a==='atk')attackRequested=true;else if(a==='jump')jumpRequested=true}
   const inp=input(ui.root,{onAct:act});
   // Clic izquierdo del ratón = atacar (mantenerlo pulsado repite el ataque). Si el clic es sobre un edificio con ❗ se abre la curiosidad y no se ataca.
   let held=false;
-  const mdown=e=>{if(e.pointerType!=='mouse'||e.button!==0||sg.hit(e))return;held=true;attack()},mup=()=>{held=false};
+  const mdown=e=>{if(e.pointerType!=='mouse'||e.button!==0||sg.hit(e))return;held=true;attackRequested=true},mup=()=>{held=false};
   ui.cv.addEventListener('pointerdown',mdown);addEventListener('pointerup',mup);addEventListener('blur',mup);
   ui.ctl.innerHTML=renderGameControls({
     kind:'boss',meleeName:th.weapons.melee.name,rangedName:th.weapons.ranged.name
@@ -41,17 +41,6 @@ export function mountBoss(root,ctl){
 
   const setPose=(p,d)=>{hero.pose=p;hero.t0=t;hero.until=t+d};
   const bossBox=()=>({x0:boss.x-bb.w/2,x1:boss.x+bb.w/2});
-  function hurt(d,x,y){boss.hp=Math.max(0,boss.hp-d);boss.flash=.14;fx.burst(x,y,8,['#fff','#ffd23f',B.pal.body],45,35);tone(180+Math.random()*60,0,.07,'square',.09);
-    ui.boss(B.name,boss.hp/100);ui.prog(1-boss.hp/100);
-    const nt=TH[boss.q];
-    if(nt!==undefined&&boss.hp<=nt){boss.hp=nt;ui.boss(B.name,boss.hp/100);askQ()}
-    else if(boss.hp<=0)die()}
-  function attack(){
-    if(mode!=='fight'||hero.cd>t)return;
-    if(weapon==='melee'){hero.cd=t+CD.melee;setPose('atk',.3);hero.hit=false}
-    else{hero.cd=t+CD.ranged;setPose('atk',.22);tone(520,0,.06,'triangle',.07);
-      hero.shots=hero.shots||[];hero.shots.push({x:hero.x+hero.dir*16,y:hero.y-10,vx:hero.dir*170,ly:hero.y})}
-  }
   function askQ(){
     mode='ask';boss.st='roar';boss.until=t+9;boss.shots=[];hero.shots=[];ui.hint('');tone(110,0,.4,'sawtooth',.12);ui.shake();
     ctl.focus(boss.q);show();
@@ -106,15 +95,20 @@ export function mountBoss(root,ctl){
     if(physics.jumped)tone(380,0,.07,'triangle',.07);
     if(physics.landed)fx.burst(hero.x,hero.y-1,5,['#e8d9b0','#fff'],18,8);
     if(physics.moved&&ui.rst.querySelector('.rhint').textContent)ui.hint('');
-    // golpe cuerpo a cuerpo (en la parte media de la animación)
-    if(held&&mode==='fight')attack();
-    if(mode==='fight'&&weapon==='melee'&&hero.pose==='atk'&&!hero.hit&&hero.atk>.4){hero.hit=true;
-      const bx=bossBox(),fx0=hero.x+hero.dir*3,fx1=hero.x+hero.dir*22,l=Math.min(fx0,fx1),r=Math.max(fx0,fx1);
-      if(r>bx.x0&&l<bx.x1&&Math.abs(hero.y-boss.y)<15&&boss.st!=='dying')hurt(DMG.melee,hero.x+hero.dir*18,hero.y-14)}
-    // disparos del héroe
-    (hero.shots||[]).forEach(s=>s.x+=s.vx*dt);
-    if(mode==='fight'||mode==='ask')hero.shots=(hero.shots||[]).filter(s=>{const bx=bossBox();
-      if(mode==='fight'&&s.x>bx.x0&&s.x<bx.x1&&Math.abs(s.ly-boss.y)<15){hurt(DMG.ranged,s.x,s.y);return false}return s.x>-6&&s.x<W+6});
+    const combat=advanceBossCombat({
+      hero,boss,mode,weapon,t,dt,arenaWidth:W,bossWidth:bb.w,
+      attackRequested,held,questionThreshold:TH[boss.q]
+    });
+    attackRequested=false;
+    Object.assign(hero,combat.hero);Object.assign(boss,combat.boss);mode=combat.mode;
+    if(combat.rangedFired)tone(520,0,.06,'triangle',.07);
+    for(const hit of combat.hits){
+      fx.burst(hit.x,hit.y,8,['#fff','#ffd23f',B.pal.body],45,35);
+      tone(180+Math.random()*60,0,.07,'square',.09);
+    }
+    if(combat.hits.length){ui.boss(B.name,boss.hp/100);ui.prog(1-boss.hp/100)}
+    if(combat.ask)askQ();
+    else if(combat.defeated)die();
     if(mode==='fight')bossAI(dt);
     if(mode==='ask'||mode==='special')boss.dir=hero.x<boss.x?-1:1;
     if(mode==='dying')boss.p=Math.min(1,boss.p+dt/1.6);

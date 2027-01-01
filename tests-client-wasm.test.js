@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossHero,advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossHero,advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1268,4 +1268,38 @@ test('Rust runs the boss AI phases and projectile collision rules',()=>{
   });
   assert.equal(attacked.stunDir,-1);
   assert.equal(attacked.boss.shots.length,0);
+});
+
+test('Rust owns boss attack cooldowns, melee collision and hero projectile damage',()=>{
+  const hero=()=>({
+    x:100,y:80,dir:1,pose:'idle',until:0,t0:0,atk:0,hit:false,cd:0,shots:[]
+  });
+  const boss=()=>({x:130,y:80,hp:100,st:'move',flash:0,q:0,shots:[]});
+  const common={mode:'fight',t:1,dt:.1,arenaWidth:192,bossWidth:30,attackRequested:true,held:false,questionThreshold:80};
+  const melee=advanceBossCombat({...common,hero:hero(),boss:boss(),weapon:'melee'});
+  assert.equal(melee.attackStarted,true);
+  assert.equal(melee.hero.pose,'atk');
+  assert.ok(Math.abs(melee.hero.cd-1.45)<1e-9);
+
+  const ranged=advanceBossCombat({...common,hero:hero(),boss:boss(),weapon:'ranged'});
+  assert.equal(ranged.rangedFired,true);
+  assert.equal(ranged.hero.shots.length,1);
+  assert.equal(ranged.hero.shots[0].x,116);
+
+  const strikingHero=hero();
+  strikingHero.pose='atk';strikingHero.atk=.5;
+  const strikingBoss=boss();
+  strikingBoss.x=120;strikingBoss.hp=85;
+  const striking=advanceBossCombat({...common,attackRequested:false,hero:strikingHero,boss:strikingBoss,weapon:'melee'});
+  assert.equal(striking.ask,true);
+  assert.equal(striking.mode,'ask');
+  assert.equal(striking.boss.hp,80);
+  assert.equal(striking.hits.length,1);
+
+  const shootingHero=hero();
+  shootingHero.shots=[{x:110,y:70,vx:170,ly:80}];
+  const shot=advanceBossCombat({...common,attackRequested:false,hero:shootingHero,boss:boss(),weapon:'melee'});
+  assert.equal(shot.boss.hp,96);
+  assert.equal(shot.hero.shots.length,0);
+  assert.equal(shot.hits.length,1);
 });

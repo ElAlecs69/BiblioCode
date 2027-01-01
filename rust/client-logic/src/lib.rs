@@ -5440,6 +5440,224 @@ pub fn game_fx_step(input: &Value) -> Value {
 
 
 
+
+
+/// Resuelve el inicio de ataques, el contacto cuerpo a cuerpo y los proyectiles
+/// del héroe. La interfaz solo presenta los eventos que devuelve esta transición.
+pub fn advance_boss_combat(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("intro").to_owned();
+    let weapon = input.get("weapon").and_then(Value::as_str).unwrap_or("melee");
+    let time = field_number(input, "t");
+    let dt = field_number(input, "dt");
+    let arena_width = input.get("arenaWidth").map(|v| number(Some(v))).unwrap_or(192.0);
+    let boss_width = field_number(input, "bossWidth");
+    let mut hits = Vec::new();
+    let mut ask = false;
+    let mut defeated = false;
+    let mut attack_started = false;
+    let mut ranged_fired = false;
+
+    let x = field_number(&hero, "x");
+    let y = field_number(&hero, "y");
+    let dir = field_number(&hero, "dir");
+    let mut pose = hero.get("pose").and_then(Value::as_str).unwrap_or("idle").to_owned();
+    let mut until = field_number(&hero, "until");
+    let mut t0 = field_number(&hero, "t0");
+    let mut hit_registered = truthy(hero.get("hit").unwrap_or(&Value::Null));
+    let mut cooldown = field_number(&hero, "cd");
+    let mut hero_shots = hero.get("shots").and_then(Value::as_array).cloned().unwrap_or_default();
+
+    if mode == "fight"
+        && (input.get("attackRequested").is_some_and(truthy)
+            || input.get("held").is_some_and(truthy))
+        && cooldown <= time
+    {
+        if weapon == "melee" {
+            cooldown = time + 0.45;
+            pose = "atk".to_owned();
+            t0 = time;
+            until = time + 0.3;
+            hit_registered = false;
+        } else {
+            cooldown = time + 0.55;
+            pose = "atk".to_owned();
+            t0 = time;
+            until = time + 0.22;
+            hero_shots.push(json!({
+                "x":x + dir * 16.0,"y":y - 10.0,"vx":dir * 170.0,"ly":y
+            }));
+            ranged_fired = true;
+        }
+        attack_started = true;
+    }
+
+    let boss_x = field_number(&boss, "x");
+    let boss_y = field_number(&boss, "y");
+    let mut boss_hp = field_number(&boss, "hp");
+    let threshold = input.get("questionThreshold").and_then(Value::as_f64);
+    let boss_state = boss.get("st").and_then(Value::as_str).unwrap_or("");
+    let boss_x0 = boss_x - boss_width / 2.0;
+    let boss_x1 = boss_x + boss_width / 2.0;
+
+    if mode == "fight"
+        && weapon == "melee"
+        && pose == "atk"
+        && !hit_registered
+        && field_number(&hero, "atk") > 0.4
+    {
+        hit_registered = true;
+        let fx0 = x + dir * 3.0;
+        let fx1 = x + dir * 22.0;
+        let left = js_min(fx0, fx1);
+        let right = js_max(fx0, fx1);
+        if right > boss_x0 && left < boss_x1 && (y - boss_y).abs() < 15.0 && boss_state != "dying" {
+            let hit_x = x + dir * 18.0;
+            let hit_y = y - 14.0;
+            boss_hp = js_max(0.0, boss_hp - 7.0);
+            hits.push(json!({"x":hit_x,"y":hit_y,"damage":7.0}));
+            if let Some(threshold) = threshold {
+                if boss_hp <= threshold {
+                    boss_hp = threshold;
+                    mode = "ask".to_owned();
+                    ask = true;
+                } else if boss_hp <= 0.0 {
+                    mode = "dying".to_owned();
+                    defeated = true;
+                }
+            } else if boss_hp <= 0.0 {
+                mode = "dying".to_owned();
+                defeated = true;
+            }
+        }
+    }
+
+    let should_filter = mode == "fight" || mode == "ask" || mode == "dying";
+    let mut remaining = Vec::with_capacity(hero_shots.len());
+    let mut current_mode = mode.clone();
+    for mut shot in hero_shots {
+        let shot_x = field_number(&shot, "x") + field_number(&shot, "vx") * dt;
+        let shot_y = field_number(&shot, "y");
+        if let Some(object) = shot.as_object_mut() {
+            object.insert("x".to_owned(), json!(shot_x));
+        }
+        if current_mode == "fight"
+            && shot_x > boss_x0
+            && shot_x < boss_x1
+            && (field_number(&shot, "ly") - boss_y).abs() < 15.0
+        {
+            boss_hp = js_max(0.0, boss_hp - 4.0);
+            hits.push(json!({"x":shot_x,"y":shot_y,"damage":4.0}));
+            if let Some(threshold) = threshold {
+                if boss_hp <= threshold {
+                    boss_hp = threshold;
+                    current_mode = "ask".to_owned();
+                    ask = true;
+                } else if boss_hp <= 0.0 {
+                    current_mode = "dying".to_owned();
+                    defeated = true;
+                }
+            } else if boss_hp <= 0.0 {
+                current_mode = "dying".to_owned();
+                defeated = true;
+            }
+            continue;
+        }
+        if !should_filter || (shot_x > -6.0 && shot_x < arena_width + 6.0) {
+            remaining.push(shot);
+        }
+    }
+    mode = current_mode;
+
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("pose".to_owned(), json!(pose));
+        object.insert("until".to_owned(), json!(until));
+        object.insert("t0".to_owned(), json!(t0));
+        object.insert("hit".to_owned(), json!(hit_registered));
+        object.insert("cd".to_owned(), json!(cooldown));
+        object.insert("shots".to_owned(), json!(remaining));
+    }
+    if !hits.is_empty() {
+        if let Some(object) = boss.as_object_mut() {
+            object.insert("hp".to_owned(), json!(boss_hp));
+            object.insert("flash".to_owned(), json!(0.14));
+            if defeated {
+                object.insert("st".to_owned(), json!("dying"));
+                object.insert("p".to_owned(), json!(0.0));
+            }
+        }
+    }
+
+    json!({
+        "hero":hero,"boss":boss,"mode":mode,"hits":hits,"ask":ask,
+        "defeated":defeated,"attackStarted":attack_started,"rangedFired":ranged_fired
+    })
+}
+
+#[cfg(test)]
+mod boss_combat_tests {
+    use super::advance_boss_combat;
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":100.0,"y":80.0,"dir":1.0,"pose":"idle","until":0.0,
+            "t0":0.0,"atk":0.0,"hit":false,"cd":0.0,"shots":[]})
+    }
+
+    fn boss() -> serde_json::Value {
+        json!({"x":130.0,"y":80.0,"hp":100.0,"st":"move","flash":0.0,"q":0,"shots":[]})
+    }
+
+    fn input(hero: serde_json::Value, boss: serde_json::Value, weapon: &str) -> serde_json::Value {
+        json!({"hero":hero,"boss":boss,"mode":"fight","weapon":weapon,"t":1.0,"dt":0.1,
+            "arenaWidth":192.0,"bossWidth":30.0,"attackRequested":true,"held":false,
+            "questionThreshold":80.0})
+    }
+
+    #[test]
+    fn starts_melee_and_ranged_attacks_with_their_cooldowns() {
+        let melee = advance_boss_combat(&input(hero(), boss(), "melee"));
+        assert_eq!(melee["attackStarted"], true);
+        assert_eq!(melee["hero"]["pose"], "atk");
+        assert!((melee["hero"]["cd"].as_f64().unwrap() - 1.45).abs() < 1e-9);
+        let ranged = advance_boss_combat(&input(hero(), boss(), "ranged"));
+        assert_eq!(ranged["rangedFired"], true);
+        assert_eq!(ranged["hero"]["shots"].as_array().unwrap().len(), 1);
+        assert!((ranged["hero"]["shots"][0]["x"].as_f64().unwrap() - 116.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn melee_contact_applies_damage_and_requests_the_next_question_threshold() {
+        let mut state = hero();
+        state["pose"] = json!("atk");
+        state["atk"] = json!(0.5);
+        state["hit"] = json!(false);
+        let mut target = boss();
+        target["x"] = json!(120.0);
+        target["hp"] = json!(85.0);
+        let mut data = input(state, target, "melee");
+        data["attackRequested"] = json!(false);
+        data["questionThreshold"] = json!(80.0);
+        let result = advance_boss_combat(&data);
+        assert_eq!(result["ask"], true);
+        assert_eq!(result["mode"], "ask");
+        assert_eq!(result["boss"]["hp"].as_f64(), Some(80.0));
+        assert_eq!(result["hits"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn ranged_projectile_hit_damages_the_boss_once_and_removes_the_shot() {
+        let mut state = hero();
+        state["shots"] = json!([{"x":110.0,"y":70.0,"vx":170.0,"ly":80.0}]);
+        let result = advance_boss_combat(&input(state, boss(), "melee"));
+        assert_eq!(result["boss"]["hp"].as_f64(), Some(96.0));
+        assert_eq!(result["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(result["hero"]["shots"].as_array().unwrap().len(), 0);
+    }
+}
+
+
 /// IA determinista por entrada del jefe: movimiento, fases de ataque y proyectiles.
 /// Los únicos valores aleatorios se reciben desde el adaptador para no usar RNG del navegador aquí.
 pub fn advance_boss_ai(input: &Value) -> Value {
@@ -14059,6 +14277,13 @@ pub unsafe extern "C" fn advance_boss_hero_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn advance_boss_ai_json(pointer: u32, length: u32) -> u64 {
     output_json(&advance_boss_ai(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_combat_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_combat(&input_json(pointer, length)))
 }
 
 #[no_mangle]
