@@ -4598,6 +4598,71 @@ pub fn update_score(input: &Value) -> Value {
     json!({"score":score,"before":before["lvl"],"after":after["lvl"]})
 }
 
+pub fn mark_lessons_done(input: &Value) -> Value {
+    let mut progress = state_object(input, "pl");
+    let lessons = input
+        .get("lessonIds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut completed = 0usize;
+    for lesson in lessons {
+        let key = js_property_key(&lesson);
+        if !progress.get(&key).is_some_and(truthy) {
+            progress.insert(key, json!(1));
+            completed += 1;
+        }
+    }
+
+    let score = input.get("score").cloned().unwrap_or_else(|| json!(0));
+    let lesson_score = input.get("lessonScore").cloned().unwrap_or_else(|| json!(10));
+    let update = update_score(&json!({
+        "score":score,
+        "amount":number(Some(&lesson_score)) * completed as f64
+    }));
+    json!({
+        "pl":Value::Object(progress),
+        "score":update["score"],
+        "before":update["before"],
+        "after":update["after"],
+        "completed":completed
+    })
+}
+
+#[cfg(test)]
+mod mark_lessons_tests {
+    use super::mark_lessons_done;
+    use serde_json::json;
+
+    #[test]
+    fn marks_only_new_lessons_and_rewards_their_score_once() {
+        let result = mark_lessons_done(&json!({
+            "state":{"pl":{"lesson-1":1,"lesson-3":1}},
+            "lessonIds":["lesson-1","lesson-2","lesson-2","lesson-3","lesson-4"],
+            "score":50,
+            "lessonScore":10
+        }));
+        assert_eq!(result["completed"],2);
+        assert_eq!(result["pl"]["lesson-1"],1);
+        assert_eq!(result["pl"]["lesson-2"],1);
+        assert_eq!(result["pl"]["lesson-3"],1);
+        assert_eq!(result["pl"]["lesson-4"],1);
+        assert_eq!(result["score"],70.0);
+    }
+
+    #[test]
+    fn completing_no_new_lessons_does_not_add_score() {
+        let result = mark_lessons_done(&json!({
+            "state":{"pl":{"lesson-1":1}},
+            "lessonIds":["lesson-1"],
+            "score":100,
+            "lessonScore":10
+        }));
+        assert_eq!(result["completed"],0);
+        assert_eq!(result["score"],100);
+    }
+}
+
 pub fn pick_questions(input: &Value) -> Value {
     let questions = input
         .get("questions")
@@ -10879,6 +10944,13 @@ pub unsafe extern "C" fn score_level_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
     output_json(&update_score(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn mark_lessons_done_json(pointer: u32, length: u32) -> u64 {
+    output_json(&mark_lessons_done(&input_json(pointer, length)))
 }
 
 #[no_mangle]
