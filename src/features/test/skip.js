@@ -3,19 +3,27 @@
 // Durante la prueba no hay tutor IA ni se gastan vidas.
 import {lessons} from '../../data/exercises.js';
 import {st,save} from '../../core/store.js';
-import {addScore,scoreOf,LESSON_SCORE} from '../score/score.js';
+import {scoreOf,LESSON_SCORE} from '../score/score.js';
 import {runQuiz} from './quiz.js';
 import {bullSvg} from '../../ui/mascot.js';
-import {pickQuestions,renderSkipIntro,sectionSkipPlan} from '../../wasm/client-logic.js';
+import {pickQuestions,renderSkipIntro,sectionSkipPlan,markLessonsDone} from '../../wasm/client-logic.js';
 export const ids=n=>n.lessons||[n.lessonId];
 export const nodeQs=n=>ids(n).flatMap(i=>lessons[i]||[]);
 export const unitQs=u=>u.nodes.filter(n=>n.kind!=='intro'&&n.kind!=='boss').flatMap(nodeQs);
 export const pick=(qs,k)=>pickQuestions(qs,k);
 // Marca lecciones como hechas y suma su score. Devuelve los datos para la animación de score.
 export function markDone(lessonIds,course){
-  const b=scoreOf(course.id);let n=0;lessonIds.forEach(i=>{if(!st.pl[i]){st.pl[i]=1;n++}});
-  const r=n?addScore(course.id,n*LESSON_SCORE):{before:1,after:1};save();
-  return {name:course.name,badge:course.badge,from:b,to:scoreOf(course.id),up:r.after>r.before};
+  const before=scoreOf(course.id);
+  const result=markLessonsDone({
+    state:{pl:st.pl},
+    lessonIds,
+    score:before,
+    lessonScore:LESSON_SCORE
+  });
+  st.pl=result.pl;
+  st.sc[course.id]=result.score;
+  save();
+  return {name:course.name,badge:course.badge,from:before,to:result.score,up:result.after>result.before};
 }
 // N preguntas al azar; se aprueba con a lo sumo `maxWrong` errores. onDone(sc|null): sc = datos de score si aprobó.
 export function skipTest({title,qs,list:given,course,lessonIds,N=4,maxWrong=1,okText,onDone}){
