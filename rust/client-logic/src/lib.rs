@@ -4576,6 +4576,470 @@ pub fn iso_helpers(input: &Value) -> Value {
     }
 }
 
+
+fn sprite_string<'a>(input: &'a Value, key: &str, fallback: &'a str) -> &'a str {
+    input.get(key).and_then(Value::as_str).unwrap_or(fallback)
+}
+
+fn sprite_number(input: &Value, key: &str, fallback: f64) -> f64 {
+    input.get(key).and_then(Value::as_f64).unwrap_or(fallback)
+}
+
+fn sprite_integer(input: &Value, key: &str, fallback: i64) -> i64 {
+    input.get(key).and_then(Value::as_i64).unwrap_or(fallback)
+}
+
+fn js_round(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
+
+fn sprite_hex_shade(color: &str, factor: f64) -> String {
+    let hex = color.strip_prefix('#').unwrap_or(color);
+    if hex.len() != 6 {
+        return format!("rgb(NaN,NaN,NaN)");
+    }
+    let mut channels = Vec::with_capacity(3);
+    for index in 0..3 {
+        let value = i32::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap_or(0);
+        let shaded = ((f64::from(value) * (1.0 + factor)) as i32).clamp(0, 255);
+        channels.push(shaded.to_string());
+    }
+    format!("rgb({})", channels.join(","))
+}
+
+fn sprite_rect(
+    output: &mut Vec<Value>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    color: &str,
+    origin_x: f64,
+    origin_y: f64,
+    direction: f64,
+    scale: f64,
+    tint: Option<&str>,
+    alpha: f64,
+) {
+    let left = if direction > 0.0 {
+        origin_x + x * scale
+    } else {
+        origin_x - (x + width) * scale
+    };
+    output.push(json!({
+        "op":"rect",
+        "x":js_round(left),
+        "y":js_round(origin_y + y * scale),
+        "w":js_max(1.0,js_round(width * scale)),
+        "h":js_max(1.0,js_round(height * scale)),
+        "color":tint.unwrap_or(color),
+        "alpha":alpha
+    }));
+}
+
+fn sprite_raw_rect(
+    output: &mut Vec<Value>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    color: &str,
+    alpha: f64,
+) {
+    output.push(json!({
+        "op":"rect","x":js_round(x),"y":js_round(y),
+        "w":width,"h":height,"color":color,"alpha":alpha
+    }));
+}
+
+fn sprite_shadow(output: &mut Vec<Value>, x: f64, y: f64, width: f64, alpha: f64) {
+    let left = js_round(x - width / 2.0);
+    sprite_raw_rect(output,left,y-1.0,width,2.0,"rgba(0,0,0,.28)",alpha);
+    sprite_raw_rect(output,left+1.0,y-2.0,width-2.0,1.0,"rgba(0,0,0,.28)",alpha);
+}
+
+fn sprite_gradient(
+    output: &mut Vec<Value>,
+    center_x: f64,
+    center_y: f64,
+    inner_radius: f64,
+    outer_radius: f64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    first: &str,
+    last: &str,
+    alpha: f64,
+) {
+    output.push(json!({
+        "op":"gradient",
+        "cx":center_x,"cy":center_y,
+        "r0":inner_radius,"r1":outer_radius,
+        "x":x,"y":y,"w":width,"h":height,
+        "first":first,"last":last,"alpha":alpha
+    }));
+}
+
+fn sprite_draw_weapon(
+    output: &mut Vec<Value>,
+    origin_x: f64,
+    origin_y: f64,
+    direction: f64,
+    scale: f64,
+    tint: Option<&str>,
+    alpha: f64,
+    weapon: &Value,
+    melee: bool,
+    progress: f64,
+) {
+    let color = sprite_string(weapon,"c","undefined");
+    let tip = sprite_string(weapon,"tip","undefined");
+    let mut draw = |x,y,w,h,c:&str| sprite_rect(output,x,y,w,h,c,origin_x,origin_y,direction,scale,tint,alpha);
+    if melee {
+        if progress < 0.34 {
+            draw(5.0,-21.0,1.0,10.0,color);
+            draw(4.0,-24.0,3.0,3.0,tip);
+        } else if progress < 0.67 {
+            draw(5.0,-11.0,10.0,1.0,color);
+            draw(14.0,-13.0,3.0,5.0,tip);
+        } else {
+            draw(7.0,-10.0,1.0,10.0,color);
+            draw(6.0,-3.0,3.0,3.0,tip);
+        }
+    } else {
+        draw(4.0,-10.0,13.0,1.0,color);
+        draw(17.0,-11.0,3.0,3.0,tip);
+        draw(17.0,-10.0,4.0,1.0,tip);
+    }
+}
+
+fn sprite_draw_hero(input: &Value) -> Value {
+    let avatar = input.get("avatar").unwrap_or(&Value::Null);
+    let options = input.get("options").unwrap_or(&Value::Null);
+    let x = sprite_number(input,"x",0.0);
+    let y = sprite_number(input,"y",0.0);
+    let direction = sprite_number(options,"dir",1.0);
+    let pose = sprite_string(options,"pose","idle");
+    let time = sprite_number(options,"t",0.0);
+    let frame = sprite_integer(options,"fr",0);
+    let flash = sprite_number(options,"flash",0.0);
+    let attack = sprite_number(options,"atk",0.0);
+    let melee = options.get("melee").map(truthy).unwrap_or(true);
+    let air = sprite_number(options,"air",0.0);
+    let style = sprite_integer(avatar,"style",0);
+    let glass = sprite_integer(avatar,"glass",0);
+    let accessory = sprite_integer(avatar,"acc",0);
+    let skin = sprite_string(avatar,"skin","undefined");
+    let hair = sprite_string(avatar,"hair","undefined");
+    let shirt = sprite_string(avatar,"shirt","undefined");
+    let tint = if flash > 0.0 && ((time * 18.0).floor() as i64).rem_euclid(2) == 0 {
+        Some("#ff7b7b")
+    } else {
+        None
+    };
+    let jump_y = if pose == "win" {
+        -(((time * 7.0).sin().abs() * 6.0) as i32) as f64
+    } else {
+        0.0
+    };
+    let bob = if pose == "walk" { frame.rem_euclid(2) as f64 } else { 0.0 };
+    let y_base = y + jump_y - air;
+    let alpha = 1.0;
+    let mut output = Vec::new();
+
+    if let Some(aura) = avatar.get("aura").and_then(Value::as_str).filter(|value| !value.is_empty()) {
+        sprite_gradient(
+            &mut output,x,y-10.0,2.0,22.0,
+            x-24.0,y-34.0,48.0,48.0,
+            &format!("{aura}aa"),&format!("{aura}00"),alpha
+        );
+    }
+    let shadow_width = if jump_y != 0.0 || air > 4.0 { 8.0 } else { 10.0 };
+    sprite_shadow(&mut output,x,y,shadow_width,alpha);
+    let hair_top = match style { 0 => -23.0, 1 => -21.0, _ => -22.0 };
+    let mut draw = |rx,ry,w,h,color:&str| {
+        sprite_rect(&mut output,rx,ry,w,h,color,x,y_base,direction,1.0,tint,alpha)
+    };
+    if style == 2 {
+        draw(-5.0,-19.0+bob,2.0,9.0,hair);
+    }
+    let walk_step = frame.rem_euclid(4);
+    let s = if pose=="walk" { [-1.0,0.0,1.0,0.0][walk_step as usize] } else { 0.0 };
+    let lift = if pose=="walk" && walk_step==0 { 1.0 } else { 0.0 };
+    let lift2 = if pose=="walk" && walk_step==2 { 1.0 } else { 0.0 };
+    draw(-3.0+s,-5.0,2.0,4.0-lift2,"#2b3f6b");
+    draw(1.0-s,-5.0,2.0,4.0-lift,"#2b3f6b");
+    draw(-3.0+s,-1.0-lift2,3.0,1.0,"#2a1e1a");
+    draw(1.0-s,-1.0-lift,3.0,1.0,"#2a1e1a");
+    let swing = if pose=="walk" { [1.0,0.0,-1.0,0.0][walk_step as usize] } else { 0.0 };
+    if pose=="win" {
+        draw(-6.0,-17.0,2.0,6.0,shirt);
+        draw(-6.0,-19.0,2.0,2.0,skin);
+    } else {
+        draw(-6.0,-10.0+swing-bob,2.0,5.0,&sprite_hex_shade(shirt,-0.2));
+    }
+    draw(-4.0,-11.0-bob,8.0,6.0,shirt);
+    draw(2.0,-11.0-bob,2.0,6.0,&sprite_hex_shade(shirt,-0.18));
+    draw(-4.0,-6.0-bob,8.0,1.0,&sprite_hex_shade(shirt,-0.3));
+
+    if pose=="win" {
+        draw(4.0,-17.0,2.0,6.0,shirt);
+        draw(4.0,-19.0,2.0,2.0,skin);
+    } else if pose=="atk" && truthy(options.get("weapon").unwrap_or(&Value::Null)) {
+        draw(4.0,-10.0-bob,2.0,3.0,shirt);
+        draw(5.0,-8.0-bob,2.0,2.0,skin);
+        let weapon = options.get("weapon").unwrap_or(&Value::Null);
+        sprite_draw_weapon(&mut output,x,y_base,direction,1.0,tint,alpha,weapon,melee,attack);
+    } else {
+        draw(4.0,-10.0-swing-bob,2.0,5.0,shirt);
+        draw(4.0,-6.0-swing-bob,2.0,1.0,skin);
+    }
+
+    draw(-4.0,-19.0-bob,8.0,8.0,skin);
+    draw(-4.0,-12.0-bob,8.0,1.0,&sprite_hex_shade(skin,-0.12));
+    if pose=="hit" {
+        draw(0.0,-16.0-bob,2.0,1.0,"#10222b");
+        draw(2.0,-17.0-bob,1.0,3.0,"#10222b");
+        draw(1.0,-14.0,0.0,0.0,"#10222b");
+        draw(1.0,-13.0-bob,2.0,1.0,"#10222b");
+    } else {
+        draw(0.0,-16.0-bob,1.0,2.0,"#10222b");
+        draw(2.0,-16.0-bob,1.0,2.0,"#10222b");
+        draw(1.0,-13.0-bob,2.0,1.0,&sprite_hex_shade(skin,-0.35));
+    }
+    if glass==1 {
+        draw(-1.0,-17.0-bob,5.0,2.0,"#10222b");
+        draw(-4.0,-17.0-bob,3.0,1.0,"#10222b");
+    } else if glass==2 {
+        draw(-1.0,-17.0-bob,5.0,1.0,"#10222b");
+        draw(-1.0,-15.0-bob,5.0,1.0,"#10222b");
+        draw(-1.0,-17.0-bob,1.0,3.0,"#10222b");
+        draw(3.0,-17.0-bob,1.0,3.0,"#10222b");
+    }
+    let hair_y = hair_top-bob;
+    if style==0 {
+        draw(-5.0,hair_y,10.0,4.0,hair);
+        draw(-6.0,hair_y+1.0,1.0,2.0,hair);
+        draw(5.0,hair_y+1.0,1.0,2.0,hair);
+        draw(-4.0,-19.0-bob,8.0,1.0,hair);
+    } else if style==1 {
+        draw(-4.0,hair_y,8.0,3.0,hair);
+        draw(-4.0,-18.0-bob,1.0,3.0,hair);
+    } else {
+        draw(-5.0,hair_y,10.0,3.0,hair);
+        draw(-4.0,-19.0-bob,8.0,1.0,hair);
+    }
+    match accessory {
+        1 => {
+            draw(-3.0,hair_y-2.0,7.0,2.0,"#ffc800");
+            for x_offset in [-3.0,0.0,3.0] {draw(x_offset,hair_y-4.0,1.0,2.0,"#ffc800");}
+            draw(0.0,hair_y-1.0,1.0,1.0,"#ff4b4b");
+        }
+        2 => {
+            draw(-5.0,hair_y,10.0,3.0,"#ff4b4b");
+            draw(3.0,hair_y+2.0,5.0,1.0,"#c93030");
+        }
+        3 => {
+            draw(-5.0,hair_y-1.0,10.0,5.0,"#c9ced6");
+            draw(-1.0,hair_y-1.0,2.0,5.0,"#8a929e");
+            draw(-5.0,hair_y+3.0,10.0,1.0,"#555c66");
+        }
+        4 => {
+            draw(-4.0,hair_y-3.0,2.0,3.0,"#ff9ae8");
+            draw(-3.0,hair_y-4.0,1.0,1.0,"#ff9ae8");
+            draw(2.0,hair_y-3.0,2.0,3.0,"#ff9ae8");
+            draw(3.0,hair_y-4.0,1.0,1.0,"#ff9ae8");
+        }
+        5 => {
+            draw(-4.0,hair_y-4.0,8.0,1.0,"#ffe27a");
+            draw(-5.0,hair_y-3.0,1.0,1.0,"#ffe27a");
+            draw(4.0,hair_y-3.0,1.0,1.0,"#ffe27a");
+        }
+        6 => {
+            draw(-5.0,hair_y-1.0,10.0,1.0,"#1cb0f6");
+            draw(-6.0,-18.0-bob,2.0,4.0,"#1cb0f6");
+            draw(4.0,-18.0-bob,2.0,4.0,"#1cb0f6");
+        }
+        _ => {}
+    }
+    Value::Array(output)
+}
+
+fn sprite_draw_enemy(input: &Value) -> Value {
+    let options=input.get("options").unwrap_or(&Value::Null);
+    let palette=input.get("palette").unwrap_or(&Value::Null);
+    let kind=sprite_string(input,"kind","");
+    let x=sprite_number(input,"x",0.0);
+    let y=sprite_number(input,"y",0.0);
+    let scale=sprite_number(options,"k",1.0);
+    let direction=sprite_number(options,"dir",-1.0);
+    let time=sprite_number(options,"t",0.0);
+    let state=sprite_string(options,"state","idle");
+    let progress=sprite_number(options,"p",0.0);
+    let lunge=sprite_number(options,"lunge",0.0);
+    let hit_flash=state=="hit" && ((time*20.0).floor() as i64).rem_euclid(2)==0;
+    let tint=if hit_flash {Some("#ffffff")} else {None};
+    let ask=state=="ask"||state=="hit";
+    let shift=if state=="hit" {
+        if ((time*30.0).floor() as i64).rem_euclid(2)==1 {1.0} else {-1.0}
+    } else {0.0};
+    let dead_y=if state=="dead" {progress*7.0*scale} else {0.0};
+    let alpha=if state=="dead" {js_max(0.0,1.0-progress)} else {1.0};
+    let draw_x=x+shift+lunge*direction;
+    let draw_y=y+dead_y;
+    let bob=if (time*3.0).sin()>0.0 {1.0} else {0.0};
+    let mut output=Vec::new();
+    let base_width=match kind {"golem"=>16.0,"beast"=>24.0,"bird"=>12.0,_=>12.0};
+    sprite_shadow(&mut output,x,y,js_round(base_width*scale*0.7),alpha);
+    let body=sprite_string(palette,"body","undefined");
+    let dark=sprite_string(palette,"dark","undefined");
+    let mut draw=|rx,ry,w,h,color:&str|sprite_rect(&mut output,rx,ry,w,h,color,draw_x,draw_y,direction,scale,tint,alpha);
+    match kind {
+        "golem" => {
+            let eye=if ask {"#ff4b4b"} else {sprite_string(palette,"glow","undefined")};
+            draw(-5.0,-3.0,4.0,3.0,dark);
+            draw(1.0,-3.0,4.0,3.0,dark);
+            draw(-6.0,-11.0-bob,12.0,9.0,body);
+            draw(-6.0,-11.0-bob,12.0,2.0,sprite_string(palette,"light","undefined"));
+            draw(-2.0,-9.0-bob,1.0,3.0,dark);
+            draw(2.0,-6.0-bob,2.0,1.0,dark);
+            draw(-5.0,-4.0-bob,3.0,1.0,dark);
+            let up=if ask {-3.0} else {0.0};
+            draw(-8.0,-10.0-bob+up,2.0,7.0,body);
+            draw(6.0,-10.0-bob+up,2.0,7.0,body);
+            draw(-8.0,-4.0-bob+up,2.0,2.0,dark);
+            draw(6.0,-4.0-bob+up,2.0,2.0,dark);
+            draw(-4.0,-16.0-bob,8.0,6.0,body);
+            draw(-4.0,-16.0-bob,8.0,1.0,sprite_string(palette,"light","undefined"));
+            draw(-2.0,-14.0-bob,2.0,2.0,eye);
+            draw(1.0,-14.0-bob,2.0,2.0,eye);
+            draw(-2.0,-11.0-bob,5.0,1.0,dark);
+        }
+        "beast" => {
+            let open=if ask {
+                if (time*9.0).sin()>0.0 {3.0} else {2.0}
+            } else if (time*2.0).sin()>0.7 {1.0} else {0.0};
+            let leg=if (time*5.0).sin()>0.0 {1.0} else {0.0};
+            draw(-8.0,-3.0+leg,3.0,3.0-leg,dark);
+            draw(-4.0,-3.0,3.0,3.0,dark);
+            draw(2.0,-3.0,3.0,3.0,dark);
+            draw(6.0,-3.0+leg,3.0,3.0-leg,dark);
+            draw(-11.0,-8.0-bob,2.0,2.0,dark);
+            draw(-9.0,-9.0-bob,17.0,7.0,body);
+            draw(-9.0,-9.0-bob,17.0,1.0,&sprite_hex_shade(body,0.15));
+            draw(-8.0,-4.0-bob,15.0,2.0,sprite_string(palette,"belly","undefined"));
+            draw(7.0,-11.0-bob,9.0,8.0,body);
+            draw(8.0,-4.0-bob+open,8.0,2.0,dark);
+            draw(14.0,-4.0-bob,1.0,1.0,"#fff");
+            draw(11.0,-4.0-bob,1.0,1.0,"#fff");
+            draw(15.0,-10.0-bob,2.0,2.0,dark);
+            draw(10.0,-9.0-bob,2.0,2.0,"#fff");
+            draw(11.0,-8.0-bob,1.0,1.0,if ask {"#ff4b4b"} else {"#111"});
+            let ear=sprite_number(palette,"ear",2.0);
+            draw(8.0,-11.0-bob-ear,2.0,ear,dark);
+            draw(11.0,-11.0-bob-ear,2.0,ear,dark);
+        }
+        "bird" => {
+            let flap=(time*10.0).sin()>0.0;
+            let head=-12.0-((time*3.0).sin()*2.0).trunc();
+            draw(-4.0,head-6.0,8.0,5.0,body);
+            draw(3.0,head-9.0,4.0,4.0,body);
+            draw(7.0,head-8.0,3.0,2.0,sprite_string(palette,"beak","undefined"));
+            draw(5.0,head-8.0,1.0,1.0,if ask {"#ff4b4b"} else {"#fff"});
+            draw(-7.0,head-5.0,3.0,2.0,dark);
+            if flap {
+                draw(-5.0,head-12.0,7.0,4.0,dark);
+                draw(-3.0,head-13.0,4.0,1.0,dark);
+            } else {
+                draw(-5.0,head-3.0,7.0,4.0,dark);
+                draw(-3.0,head+1.0,4.0,1.0,dark);
+            }
+            draw(-1.0,head-1.0,1.0,3.0,sprite_string(palette,"beak","undefined"));
+            draw(1.0,head-1.0,1.0,3.0,sprite_string(palette,"beak","undefined"));
+        }
+        _ => {}
+    }
+    Value::Array(output)
+}
+
+fn game_sprite_draw(input: &Value) -> Value {
+    match sprite_string(input,"action","") {
+        "hero" => sprite_draw_hero(input),
+        "enemy" => sprite_draw_enemy(input),
+        "shadow" => {
+            let mut output=Vec::new();
+            sprite_shadow(&mut output,sprite_number(input,"x",0.0),sprite_number(input,"y",0.0),sprite_number(input,"width",10.0),1.0);
+            Value::Array(output)
+        }
+        "bang" => {
+            let x=sprite_number(input,"x",0.0);
+            let y=sprite_number(input,"y",0.0);
+            let time=sprite_number(input,"t",0.0);
+            if (time*12.0).sin()<0.0 {return json!([])}
+            let mut output=Vec::new();
+            for (rx,ry,w,h,color) in [
+                (-1.0,-8.0,3.0,5.0,"#ffd23f"),
+                (-1.0,-2.0,3.0,2.0,"#ffd23f"),
+                (-2.0,-9.0,1.0,7.0,"#10222b"),
+                (2.0,-9.0,1.0,7.0,"#10222b")
+            ] {sprite_raw_rect(&mut output,x+rx,y+ry,w,h,color,1.0);}
+            Value::Array(output)
+        }
+        "trophy" => {
+            let x=sprite_number(input,"x",0.0);
+            let y=sprite_number(input,"y",0.0);
+            let time=sprite_number(input,"t",0.0);
+            let glow=input.get("glow").map(truthy).unwrap_or(true);
+            let mut output=Vec::new();
+            sprite_shadow(&mut output,x,y,12.0,1.0);
+            if glow {
+                sprite_gradient(&mut output,x,y-12.0,1.0,20.0,x-22.0,y-34.0,44.0,44.0,"rgba(255,230,120,.75)","rgba(255,230,120,0)",1.0);
+            }
+            let bob=((time*3.0).sin()*1.2).trunc();
+            let draw=|output:&mut Vec<Value>,rx,ry,w,h,color:&str|sprite_rect(output,rx,ry+bob,w,h,color,x,y,1.0,1.0,None,1.0);
+            draw(&mut output,-4.0,-4.0,8.0,3.0,"#a8740f");
+            draw(&mut output,-3.0,-4.0,6.0,1.0,"#c69a00");
+            draw(&mut output,-1.0,-8.0,2.0,4.0,"#c69a00");
+            draw(&mut output,-5.0,-15.0,10.0,7.0,"#ffc800");
+            draw(&mut output,-5.0,-15.0,10.0,1.0,"#fff3a0");
+            draw(&mut output,2.0,-14.0,3.0,6.0,"#e0a800");
+            draw(&mut output,-3.0,-13.0,1.0,4.0,"#fff3a0");
+            draw(&mut output,-8.0,-14.0,3.0,1.0,"#ffc800");
+            draw(&mut output,-8.0,-14.0,1.0,4.0,"#ffc800");
+            draw(&mut output,-8.0,-11.0,3.0,1.0,"#ffc800");
+            draw(&mut output,5.0,-14.0,3.0,1.0,"#ffc800");
+            draw(&mut output,7.0,-14.0,1.0,4.0,"#ffc800");
+            draw(&mut output,5.0,-11.0,3.0,1.0,"#ffc800");
+            if (time*6.0).sin()>0.0 {
+                draw(&mut output,-1.0,-20.0,1.0,3.0,"#fff");
+                draw(&mut output,-2.0,-19.0,3.0,1.0,"#fff");
+            }
+            Value::Array(output)
+        }
+        "shot" => {
+            let x=sprite_number(input,"x",0.0);
+            let y=sprite_number(input,"y",0.0);
+            let color=sprite_string(input,"color","#fff");
+            let time=sprite_number(input,"t",0.0);
+            let spin=input.get("spin").map(truthy).unwrap_or(true);
+            let mut output=Vec::new();
+            sprite_raw_rect(&mut output,x-2.0,y-2.0,4.0,4.0,color,1.0);
+            sprite_raw_rect(&mut output,x-1.0,y-1.0,1.0,1.0,"#ffffffaa",1.0);
+            if spin && (time*20.0).sin()>0.0 {
+                sprite_raw_rect(&mut output,x-3.0,y-1.0,1.0,2.0,color,1.0);
+            }
+            Value::Array(output)
+        }
+        "weapon" => {
+            let mut output=Vec::new();
+            sprite_draw_weapon(&mut output,0.0,0.0,1.0,1.0,None,1.0,input.get("weapon").unwrap_or(&Value::Null),input.get("melee").map(truthy).unwrap_or(false),sprite_number(input,"progress",0.0));
+            Value::Array(output)
+        }
+        _ => json!([]),
+    }
+}
+
 pub fn render_game_stage(input: &Value) -> Value {
     let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
     let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
@@ -12139,6 +12603,13 @@ pub unsafe extern "C" fn iso_helpers_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn game_sprite_draw_json(pointer: u32, length: u32) -> u64 {
+    output_json(&game_sprite_draw(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_game_stage_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_game_stage(&input_json(pointer, length)))
 }
@@ -12417,6 +12888,34 @@ mod tests {
         assert_eq!(game_clamp(5.0, 8.0, 4.0), 8.0);
         assert!(game_clamp(f64::NAN, 0.0, 1.0).is_nan());
         assert!(game_clamp(0.5, f64::NAN, 1.0).is_nan());
+    }
+
+
+    #[test]
+    fn creates_adventure_sprite_draw_commands_in_rust() {
+        let hero=game_sprite_draw(&json!({
+            "action":"hero","x":10,"y":30,
+            "avatar":{"skin":"#f2c6a0","hair":"#645040","shirt":"#c05030","style":0,"glass":0,"acc":1},
+            "options":{"pose":"idle","dir":1}
+        }));
+        let hero=hero.as_array().unwrap();
+        assert!(hero.len()>=35);
+        assert!(hero.iter().any(|command|command["color"]=="#ffc800"));
+        assert!(hero.iter().any(|command|command["color"]=="#f2c6a0"));
+        let enemy=game_sprite_draw(&json!({
+            "action":"enemy","kind":"golem","x":50,"y":80,
+            "palette":{"body":"#999999","dark":"#333333","light":"#eeeeee","glow":"#ffcc00"},
+            "options":{"state":"ask","t":0,"k":1,"dir":-1}
+        }));
+        assert!(enemy.as_array().unwrap().len()>=16);
+        assert!(enemy.as_array().unwrap().iter().any(|command|command["color"]=="#ff4b4b"));
+        let dead=game_sprite_draw(&json!({
+            "action":"enemy","kind":"bird","x":50,"y":80,
+            "palette":{"body":"#999999","dark":"#333333","beak":"#eeaa00"},
+            "options":{"state":"dead","p":0.5}
+        }));
+        assert!(dead.as_array().unwrap().iter().all(|command|command["alpha"]==0.5));
+        assert!(game_sprite_draw(&json!({"action":"bang","x":4,"y":8,"t":0})).as_array().unwrap().len()==4);
     }
 
     #[test]
