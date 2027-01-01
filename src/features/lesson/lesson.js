@@ -5,7 +5,7 @@ import {adapt,tune} from './adaptive.js';
 // el juego en sí (personaje, enemigos, jefe) está en src/game/. Cada vista recibe un `ctl` con lo que necesita.
 import {$} from '../../core/dom.js';
 import {P} from '../../core/prefs.js';
-import {st,save,MAX_HP,addGems,infinite,addXp} from '../../core/store.js';
+import {st,save,MAX_HP,addGems,infinite,dkey} from '../../core/store.js';
 import {sfx} from '../../core/audio.js';
 import {music} from '../../core/music.js';
 import {lessons} from '../../data/exercises.js';
@@ -22,10 +22,11 @@ import {me} from '../profile/profile.js';
 import {mountRun} from '../../game/run.js';
 import {mountBoss} from '../../game/boss.js';
 import {bullSvg} from '../../ui/mascot.js';
-import {addScore,scoreOf} from '../score/score.js';
+import {LESSON_SCORE} from '../score/score.js';
 import {toast} from '../../ui/toast.js';
 import {reportWarLesson} from '../../services/clan-extras.js';
 import {interleaveChallenges} from './challenge-order.js';
+import {settleLesson} from '../../wasm/client-logic.js';
 
 let close,S,view;   // S = sesión en curso · view = juego montado
 
@@ -98,8 +99,33 @@ function grade(i,val){
 function fin(){
   const n=S.ex.length,perfect=!S.bad.size,hpBefore=st.hp,s0=st.s;let sc=null;
   tick();unmount();
-  if(S.boss){S.gain+=20;addGems(10)}   // recompensa por derrotar al jefe de la unidad
-  if(Date.now()<(st.mult||0))S.gain*=2;addXp(S.gain);if(!S.practice){st.ls=1;(st.pl||(st.pl={}))[S.id]=1;reportWarLesson(S.sessionId,S.id);{const c=locate(S.id)?.course||course,b=scoreOf(c.id),r=addScore(c.id);sc={name:c.name,badge:c.badge,from:b,to:scoreOf(c.id),up:r.after>r.before}}}else st.hp=Math.min(MAX_HP,st.hp+1);addGems(5);if(perfect)st.pf=1;
+  const activeCourse=locate(S.id)?.course||course;
+  const settlement=settleLesson({
+    state:{
+      xp:st.xp,wk:st.wk,xt:st.xt,xh:st.xh,g:st.g,c:st.c,hp:st.hp,
+      pl:st.pl,sc:st.sc,ls:st.ls,pf:st.pf
+    },
+    gain:S.gain,
+    boss:S.boss,
+    multiplier:Date.now()<(st.mult||0),
+    practice:S.practice,
+    perfect,
+    lessonId:S.id,
+    courseId:activeCourse.id,
+    lessonScore:LESSON_SCORE,
+    day:dkey(),
+    maxHp:MAX_HP
+  });
+  S.gain=settlement.earnedXp;
+  Object.assign(st,settlement.patch);
+  if(!S.practice){
+    reportWarLesson(S.sessionId,S.id);
+    sc={
+      name:activeCourse.name,badge:activeCourse.badge,
+      from:settlement.score.before,to:settlement.score.value,
+      up:settlement.score.after>settlement.score.before
+    };
+  }
   // En un repaso de materia puede haber ejercicios de varias lecciones. Cada grupo
   // se registra en su lección real; Practicar los agrega después por materia completa.
   const completedByLesson=new Map();
