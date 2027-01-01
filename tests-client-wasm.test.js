@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -404,4 +404,37 @@ test('guest detection, local session keys and Google session projection run in R
     pic:'https://example.test/avatar.png',
     provider:'google'
   });
+});
+
+test('API response envelopes and unauthorized signalling are normalized in Rust/WASM',()=>{
+  assert.deepEqual(normalizeApiResponse({
+    status:200,ok:true,body:{user:{id:'u1'}}
+  }),{
+    ok:true,data:{user:{id:'u1'}},unauthorized:false
+  });
+
+  assert.deepEqual(normalizeApiResponse({
+    status:403,ok:false,
+    body:{error:{code:'forbidden',message:'No permitido.'}}
+  }),{
+    ok:false,unauthorized:false,
+    error:{
+      status:403,code:'forbidden',message:'No permitido.',
+      extra:{code:'forbidden',message:'No permitido.'}
+    }
+  });
+
+  assert.deepEqual(normalizeApiResponse({
+    status:502,ok:false,body:null
+  }),{
+    ok:false,unauthorized:false,
+    error:{status:502,code:'error',message:'Error 502',extra:{}}
+  });
+
+  assert.equal(normalizeApiResponse({
+    status:401,ok:false,quiet401:true
+  }).unauthorized,false);
+  assert.equal(normalizeApiResponse({
+    status:401,ok:false
+  }).unauthorized,true);
 });
