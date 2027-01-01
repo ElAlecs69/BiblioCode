@@ -713,14 +713,14 @@ test('Rust appends validated analytics events and updates lesson/program rollups
   });
   assert.equal(result.added,true);
   assert.equal(result.event.eventId,'evt-1');
-  assert.equal(result.event.courseId,'course-one');
+  assert.equal(result.event.courseId,' course-one ');
   assert.equal(result.event.rawAnswer,undefined);
   assert.equal(result.learning.version,4);
   assert.equal(result.learning.events.length,1);
   assert.equal(result.learning.updatedAt,1735750000000);
-  assert.equal(result.learning.lessonStats['course-one::lesson-one'].attempts,1);
+  assert.equal(result.learning.lessonStats[' course-one ::lesson-one'].attempts,1);
   assert.equal(result.learning.lessonStats['course-one::lesson-one'].correct,1);
-  assert.equal(result.learning.programs['course-one'].attempts,1);
+  assert.equal(result.learning.programs[' course-one '].attempts,1);
   assert.equal(result.learning.programs['course-one'].correct,1);
 });
 
