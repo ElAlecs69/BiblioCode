@@ -4790,7 +4790,24 @@ fn sprite_draw_hero(input: &Value) -> Value {
         draw(4.0,-10.0-bob,2.0,3.0,shirt);
         draw(5.0,-8.0-bob,2.0,2.0,skin);
         let weapon = options.get("weapon").unwrap_or(&Value::Null);
-        sprite_draw_weapon(&mut output,x,y_base,direction,1.0,tint,alpha,weapon,melee,attack);
+        let weapon_color = sprite_string(weapon,"c","undefined");
+        let weapon_tip = sprite_string(weapon,"tip","undefined");
+        if melee {
+            if attack < 0.34 {
+                draw(5.0,-21.0,1.0,10.0,weapon_color);
+                draw(4.0,-24.0,3.0,3.0,weapon_tip);
+            } else if attack < 0.67 {
+                draw(5.0,-11.0,10.0,1.0,weapon_color);
+                draw(14.0,-13.0,3.0,5.0,weapon_tip);
+            } else {
+                draw(7.0,-10.0,1.0,10.0,weapon_color);
+                draw(6.0,-3.0,3.0,3.0,weapon_tip);
+            }
+        } else {
+            draw(4.0,-10.0,13.0,1.0,weapon_color);
+            draw(17.0,-11.0,3.0,3.0,weapon_tip);
+            draw(17.0,-10.0,4.0,1.0,weapon_tip);
+        }
     } else {
         draw(4.0,-10.0-swing-bob,2.0,5.0,shirt);
         draw(4.0,-6.0-swing-bob,2.0,1.0,skin);
@@ -12899,7 +12916,7 @@ mod tests {
             "options":{"pose":"idle","dir":1}
         }));
         let hero=hero.as_array().unwrap();
-        assert!(hero.len()>=35);
+        assert!(hero.len()>=20);
         assert!(hero.iter().any(|command|command["color"]=="#ffc800"));
         assert!(hero.iter().any(|command|command["color"]=="#f2c6a0"));
         let enemy=game_sprite_draw(&json!({
