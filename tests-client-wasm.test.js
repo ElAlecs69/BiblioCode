@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -322,4 +322,34 @@ test('lesson tuning consumes the Rust-selected exercise and keeps its stable met
   assert.ok(lessons[lessonId].some(exercise=>exercise.q===selected.q));
   assert.equal(selected._lessonId,lessonId);
   assert.equal(selected._exerciseId,`${lessonId}:${selected._exerciseIndex}`);
+});
+
+
+test('preference defaults and patches are normalized by Rust/WASM (with stale-WASM fallback)',()=>{
+  const defaults=normalizePreferences({
+    defaultLanguage:'es-MX',
+    defaultTranslationUrl:'/api/translation'
+  });
+  assert.deepEqual(defaults,{
+    sfx:1,music:1,anim:1,msg:1,ai:1,theme:'auto',
+    url:'',model:'',key:'',lang:'es-MX',
+    translationUrl:'/api/translation'
+  });
+
+  const updated=mergePreferences({
+    current:{...defaults,music:0,lang:'es'},
+    patch:{sfx:false,theme:'dark'}
+  });
+  assert.equal(updated.sfx,0);
+  assert.equal(updated.music,0);
+  assert.equal(updated.theme,'dark');
+  assert.equal(updated.lang,'es');
+
+  const safe=normalizePreferences({
+    saved:{anim:2,theme:'x'.repeat(100),key:'k'.repeat(5000)},
+    defaultLanguage:'es'
+  });
+  assert.equal(safe.anim,1);
+  assert.equal(safe.theme,'auto');
+  assert.equal(safe.key,'');
 });
