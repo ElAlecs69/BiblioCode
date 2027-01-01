@@ -8969,6 +8969,81 @@ pub fn rank_exercises(input: &Value) -> Value {
     Value::Array(candidates)
 }
 
+fn is_guest_session(input: &Value) -> Value {
+    json!(!truthy(input)
+        || input.get("provider").and_then(Value::as_str) == Some("guest")
+        || input.get("id").and_then(Value::as_str) == Some("guest"))
+}
+
+fn session_store_key(input: &Value) -> Value {
+    if !truthy(input) || input.get("id").and_then(Value::as_str) == Some("guest") {
+        return json!("cq2");
+    }
+    let suffix = input
+        .get("id")
+        .map(js_string)
+        .unwrap_or_else(|| "undefined".to_owned());
+    json!(format!("cq2_{suffix}"))
+}
+
+fn google_client_session(input: &Value) -> Value {
+    let user = input.get("user").unwrap_or(&Value::Null);
+    let mut session = Map::new();
+    if let Some(id) = user.get("id") {
+        session.insert("id".to_owned(), id.clone());
+    }
+    let name = user.get("name").filter(|value| truthy(value))
+        .or_else(|| user.get("email"));
+    if let Some(name) = name {
+        session.insert("name".to_owned(), name.clone());
+    }
+    if let Some(email) = user.get("email") {
+        session.insert("email".to_owned(), email.clone());
+    }
+    if let Some(picture) = user.get("picture") {
+        session.insert("pic".to_owned(), picture.clone());
+    }
+    session.insert("provider".to_owned(), json!("google"));
+    Value::Object(session)
+}
+
+#[cfg(test)]
+mod session_state_tests {
+    use super::{google_client_session, is_guest_session, session_store_key};
+    use serde_json::json;
+
+    #[test]
+    fn guest_detection_and_course_state_keys_match_the_browser_contract() {
+        assert_eq!(is_guest_session(&json!(null)), true);
+        assert_eq!(is_guest_session(&json!({"id":"guest"})), true);
+        assert_eq!(is_guest_session(&json!({"provider":"guest","id":"temporary"})), true);
+        assert_eq!(is_guest_session(&json!({"id":"user-1","provider":"google"})), false);
+        assert_eq!(session_store_key(&json!(null)), "cq2");
+        assert_eq!(session_store_key(&json!({"id":"guest"})), "cq2");
+        assert_eq!(session_store_key(&json!({"id":"user-1"})), "cq2_user-1");
+        assert_eq!(session_store_key(&json!({})), "cq2_undefined");
+    }
+
+    #[test]
+    fn google_session_projection_preserves_server_profile_fields() {
+        let session = google_client_session(&json!({
+            "user": {
+                "id":"user-1",
+                "name":"",
+                "email":"learner@example.test",
+                "picture":"https://example.test/avatar.png"
+            }
+        }));
+        assert_eq!(session, json!({
+            "id":"user-1",
+            "name":"learner@example.test",
+            "email":"learner@example.test",
+            "pic":"https://example.test/avatar.png",
+            "provider":"google"
+        }));
+    }
+}
+
 fn xp_queue(input: &Value) -> serde_json::Map<String, Value> {
     input.get("queue").and_then(Value::as_object).cloned().unwrap_or_default()
 }
@@ -9252,6 +9327,27 @@ fn output_json(value: &Value) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
     output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn is_guest_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&is_guest_session(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn session_store_key_json(pointer: u32, length: u32) -> u64 {
+    output_json(&session_store_key(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn google_client_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&google_client_session(&input_json(pointer, length)))
 }
 
 #[no_mangle]
