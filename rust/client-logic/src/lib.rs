@@ -4598,6 +4598,274 @@ pub fn update_score(input: &Value) -> Value {
     json!({"score":score,"before":before["lvl"],"after":after["lvl"]})
 }
 
+fn hint_normalize(value: &str) -> String {
+    value.nfkd()
+        .filter(|character| !('\u{0300}'..='\u{036f}').contains(character))
+        .flat_map(char::to_lowercase)
+        .filter(|character| character.is_alphanumeric())
+        .collect()
+}
+
+fn numeric_answer(raw: &str) -> bool {
+    let mut chars = raw.trim().chars().peekable();
+    if matches!(chars.peek(), Some('+') | Some('-')) {
+        chars.next();
+    }
+    let mut digits = 0usize;
+    while chars.peek().is_some_and(|character| character.is_ascii_digit()) {
+        chars.next();
+        digits += 1;
+    }
+    if matches!(chars.peek(), Some('.') | Some(',')) {
+        chars.next();
+        while chars.peek().is_some_and(|character| character.is_ascii_digit()) {
+            chars.next();
+            digits += 1;
+        }
+    }
+    digits > 0 && chars.next().is_none()
+}
+
+fn ideographic_or_syllabic(character: char) -> bool {
+    let code = character as u32;
+    (0x3400..=0x4dbf).contains(&code)
+        || (0x4e00..=0x9fff).contains(&code)
+        || (0xf900..=0xfaff).contains(&code)
+        || (0x20000..=0x2fa1f).contains(&code)
+        || (0x3040..=0x309f).contains(&code)
+        || (0x30a0..=0x30ff).contains(&code)
+        || (0x31f0..=0x31ff).contains(&code)
+        || (0xac00..=0xd7af).contains(&code)
+        || (0x1100..=0x11ff).contains(&code)
+        || (0x3130..=0x318f).contains(&code)
+        || (0xa960..=0xa97f).contains(&code)
+        || (0xd7b0..=0xd7ff).contains(&code)
+}
+
+fn hint_direct_answers(exercise: &Value) -> Vec<String> {
+    if exercise.get("t").and_then(Value::as_str) == Some("mc") {
+        if let Some(index) = exercise.get("a").and_then(Value::as_u64) {
+            return exercise.get("o")
+                .and_then(Value::as_array)
+                .and_then(|options| options.get(index as usize))
+                .map(js_string)
+                .into_iter()
+                .collect();
+        }
+    }
+    let mut answers = Vec::new();
+    for key in [
+        "a",
+        "answer",
+        "answers",
+        "correctAnswer",
+        "correctAnswers",
+        "expected",
+        "expectedAnswer",
+        "expectedValue",
+    ] {
+        if let Some(value) = exercise.get(key) {
+            match value {
+                Value::Array(values) => answers.extend(values.iter().map(js_string)),
+                Value::String(_) | Value::Number(_) => answers.push(js_string(value)),
+                _ => {}
+            }
+        }
+    }
+    if exercise.get("t").and_then(Value::as_str) == Some("slide") {
+        if let Some(target) = exercise.get("target") {
+            answers.push(js_string(target));
+        }
+    }
+    answers
+}
+
+fn hint_answer_appears(hint: &str, answer: &str) -> bool {
+    let raw = answer.trim();
+    let token = hint_normalize(raw);
+    if token.is_empty() {
+        return false;
+    }
+    if numeric_answer(raw) {
+        return hint.contains(&token);
+    }
+    let mut characters = token.chars();
+    if let (Some(character), None) = (characters.next(), characters.next()) {
+        if ideographic_or_syllabic(character) {
+            return hint.contains(character);
+        }
+    }
+    token.chars().count() >= 3 && hint.contains(&token)
+}
+
+fn authored_hint_is_safe(exercise: &Value, hint: &str) -> bool {
+    let candidate = hint_normalize(hint);
+    if candidate.is_empty()
+        || [
+            "respuestaes",
+            "resultadocorrecto",
+            "opcioncorrecta",
+            "solucionfinal",
+        ]
+        .iter()
+        .any(|phrase| candidate.contains(phrase))
+    {
+        return false;
+    }
+    let explanation = exercise
+        .get("why")
+        .map(js_string)
+        .map(|value| hint_normalize(&value))
+        .unwrap_or_default();
+    if !explanation.is_empty()
+        && (candidate == explanation
+            || (explanation.chars().count() > 18 && candidate.contains(&explanation)))
+    {
+        return false;
+    }
+    hint_direct_answers(exercise)
+        .iter()
+        .all(|answer| !hint_answer_appears(&candidate, answer))
+}
+
+fn generic_hint(exercise_type: &str, level: usize) -> &'static str {
+    let hints = match exercise_type {
+        "mc" => [
+            "Identifica primero qué definición o regla relaciona los datos. Después compara cada opción con esa idea, sin elegir por parecido visual.",
+            "Separa el enunciado en datos y objetivo. Comprueba qué operación o propiedad corresponde y descarta las opciones que no respeten esa estructura.",
+        ],
+        "type" => [
+            "Antes de calcular, escribe qué representa cada variable y qué relación matemática las conecta. Todavía no sustituyas los valores.",
+            "Escribe la regla general en símbolos, identifica cada término y revisa las unidades. Después desarrolla un solo paso y comprueba si tiene sentido.",
+        ],
+        "order" => [
+            "Busca qué información debe estar disponible antes de poder realizar cada paso. Empieza por los datos iniciales y deja la conclusión para el final.",
+            "Distingue entre planteamiento, transformación y comprobación. Ordena primero las operaciones que no dependen de resultados posteriores.",
+        ],
+        "slide" => [
+            "Observa cómo se relaciona la variable que controlas con la magnitud que se muestra. Muévela poco a poco y busca el patrón.",
+            "Compara dos posiciones cercanas y observa qué cambia y qué permanece. Usa esa relación para decidir hacia dónde mover el control.",
+        ],
+        _ => [
+            "Vuelve a identificar qué te pide el problema y qué información ya tienes. Elige una idea del tema antes de hacer operaciones.",
+            "Divide el problema en pasos pequeños. Justifica el siguiente paso con una definición, propiedad o relación del contenido de esta lección.",
+        ],
+    };
+    hints[level.min(1)]
+}
+
+pub fn non_revealing_hint(input: &Value) -> Value {
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let level = if input.get("failedAttempts").map(|value| number(Some(value))).unwrap_or(1.0) >= 2.0 {
+        1
+    } else {
+        0
+    };
+    let authored = if exercise.get("safeHintsReviewed").and_then(Value::as_bool) == Some(true) {
+        exercise.get("safeHints").and_then(Value::as_array)
+    } else {
+        None
+    };
+    if let Some(hints) = authored.filter(|hints| !hints.is_empty()) {
+        let hint = hints.get(level.min(hints.len() - 1)).map(js_string).unwrap_or_default();
+        if !hint.trim().is_empty() && authored_hint_is_safe(exercise, &hint) {
+            return json!(hint.trim());
+        }
+    }
+    json!(generic_hint(exercise.get("t").and_then(Value::as_str).unwrap_or(""), level))
+}
+
+pub fn hint_does_not_expose_explanation(input: &Value) -> Value {
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let hint = input.get("hint").map(js_string).unwrap_or_default();
+    let candidate = hint_normalize(&hint);
+    if candidate.is_empty() {
+        return json!(false);
+    }
+    let explanation = exercise
+        .get("why")
+        .map(js_string)
+        .map(|value| hint_normalize(&value))
+        .unwrap_or_default();
+    let safe_explanation = explanation.is_empty()
+        || (candidate != explanation && !candidate.contains(&explanation));
+    json!(
+        safe_explanation
+            && hint_direct_answers(exercise)
+                .iter()
+                .all(|answer| !hint_answer_appears(&candidate, answer))
+    )
+}
+
+#[cfg(test)]
+mod safe_hint_tests {
+    use super::{hint_does_not_expose_explanation, non_revealing_hint};
+    use serde_json::json;
+
+    #[test]
+    fn second_generic_hint_never_contains_the_answer_or_explanation() {
+        let exercise = json!({
+            "t":"mc",
+            "q":"¿Cuál es la derivada de x³?",
+            "o":["3x²","x²"],
+            "a":0,
+            "why":"La regla de la potencia da 3x²."
+        });
+        let hint = non_revealing_hint(&json!({"exercise":exercise,"failedAttempts":2}));
+        let hint = hint.as_str().unwrap();
+        assert!(hint.len() > 20);
+        assert!(hint_does_not_expose_explanation(&json!({
+            "exercise":exercise,
+            "hint":hint
+        })) == json!(true));
+        assert!(!hint.contains("3x²"));
+        assert!(!hint.contains("x³"));
+    }
+
+    #[test]
+    fn only_editor_reviewed_authored_hints_are_accepted() {
+        let safe = json!({
+            "t":"type","a":["42"],"why":"La solución es 42.",
+            "safeHintsReviewed":true,
+            "safeHints":["Identifica las variables.","Descompón el problema en dos relaciones."]
+        });
+        assert_eq!(non_revealing_hint(&json!({"exercise":safe,"failedAttempts":1})), "Identifica las variables.");
+        assert_eq!(non_revealing_hint(&json!({"exercise":safe,"failedAttempts":2})), "Descompón el problema en dos relaciones.");
+
+        let unsafe = json!({
+            "t":"type","a":["42"],"why":"La solución es 42.",
+            "safeHintsReviewed":true,
+            "safeHints":["La respuesta es 42.","El resultado correcto es 42."]
+        });
+        let hint = non_revealing_hint(&json!({"exercise":unsafe,"failedAttempts":2}));
+        assert!(!hint.as_str().unwrap().contains("42"));
+    }
+
+    #[test]
+    fn numeric_and_non_latin_answers_are_protected() {
+        let seven = json!({
+            "t":"type","a":["7"],"safeHintsReviewed":true,
+            "safeHints":["La solución es 7.","El valor es 7."]
+        });
+        let hint = non_revealing_hint(&json!({"exercise":seven,"failedAttempts":2}));
+        assert!(!hint.as_str().unwrap().contains("7"));
+
+        let arabic = json!({
+            "t":"type","answer":"سبعة","safeHintsReviewed":true,
+            "safeHints":["La respuesta es سبعة."]
+        });
+        assert!(!non_revealing_hint(&json!({"exercise":arabic,"failedAttempts":2}))
+            .as_str().unwrap().contains("سبعة"));
+
+        let chinese = json!({
+            "t":"type","correctAnswer":"七","safeHintsReviewed":true,
+            "safeHints":["El valor es 七."]
+        });
+        assert!(!non_revealing_hint(&json!({"exercise":chinese,"failedAttempts":2}))
+            .as_str().unwrap().contains("七"));
+    }
+}
+
 pub fn evaluate_skip_log(input: &Value) -> Value {
     let log = input.get("log").and_then(Value::as_array).cloned().unwrap_or_default();
     let total = input.get("total").map(|value| number(Some(value))).unwrap_or(0.0).max(0.0) as usize;
@@ -11013,6 +11281,20 @@ pub unsafe extern "C" fn score_level_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
     output_json(&update_score(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn non_revealing_hint_json(pointer: u32, length: u32) -> u64 {
+    output_json(&non_revealing_hint(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn hint_does_not_expose_explanation_json(pointer: u32, length: u32) -> u64 {
+    output_json(&hint_does_not_expose_explanation(&input_json(pointer, length)))
 }
 
 #[no_mangle]
