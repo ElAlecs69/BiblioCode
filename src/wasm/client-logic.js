@@ -46,6 +46,9 @@ const {
   queue_xp_json,
   prepare_xp_batch_json,
   settle_xp_batch_json,
+  is_guest_session_json,
+  session_store_key_json,
+  google_client_session_json,
   coach_facts_json,
   local_study_plan_json,
   rollover_state_json,
@@ -429,6 +432,31 @@ export function settleXpBatch(input) {
   return typeof settle_xp_batch_json==='function'
     ?callJson(settle_xp_batch_json,input)
     :settleXpBatchFallback(input);
+}
+
+
+export function isGuestSession(input) {
+  return typeof is_guest_session_json==='function'
+    ?callJson(is_guest_session_json,input)
+    :(!input||input.provider==='guest'||input.id==='guest');
+}
+
+export function sessionStoreKey(input) {
+  return typeof session_store_key_json==='function'
+    ?callJson(session_store_key_json,input)
+    :(!input||input.id==='guest'?'cq2':'cq2_'+input.id);
+}
+
+export function googleClientSession(input) {
+  if(typeof google_client_session_json==='function')return callJson(google_client_session_json,input);
+  const user=input?.user||{};
+  return {
+    id:user.id,
+    name:user.name||user.email,
+    email:user.email,
+    pic:user.picture,
+    provider:'google'
+  };
 }
 
 export function initializeLocalState(serialized, now) {
