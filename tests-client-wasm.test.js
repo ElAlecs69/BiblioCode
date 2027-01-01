@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -683,4 +683,97 @@ test('lesson settlement centralizes XP, gems, completion and course score in Rus
   assert.equal(practice.patch.pl,undefined);
   assert.equal(practice.patch.sc,undefined);
   assert.equal(practice.score,null);
+});
+
+test('Rust appends validated analytics events and updates lesson/program rollups',()=>{
+  const result=appendLearningEventState({
+    learning:null,
+    eventId:'evt-1',
+    at:1735750000000,
+    now:1735750000000,
+    event:{
+      kind:'answer',
+      courseId:' course-one ',
+      lessonId:'lesson-one',
+      sessionId:'session-one',
+      exerciseId:'exercise-one',
+      correct:true,
+      attemptNo:1,
+      responseMs:1200,
+      type:'mc',
+      mode:'lesson',
+      unitId:'unit-one',
+      unitNumber:2,
+      sectionId:'section-one',
+      sectionNumber:1,
+      sectionTitle:'Section',
+      subjectId:'subject-one',
+      rawAnswer:'must-not-be-stored'
+    }
+  });
+  assert.equal(result.added,true);
+  assert.equal(result.event.eventId,'evt-1');
+  assert.equal(result.event.courseId,'course-one');
+  assert.equal(result.event.rawAnswer,undefined);
+  assert.equal(result.learning.version,4);
+  assert.equal(result.learning.events.length,1);
+  assert.equal(result.learning.updatedAt,1735750000000);
+  assert.equal(result.learning.lessonStats['course-one::lesson-one'].attempts,1);
+  assert.equal(result.learning.lessonStats['course-one::lesson-one'].correct,1);
+  assert.equal(result.learning.programs['course-one'].attempts,1);
+  assert.equal(result.learning.programs['course-one'].correct,1);
+});
+
+test('Rust migrates version 3 analytics and preserves existing program aggregates',()=>{
+  const result=appendLearningEventState({
+    learning:{
+      version:3,
+      events:[{
+        eventId:'old',at:1000,kind:'answer',
+        courseId:'c',lessonId:'l',sessionId:'s',
+        exerciseId:'e',correct:true,attemptNo:1,
+        responseMs:500,type:'type',mode:'lesson'
+      }],
+      programs:{c:{attempts:7,correct:5,wrong:2,hints:0,completedLessons:1,lastAt:900}},
+      updatedAt:1000
+    },
+    eventId:'new',
+    at:2000,
+    now:2000,
+    event:{
+      kind:'answer',courseId:'c',lessonId:'l',
+      sessionId:'s2',exerciseId:'e2',correct:false,
+      attemptNo:1,responseMs:800,type:'type',mode:'practice'
+    }
+  });
+  assert.equal(result.learning.version,4);
+  assert.equal(result.learning.lessonStats['c::l'].attempts,2);
+  assert.equal(result.learning.programs.c.attempts,8);
+  assert.equal(result.learning.programs.c.correct,5);
+  assert.equal(result.learning.programs.c.wrong,3);
+});
+
+test('Rust caps learning history at 5000 and rejects invalid events without mutation',()=>{
+  const events=Array.from({length:5000},(_,index)=>({
+    eventId:`old-${index}`,at:index,kind:'answer',
+    courseId:'c',lessonId:'l',sessionId:'s',
+    exerciseId:'e',correct:true,attemptNo:1,
+    responseMs:100,type:'mc',mode:'lesson'
+  }));
+  const result=appendLearningEventState({
+    learning:{version:4,events,lessonStats:{},programs:{}},
+    eventId:'latest',at:6000,now:6000,
+    event:{kind:'answer',courseId:'c',lessonId:'l',correct:true}
+  });
+  assert.equal(result.learning.events.length,5000);
+  assert.equal(result.learning.events[0].eventId,'old-1');
+  assert.equal(result.learning.events[4999].eventId,'latest');
+
+  const invalid=appendLearningEventState({
+    learning:{version:4,events:[],lessonStats:{},programs:{}},
+    eventId:'invalid',at:7000,
+    event:{kind:'unknown',courseId:'c',lessonId:'l'}
+  });
+  assert.equal(invalid.added,false);
+  assert.equal(invalid.learning.events.length,0);
 });
