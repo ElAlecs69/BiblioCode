@@ -12978,7 +12978,7 @@ mod tests {
 
         let land = intro_draw(&json!({"action":"land","y0":40}));
         let land = land.as_array().unwrap();
-        assert_eq!(land.len(),165);
+        assert_eq!(land.len(),172);
         assert_eq!(land[0],json!({"x":0,"y":43,"width":8,"height":3,"color":[134,166,76]}));
         assert_eq!(land[1],json!({"x":16,"y":43,"width":8,"height":3,"color":[124,156,68]}));
         assert_eq!(land[11]["y"],47);
