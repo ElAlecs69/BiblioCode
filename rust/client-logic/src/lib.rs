@@ -11597,41 +11597,58 @@ mod tests {
 
     #[test]
     fn tracks_activity_days_and_best_weekly_ranking_in_rust() {
-        let keys: Vec<Value> = (0..61)
-            .map(|index| json!(format!("2026-11-{index:02}")))
+        let key_names: Vec<String> = (0..61)
+            .map(|index| format!("2026-11-{index:02}"))
             .collect();
+        let keys: Vec<Value> = key_names.iter().map(|key| json!(key)).collect();
+        let mut activity = serde_json::Map::new();
+        for key in &key_names {
+            activity.insert(key.clone(), json!(1));
+        }
         let first = track_progress(&json!({
             "action":"lesson_activity",
             "today":"2027-01-01",
             "activityKeys":keys,
             "weekId":"2027-0",
             "rank":4,
-            "state":{"act":{},"wr":{"2027-0":6}}
+            "state":{"act":activity,"wr":{"2027-0":6}}
         }));
         assert_eq!(first["state"]["act"].as_object().unwrap().len(),61);
         assert!(first["state"]["act"].get("2026-11-00").is_none());
         assert_eq!(first["state"]["act"]["2027-01-01"],1);
         assert_eq!(first["state"]["wr"]["2027-0"],4.0);
 
+        let keys_after_first: Vec<Value> = key_names.iter().skip(1)
+            .map(|key| json!(key))
+            .chain(std::iter::once(json!("2027-01-01")))
+            .collect();
         let second = track_progress(&json!({
             "action":"lesson_activity",
             "today":"2027-01-01",
-            "activityKeys":["2026-12-31","2027-01-01"],
+            "activityKeys":keys_after_first,
             "weekId":"2027-0",
             "rank":2,
             "state":first["state"]
         }));
-        assert_eq!(second["state"]["act"].as_object().unwrap().len(),2);
+        assert_eq!(second["state"]["act"].as_object().unwrap().len(),60);
+        assert!(second["state"]["act"].get("2026-11-01").is_none());
         assert_eq!(second["state"]["wr"]["2027-0"],2.0);
 
+        let keys_after_second: Vec<Value> = key_names.iter().skip(2)
+            .map(|key| json!(key))
+            .chain(std::iter::once(json!("2027-01-01")))
+            .collect();
         let next_week = track_progress(&json!({
             "action":"lesson_activity",
             "today":"2027-01-02",
-            "activityKeys":["2027-01-01"],
+            "activityKeys":keys_after_second,
             "weekId":"2027-1",
             "rank":5,
             "state":second["state"]
         }));
+        assert_eq!(next_week["state"]["act"].as_object().unwrap().len(),60);
+        assert!(next_week["state"]["act"].get("2026-11-02").is_none());
+        assert_eq!(next_week["state"]["act"]["2027-01-02"],1);
         assert_eq!(next_week["state"]["wr"]["2027-1"],5.0);
     }
 
