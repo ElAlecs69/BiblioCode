@@ -8732,6 +8732,47 @@ pub fn track_progress(input: &Value) -> Value {
                 increment_progress_counter(&mut state, "c", "night", &json!(1));
             }
         }
+        "lesson_calendar" => {
+            if input.get("newDay").is_some_and(truthy) {
+                let gap = number(input.get("gapDays"));
+                if gap >= 7.0 {
+                    increment_progress_counter(&mut state, "c", "back7", &json!(1));
+                }
+                if gap >= 30.0 {
+                    increment_progress_counter(&mut state, "c", "back30", &json!(1));
+                }
+
+                let previous = state.get("s").cloned().unwrap_or_else(|| json!(0));
+                let streak = js_add(&previous, &json!(1));
+                state.insert("s".to_owned(), streak.clone());
+                let best = number(state.get("bs"));
+                state.insert("bs".to_owned(), json_number_or_null(js_max(best, number(Some(&streak)))));
+                if let Some(today) = input.get("today") {
+                    state.insert("last".to_owned(), today.clone());
+                }
+                increment_progress_counter(&mut state, "c", "days", &json!(1));
+                if input.get("weekend").is_some_and(truthy) {
+                    increment_progress_counter(&mut state, "c", "wknd", &json!(1));
+                }
+            }
+
+            let week_id = input.get("weekId").cloned().unwrap_or(Value::Null);
+            if state.get("cw") != Some(&week_id) {
+                state.insert("cw".to_owned(), week_id);
+                increment_progress_counter(&mut state, "c", "wkc", &json!(1));
+            }
+
+            let month_key = input.get("monthKey").cloned().unwrap_or(Value::Null);
+            if state.get("cm") != Some(&month_key) {
+                state.insert("cm".to_owned(), month_key);
+                increment_progress_counter(&mut state, "c", "mo", &json!(1));
+            }
+
+            raise_progress_peak(&mut state, "c", "bd", number(input.get("xt")));
+            raise_progress_peak(&mut state, "c", "bw", number(input.get("wk")));
+            let daily_lessons = input.get("dailyLessons").map(|value| number(Some(value))).unwrap_or(0.0);
+            raise_progress_peak(&mut state, "c", "bl", daily_lessons);
+        }
         "claimed" | "sync" => {}
         _ => return json!({"error":"unknown_action"}),
     }
@@ -11234,6 +11275,79 @@ mod tests {
         assert_eq!(output["ach"]["gem-10"], 1234);
         assert_eq!(output["g"], 10.0);
         assert_eq!(output["gem"], 15.0);
+    }
+
+    #[test]
+    fn records_lesson_calendar_streak_and_peak_counters_in_rust() {
+        let first = track_progress(&json!({
+            "action":"lesson_calendar",
+            "newDay":true,
+            "gapDays":31,
+            "today":"Thu Jan 01 2027",
+            "weekend":false,
+            "weekId":"2027-0",
+            "monthKey":"2027-01",
+            "xt":120,
+            "wk":45,
+            "dailyLessons":4,
+            "state":{"s":2,"bs":3,"cw":"old-week","cm":"2026-12","c":{}}
+        }));
+        assert_eq!(first["state"]["s"], 3);
+        assert_eq!(first["state"]["bs"], 3);
+        assert_eq!(first["state"]["last"], "Thu Jan 01 2027");
+        assert_eq!(first["state"]["c"]["back7"], 1);
+        assert_eq!(first["state"]["c"]["back30"], 1);
+        assert_eq!(first["state"]["c"]["days"], 1);
+        assert_eq!(first["state"]["c"]["wkc"], 1);
+        assert_eq!(first["state"]["c"]["mo"], 1);
+        assert_eq!(first["state"]["c"]["bd"], 120.0);
+        assert_eq!(first["state"]["c"]["bw"], 45.0);
+        assert_eq!(first["state"]["c"]["bl"], 4.0);
+
+        let same_period = track_progress(&json!({
+            "action":"lesson_calendar",
+            "newDay":false,
+            "today":"Fri Jan 02 2027",
+            "weekend":true,
+            "weekId":"2027-0",
+            "monthKey":"2027-01",
+            "xt":90,
+            "wk":40,
+            "dailyLessons":2,
+            "state":first["state"]
+        }));
+        assert_eq!(same_period["state"]["s"], 3);
+        assert_eq!(same_period["state"]["last"], "Thu Jan 01 2027");
+        assert_eq!(same_period["state"]["c"]["days"], 1);
+        assert_eq!(same_period["state"]["c"]["wknd"], Value::Null);
+        assert_eq!(same_period["state"]["c"]["wkc"], 1);
+        assert_eq!(same_period["state"]["c"]["mo"], 1);
+        assert_eq!(same_period["state"]["c"]["bd"], 120.0);
+        assert_eq!(same_period["state"]["c"]["bw"], 45.0);
+        assert_eq!(same_period["state"]["c"]["bl"], 4.0);
+
+        let next_period = track_progress(&json!({
+            "action":"lesson_calendar",
+            "newDay":true,
+            "gapDays":1,
+            "today":"Mon Feb 01 2027",
+            "weekend":true,
+            "weekId":"2027-1",
+            "monthKey":"2027-02",
+            "xt":130,
+            "wk":50,
+            "dailyLessons":5,
+            "state":same_period["state"]
+        }));
+        assert_eq!(next_period["state"]["s"], 4);
+        assert_eq!(next_period["state"]["bs"], 4);
+        assert_eq!(next_period["state"]["c"]["days"], 2);
+        assert_eq!(next_period["state"]["c"]["wknd"], 1);
+        assert_eq!(next_period["state"]["c"]["wkc"], 2);
+        assert_eq!(next_period["state"]["c"]["mo"], 2);
+        assert_eq!(next_period["state"]["c"]["bd"], 130.0);
+        assert_eq!(next_period["state"]["c"]["bw"], 50.0);
+        assert_eq!(next_period["state"]["c"]["bl"], 5.0);
     }
 
     #[test]
