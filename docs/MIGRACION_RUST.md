@@ -12,7 +12,7 @@ su reemplazo Rust supere las pruebas de comportamiento.
 | Ejecutor Piston e instalador de lenguajes | Migrados a Rust |
 | Compilación de lógica cliente WASM | Builder Cargo; ya no requiere un script Node para compilar |
 | Validación de Rust | GitHub Actions comprueba formato, compilación, pruebas y WASM |
-| Lógica de aprendizaje, evaluaciones, logros, XP, cola de XP, contadores de lección, rachas/calendario, preferencias, sesiones, sincronización de cuenta, respuestas/errores HTTP, ciclos de liga, tienda y renderizadores | Implementada en rust/client-logic |
+| Lógica de aprendizaje, evaluaciones, logros, XP, cola de XP, contadores de lección, rachas/calendario, actividad semanal, preferencias, sesiones, sincronización de cuenta, respuestas/errores HTTP, ciclos de liga, tienda y renderizadores | Implementada en rust/client-logic |
 | Orquestación DOM, eventos, autenticación cliente y navegación | Aún hay módulos JS activos; migración pendiente |
 | Estilos, contenido, imágenes y SQL | Se conservan como recursos/datos, no requieren convertirse a Rust |
 
