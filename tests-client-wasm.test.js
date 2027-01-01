@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,gameClamp,stunBossHero,advanceRunState,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,gameClamp,stunBossHero,advanceRunState,resolveRunAnswer,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1329,3 +1329,44 @@ test('Rust applies boss stun and advances the boss defeat and trophy states',()=
   });
   assert.equal(collected.collected,true);
 });
+
+
+test('Rust owns run answer transitions and enemy hit/death timers',()=>{
+  const hero=()=>({
+    x:174,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,
+    flash:0,atk:0,jz:0,jv:0
+  });
+  const enemy=()=>({x:210,st:'ask',p:0,lunge:0,lt:-9});
+  const good=resolveRunAnswer({
+    hero:hero(),enemies:[enemy()],idx:0,t:1,good:true,red:0
+  });
+  assert.equal(good.mode,'good');
+  assert.equal(good.hero.pose,'atk');
+  assert.ok(Math.abs(good.enemies[0].hitAt-1.28)<1e-9);
+  assert.ok(Math.abs(good.enemies[0].deadAt-1.6)<1e-9);
+
+  const hit=advanceRunState({
+    hero:good.hero,enemies:good.enemies,idx:0,mode:'good',cam:0,red:0,moved:true,
+    t:1.3,dt:.02,left:0,right:0,trophyX:490,width:192,stop:36
+  });
+  assert.equal(hit.enemies[0].st,'hit');
+  assert.deepEqual(hit.enemyHit,[0]);
+  const dead=advanceRunState({
+    hero:hit.hero,enemies:hit.enemies,idx:0,mode:'good',cam:0,red:0,moved:true,
+    t:1.61,dt:.01,left:0,right:0,trophyX:490,width:192,stop:36
+  });
+  assert.equal(dead.enemies[0].st,'dead');
+  assert.deepEqual(dead.enemyDead,[0]);
+  assert.equal(dead.enemies[0].p,0);
+
+  const wrong=resolveRunAnswer({
+    hero:hero(),enemies:[enemy()],idx:0,t:2,good:false,red:0
+  });
+  assert.equal(wrong.mode,'bad');
+  assert.equal(wrong.hero.x,160);
+  assert.equal(wrong.hero.pose,'hit');
+  assert.equal(wrong.hero.flash,.7);
+  assert.equal(wrong.red,.5);
+  assert.equal(wrong.enemies[0].lt,2);
+});
+

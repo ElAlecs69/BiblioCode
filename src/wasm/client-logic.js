@@ -173,6 +173,7 @@ const {
   game_fx_burst_json,
   game_fx_step_json,
   advance_run_state_json,
+  resolve_run_answer_json,
   advance_boss_hero_json,
   advance_boss_ai_json,
   advance_boss_combat_json,
@@ -1016,6 +1017,10 @@ export function gameFxStep(particles, dt) {
 
 export function advanceRunState(input) {
   return callJson(advance_run_state_json, input);
+}
+
+export function resolveRunAnswer(input) {
+  return callJson(resolve_run_answer_json, input);
 }
 
 export function advanceBossHero(input) {

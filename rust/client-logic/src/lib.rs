@@ -6171,6 +6171,54 @@ mod boss_hero_tests {
 }
 
 
+
+
+/// Resuelve la transición de respuesta del modo carrera: el navegador recibe
+/// el input, pero estado, temporizadores lógicos y retroceso se calculan en Rust.
+pub fn resolve_run_answer(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut enemies = input.get("enemies").and_then(Value::as_array).cloned().unwrap_or_default();
+    let index = input.get("idx").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let time = field_number(input, "t");
+    let good = input.get("good").is_some_and(truthy);
+    let mut red = field_number(input, "red");
+
+    let Some(enemy) = enemies.get_mut(index) else {
+        return json!({"accepted":false,"hero":hero,"enemies":enemies,
+            "mode":input.get("mode").and_then(Value::as_str).unwrap_or("walk"),"red":red});
+    };
+
+    let mode;
+    if good {
+        mode = "good";
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("pose".to_owned(), json!("atk"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.45));
+        }
+        if let Some(object) = enemy.as_object_mut() {
+            object.insert("hitAt".to_owned(), json!(time + 0.28));
+            object.insert("deadAt".to_owned(), json!(time + 0.6));
+        }
+    } else {
+        mode = "bad";
+        red = 0.5;
+        let hero_x = field_number(&hero, "x");
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("x".to_owned(), json!(hero_x - 14.0));
+            object.insert("pose".to_owned(), json!("hit"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.7));
+            object.insert("flash".to_owned(), json!(0.7));
+        }
+        if let Some(object) = enemy.as_object_mut() {
+            object.insert("lt".to_owned(), json!(time));
+        }
+    }
+    json!({"accepted":true,"hero":hero,"enemies":enemies,"mode":mode,"red":red})
+}
+
+
 pub fn advance_run_state(input: &Value) -> Value {
     let dt = field_number(input, "dt");
     let time = field_number(input, "t");
@@ -6186,6 +6234,8 @@ pub fn advance_run_state(input: &Value) -> Value {
     let mut ask = false;
     let mut win = false;
     let mut jumped = false;
+    let mut enemy_hit = Vec::new();
+    let mut enemy_dead = Vec::new();
 
     let hero_x = field_number(&hero, "x");
     let hero_dir = field_number(&hero, "dir");
@@ -6283,10 +6333,23 @@ pub fn advance_run_state(input: &Value) -> Value {
         }
     }
 
-    for enemy in &mut enemies {
-        let state = enemy.get("st").and_then(Value::as_str).unwrap_or("");
+    for (enemy_index, enemy) in enemies.iter_mut().enumerate() {
+        let mut state = enemy.get("st").and_then(Value::as_str).unwrap_or("").to_owned();
         let mut progress = field_number(enemy, "p");
-        if state == "dead" && progress < 1.0 {
+        let hit_at = enemy.get("hitAt").and_then(Value::as_f64);
+        let dead_at = enemy.get("deadAt").and_then(Value::as_f64);
+        let mut just_died = false;
+        if state != "dead" && hit_at.is_some_and(|at| time >= at) {
+            state = "hit".to_owned();
+            enemy_hit.push(enemy_index);
+        }
+        if state != "dead" && dead_at.is_some_and(|at| time >= at) {
+            state = "dead".to_owned();
+            progress = 0.0;
+            just_died = true;
+            enemy_dead.push(enemy_index);
+        }
+        if state == "dead" && progress < 1.0 && !just_died {
             progress += dt / 0.7;
         }
         let last_hit = field_number(enemy, "lt");
@@ -6297,8 +6360,15 @@ pub fn advance_run_state(input: &Value) -> Value {
             0.0
         };
         if let Some(object) = enemy.as_object_mut() {
+            object.insert("st".to_owned(), json!(state));
             object.insert("p".to_owned(), json!(progress));
             object.insert("lunge".to_owned(), json!(lunge));
+            if hit_at.is_some_and(|at| time >= at) {
+                object.insert("hitAt".to_owned(), Value::Null);
+            }
+            if dead_at.is_some_and(|at| time >= at) {
+                object.insert("deadAt".to_owned(), Value::Null);
+            }
         }
     }
 
@@ -6320,9 +6390,84 @@ pub fn advance_run_state(input: &Value) -> Value {
 
     json!({
         "hero":hero,"enemies":enemies,"mode":mode,"cam":camera,"red":red,"moved":moved,
-        "justMoved":just_moved,"landed":landed,"ask":ask,"win":win,"jumped":jumped
+        "justMoved":just_moved,"landed":landed,"ask":ask,"win":win,"jumped":jumped,
+        "enemyHit":enemy_hit,"enemyDead":enemy_dead
     })
 }
+
+
+
+#[cfg(test)]
+mod run_answer_tests {
+    use super::{advance_run_state, resolve_run_answer};
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":174.0,"dir":1.0,"fr":0,"ft":0.0,"pose":"idle",
+            "until":0.0,"t0":0.0,"flash":0.0,"atk":0.0,"jz":0.0,"jv":0.0})
+    }
+
+    fn enemy() -> serde_json::Value {
+        json!({"x":210.0,"st":"ask","p":0.0,"lunge":0.0,"lt":-9.0})
+    }
+
+    #[test]
+    fn correct_answer_schedules_hit_and_death_states_in_rust() {
+        let result = resolve_run_answer(&json!({
+            "hero":hero(),"enemies":[enemy()],"idx":0,"t":1.0,"good":true,"red":0.0
+        }));
+        assert_eq!(result["accepted"], true);
+        assert_eq!(result["mode"], "good");
+        assert_eq!(result["hero"]["pose"], "atk");
+        assert!((result["hero"]["until"].as_f64().unwrap() - 1.45).abs() < 1e-9);
+        assert!((result["enemies"][0]["hitAt"].as_f64().unwrap() - 1.28).abs() < 1e-9);
+        assert!((result["enemies"][0]["deadAt"].as_f64().unwrap() - 1.6).abs() < 1e-9);
+
+        let mut state = json!({
+            "hero":result["hero"],"enemies":result["enemies"],"idx":0,
+            "mode":"good","cam":0.0,"red":0.0,"moved":true,
+            "t":1.3,"dt":0.02,"left":0.0,"right":0.0,
+            "trophyX":490.0,"width":192.0,"stop":36.0
+        });
+        let hit = advance_run_state(&state);
+        assert_eq!(hit["enemies"][0]["st"], "hit");
+        assert_eq!(hit["enemyHit"], json!([0]));
+        assert_eq!(hit["enemyDead"], json!([]));
+
+        state["enemies"] = hit["enemies"].clone();
+        state["t"] = json!(1.61);
+        state["dt"] = json!(0.01);
+        let dead = advance_run_state(&state);
+        assert_eq!(dead["enemies"][0]["st"], "dead");
+        assert_eq!(dead["enemyDead"], json!([0]));
+        assert_eq!(dead["enemies"][0]["p"], 0.0);
+    }
+
+    #[test]
+    fn wrong_answer_applies_the_legacy_hit_reaction_without_revealing_an_answer() {
+        let result = resolve_run_answer(&json!({
+            "hero":hero(),"enemies":[enemy()],"idx":0,"t":2.0,"good":false,"red":0.0
+        }));
+        assert_eq!(result["accepted"], true);
+        assert_eq!(result["mode"], "bad");
+        assert_eq!(result["hero"]["pose"], "hit");
+        assert_eq!(result["hero"]["x"], 160.0);
+        assert_eq!(result["hero"]["flash"], 0.7);
+        assert_eq!(result["red"], 0.5);
+        assert_eq!(result["enemies"][0]["lt"], 2.0);
+    }
+
+    #[test]
+    fn invalid_enemy_slot_is_rejected_without_mutating_state() {
+        let result = resolve_run_answer(&json!({
+            "hero":hero(),"enemies":[],"idx":0,"t":2.0,"good":true,"mode":"ask","red":0.1
+        }));
+        assert_eq!(result["accepted"], false);
+        assert_eq!(result["hero"]["x"], 174.0);
+        assert_eq!(result["mode"], "ask");
+    }
+}
+
 
 #[cfg(test)]
 mod run_state_tests {
@@ -14373,6 +14518,13 @@ pub unsafe extern "C" fn game_fx_step_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn advance_run_state_json(pointer: u32, length: u32) -> u64 {
     output_json(&advance_run_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn resolve_run_answer_json(pointer: u32, length: u32) -> u64 {
+    output_json(&resolve_run_answer(&input_json(pointer, length)))
 }
 
 #[no_mangle]

@@ -1,6 +1,6 @@
 # Migración a Rust (por etapas)
 
-Node sigue siendo el servidor activo (`npm start`). Los comandos independientes `npm run tutor`, `npm run worker` y `npm run migrate` ya usan ejecutables Rust; el servidor Node todavía conserva su migrador y su worker embebido. No se cambia el comando de arranque hasta cubrir en Rust las rutas que usa la app, comprobar su paridad y conectar el cliente. La interfaz, el juego, los datos curriculares y gran parte de la lógica del cliente siguen en JavaScript.
+En `main`, Node se conserva como servidor estable. En `migration/rust-runtime`, `npm start` inicia el servidor Axum en Rust y `npm run start:node:legacy` conserva Node para comparación y reversión; la rama se propone en la [PR #1](https://github.com/ElAlecs69/BiblioCode/pull/1) y no modifica `main`. Los ejecutables de tutor, worker, migraciones y runner también usan Rust. El cliente se está llevando progresivamente a Rust/WASM: JavaScript permanece como anfitrión del navegador para DOM, canvas, eventos, audio, temporizadores, almacenamiento y transporte de red.
 
 1. Evaluador y generadores de problemas (`rust/duel-expr`): compilan y pasan pruebas de paridad.
 2. Utilidades compartidas (`rust/server-lib`): incluyen errores, normalización de texto, fechas y validación de entradas (tipos, UUID, perfiles y paginación); compilan y pasan pruebas. Las rutas Rust reutilizan estos validadores en perfiles, clanes y funciones sociales.
@@ -26,7 +26,7 @@ Avance del generador docente: la selección de los ejercicios de la Unidad 3 y l
 
 En el modo aventura, el clamp de movimiento y límites numéricos ahora también usa una exportación escalar Rust/WASM, sin serialización JSON por fotograma; la capa JS conserva eventos de entrada, `requestAnimationFrame` y canvas.
 
-Los sprites conservan el pintado y la animación en el canvas; Rust/WASM calcula los hitboxes de los enemigos y el sombreado de los canales RGB.
+Los sprites conservan el pintado y la animación en el canvas; Rust/WASM calcula los hitboxes de enemigos, sombreado RGB y transiciones del modo aventura: movimiento/salto, colisiones, estados de impacto y muerte temporizados, IA del jefe, proyectiles, ataques, daño, stun, retroceso, invulnerabilidad y caída/recogida del trofeo. JavaScript conserva la captura de entrada, `requestAnimationFrame`, canvas, audio/partículas y feedback DOM.
 
 Validación de la tanda del mundo: compilación WASM, formato y 56 pruebas Rust cliente y 45 pruebas combinadas de cliente/WASM y UI pasaron. `npm test` registró 157 aprobadas, 0 fallidas y 16 integraciones omitidas por falta de `TEST_DATABASE_URL`.
 
