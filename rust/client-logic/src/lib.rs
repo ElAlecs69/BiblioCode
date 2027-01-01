@@ -5442,6 +5442,114 @@ pub fn game_fx_step(input: &Value) -> Value {
 
 
 
+
+
+/// Aplica el retroceso e invulnerabilidad tras un golpe del jefe.
+pub fn stun_boss_hero(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("");
+    let time = field_number(input, "t");
+    let direction = field_number(input, "direction");
+    let red = field_number(input, "red");
+    if mode != "fight" || field_number(&hero, "inv") > 0.0 {
+        return json!({"accepted":false,"hero":hero,"red":red});
+    }
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("inv".to_owned(), json!(1.1));
+        object.insert("kx".to_owned(), json!(-direction * 26.0));
+        object.insert("flash".to_owned(), json!(0.6));
+        object.insert("pose".to_owned(), json!("hit"));
+        object.insert("t0".to_owned(), json!(time));
+        object.insert("until".to_owned(), json!(time + 0.5));
+    }
+    json!({"accepted":true,"hero":hero,"red":0.35})
+}
+
+/// Avanza la disolución del jefe y la física de caída del trofeo.
+pub fn advance_boss_finish(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("");
+    let hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut progress = field_number(input, "bossProgress");
+    let mut trophy = input.get("trophy").cloned().unwrap_or(Value::Null);
+    let mut collected = false;
+
+    if mode == "dying" {
+        progress = js_min(1.0, progress + dt / 1.6);
+    }
+    if mode == "loot" && !trophy.is_null() {
+        let mut x = field_number(&trophy, "x");
+        let mut y = field_number(&trophy, "y");
+        let mut vy = field_number(&trophy, "vy");
+        let land = field_number(&trophy, "land");
+        vy += 140.0 * dt;
+        y = js_min(land, y + vy * dt);
+        if y >= land {
+            vy = 0.0;
+        }
+        let hero_x = field_number(&hero, "x");
+        let hero_y = field_number(&hero, "y");
+        collected = (hero_x - x).abs() < 12.0 && (hero_y - land).abs() < 14.0;
+        if let Some(object) = trophy.as_object_mut() {
+            object.insert("x".to_owned(), json!(x));
+            object.insert("y".to_owned(), json!(y));
+            object.insert("vy".to_owned(), json!(vy));
+        }
+    }
+
+    json!({"bossProgress":progress,"trophy":trophy,"collected":collected})
+}
+
+#[cfg(test)]
+mod boss_finish_tests {
+    use super::{advance_boss_finish, stun_boss_hero};
+    use serde_json::json;
+
+    #[test]
+    fn applies_stun_once_and_rejects_hits_while_invulnerable_or_outside_fight() {
+        let hero = json!({"inv":0.0,"kx":0.0,"flash":0.0,"pose":"walk","t0":0.0,"until":0.0});
+        let stunned = stun_boss_hero(&json!({"hero":hero,"mode":"fight","t":2.0,"direction":-1.0,"red":0.0}));
+        assert_eq!(stunned["accepted"], true);
+        assert_eq!(stunned["hero"]["kx"].as_f64(), Some(26.0));
+        assert_eq!(stunned["hero"]["inv"].as_f64(), Some(1.1));
+        assert_eq!(stunned["hero"]["pose"], "hit");
+        assert_eq!(stunned["red"].as_f64(), Some(0.35));
+
+        let still_invulnerable = stun_boss_hero(&json!({
+            "hero":stunned["hero"],"mode":"fight","t":2.1,"direction":1.0,"red":0.35
+        }));
+        assert_eq!(still_invulnerable["accepted"], false);
+
+        let paused = stun_boss_hero(&json!({"hero":hero,"mode":"ask","t":2.0,"direction":1.0,"red":0.0}));
+        assert_eq!(paused["accepted"], false);
+    }
+
+    #[test]
+    fn advances_boss_dissolve_and_collectible_trophy_physics() {
+        let dying = advance_boss_finish(&json!({
+            "mode":"dying","bossProgress":0.5,"dt":0.8,
+            "trophy":null,"hero":{"x":20.0,"y":80.0}
+        }));
+        assert!((dying["bossProgress"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+
+        let falling = advance_boss_finish(&json!({
+            "mode":"loot","bossProgress":1.0,"dt":0.1,
+            "trophy":{"x":96.0,"y":-10.0,"vy":0.0,"land":96.0},
+            "hero":{"x":96.0,"y":80.0}
+        }));
+        assert!((falling["trophy"]["y"].as_f64().unwrap() - (-8.6)).abs() < 1e-9);
+        assert_eq!(falling["collected"], false);
+
+        let collected = advance_boss_finish(&json!({
+            "mode":"loot","bossProgress":1.0,"dt":0.0,
+            "trophy":{"x":96.0,"y":96.0,"vy":0.0,"land":96.0},
+            "hero":{"x":96.0,"y":96.0}
+        }));
+        assert_eq!(collected["collected"], true);
+    }
+}
+
+
 /// Resuelve el inicio de ataques, el contacto cuerpo a cuerpo y los proyectiles
 /// del héroe. La interfaz solo presenta los eventos que devuelve esta transición.
 pub fn advance_boss_combat(input: &Value) -> Value {
@@ -14286,6 +14394,20 @@ pub unsafe extern "C" fn advance_boss_ai_json(pointer: u32, length: u32) -> u64 
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn advance_boss_combat_json(pointer: u32, length: u32) -> u64 {
     output_json(&advance_boss_combat(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn stun_boss_hero_json(pointer: u32, length: u32) -> u64 {
+    output_json(&stun_boss_hero(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_finish_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_finish(&input_json(pointer, length)))
 }
 
 #[no_mangle]

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossHero,advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,gameClamp,stunBossHero,advanceRunState,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1302,4 +1302,30 @@ test('Rust owns boss attack cooldowns, melee collision and hero projectile damag
   assert.equal(shot.boss.hp,96);
   assert.equal(shot.hero.shots.length,0);
   assert.equal(shot.hits.length,1);
+});
+
+test('Rust applies boss stun and advances the boss defeat and trophy states',()=>{
+  const stunned=stunBossHero({
+    hero:{inv:0,kx:0,flash:0,pose:'walk',t0:0,until:0},
+    mode:'fight',t:2,direction:-1,red:0
+  });
+  assert.equal(stunned.accepted,true);
+  assert.equal(stunned.hero.kx,26);
+  assert.equal(stunned.hero.pose,'hit');
+  assert.equal(stunned.red,.35);
+  assert.equal(stunBossHero({
+    hero:stunned.hero,mode:'fight',t:2.1,direction:1,red:.35
+  }).accepted,false);
+
+  const falling=advanceBossFinish({
+    mode:'loot',bossProgress:1,dt:.1,
+    trophy:{x:96,y:-10,vy:0,land:96},hero:{x:96,y:80}
+  });
+  assert.ok(Math.abs(falling.trophy.y-(-8.6))<1e-9);
+  assert.equal(falling.collected,false);
+  const collected=advanceBossFinish({
+    mode:'loot',bossProgress:1,dt:0,
+    trophy:{x:96,y:96,vy:0,land:96},hero:{x:96,y:96}
+  });
+  assert.equal(collected.collected,true);
 });

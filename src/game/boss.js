@@ -8,7 +8,7 @@ import {drawHero,drawEnemy,drawTrophy,drawShot,bang,enemyBox,shadow} from './spr
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
-import {advanceBossAi,advanceBossCombat,advanceBossHero,renderGameControls} from '../wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,renderGameControls,stunBossHero} from '../wasm/client-logic.js';
 
 const BOSS_HURTS_HERO=true;   // los golpes del jefe quitan una vida (además de empujar y aturdir)
 const DMG={melee:7,ranged:4,bonus:5};
@@ -78,8 +78,13 @@ export function mountBoss(root,ctl){
     Object.assign(boss,result.boss);
     if(result.stunDir!==null&&result.stunDir!==undefined)stun(result.stunDir);
   }
-  function stun(d){if(hero.inv>0||mode!=='fight')return;hero.inv=1.1;hero.kx=d*-1*26;hero.flash=.6;setPose('hit',.5);red=.35;ui.shake();fx.burst(hero.x,hero.y-12,10,['#ff4b4b','#fff'],45,35);tone(150,0,.15,'sawtooth',.1);
-    if(BOSS_HURTS_HERO){const r=ctl.hurt();if(r!=null){ui.lives(r);floatText('−1 ❤️',ui.cv);if(!r){mode='dead';pn.hide();tm.at(.7,()=>ctl.dead())}}}}
+  function stun(d){
+    const result=stunBossHero({hero,mode,t,direction:d,red});
+    if(!result.accepted)return;
+    Object.assign(hero,result.hero);red=result.red;
+    ui.shake();fx.burst(hero.x,hero.y-12,10,['#ff4b4b','#fff'],45,35);tone(150,0,.15,'sawtooth',.1);
+    if(BOSS_HURTS_HERO){const r=ctl.hurt();if(r!=null){ui.lives(r);floatText('−1 ❤️',ui.cv);if(!r){mode='dead';pn.hide();tm.at(.7,()=>ctl.dead())}}}
+  }
 
   function update(dt){
     tm.tick(t);fx.step(dt);
@@ -111,9 +116,9 @@ export function mountBoss(root,ctl){
     else if(combat.defeated)die();
     if(mode==='fight')bossAI(dt);
     if(mode==='ask'||mode==='special')boss.dir=hero.x<boss.x?-1:1;
-    if(mode==='dying')boss.p=Math.min(1,boss.p+dt/1.6);
-    if(trophy&&mode==='loot'){trophy.vy+=140*dt;trophy.y=Math.min(trophy.land,trophy.y+trophy.vy*dt);if(trophy.y>=trophy.land)trophy.vy=0;
-      if(Math.abs(hero.x-trophy.x)<12&&Math.abs(hero.y-trophy.land)<14)win()}
+    const finish=advanceBossFinish({mode,bossProgress:boss.p,trophy,hero,dt});
+    boss.p=finish.bossProgress;trophy=finish.trophy;
+    if(finish.collected)win();
   }
   function draw(){
     sc.draw(g,90,t);
