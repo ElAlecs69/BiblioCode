@@ -174,6 +174,7 @@ const {
   score_level_json,
   update_score_json,
   mark_lessons_done_json,
+  settle_lesson_json,
   evaluate_skip_log_json,
   non_revealing_hint_json,
   hint_does_not_expose_explanation_json,
@@ -1110,6 +1111,34 @@ export function rustNonRevealingHint(input) {
 export function rustHintDoesNotExposeExplanation(input) {
   if(typeof hint_does_not_expose_explanation_json!=='function')return null;
   return callJson(hint_does_not_expose_explanation_json,input);
+}
+
+export function settleLesson(input={}) {
+  if(typeof settle_lesson_json==='function')return callJson(settle_lesson_json,input);
+  const state=input.state||{};
+  const boss=!!input.boss,practice=!!input.practice,perfect=!!input.perfect;
+  const earnedXp=Math.max(0,Number(input.gain)||0)+(boss?20:0);
+  const multiplied=earnedXp*(input.multiplier?2:1);
+  const xp=gainXp({
+    state:{xp:state.xp,wk:state.wk,xt:state.xt,xh:state.xh||{}},
+    amount:multiplied,day:input.day
+  });
+  const totalGems=5+(boss?10:0);
+  const gems=gainGems({state:{g:state.g,c:state.c||{}},amount:totalGems});
+  const patch={...xp,g:gems.g,c:{...(state.c||{}),gem:gems.gem}};
+  let score=null;
+  if(practice){
+    patch.hp=Math.min(Number(input.maxHp)||5,(Number(state.hp)||0)+1);
+  }else{
+    patch.ls=1;
+    patch.pl={...(state.pl||{}),[String(input.lessonId)]:1};
+    const current=Number(state.sc?.[input.courseId])||0;
+    const updated=updateScore(current,Number(input.lessonScore)||10);
+    patch.sc={...(state.sc||{}),[input.courseId]:updated.score};
+    score={before:updated.before,after:updated.after,value:updated.score};
+  }
+  if(perfect)patch.pf=1;
+  return {patch,earnedXp:multiplied,totalGems,score};
 }
 
 export function evaluateSkipLog(input={}) {
