@@ -4866,6 +4866,156 @@ mod safe_hint_tests {
     }
 }
 
+pub fn settle_lesson(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let boss = input.get("boss").is_some_and(truthy);
+    let multiplier = input.get("multiplier").is_some_and(truthy);
+    let practice = input.get("practice").is_some_and(truthy);
+    let perfect = input.get("perfect").is_some_and(truthy);
+
+    let base_gain = number(input.get("gain")).max(0.0)
+        + if boss { 20.0 } else { 0.0 };
+    let earned_xp = base_gain * if multiplier { 2.0 } else { 1.0 };
+    let day = input.get("day").and_then(Value::as_str).unwrap_or("");
+    let xp = gain_xp(&json!({
+        "state":{
+            "xp":state.get("xp").unwrap_or(&Value::Null),
+            "wk":state.get("wk").unwrap_or(&Value::Null),
+            "xt":state.get("xt").unwrap_or(&Value::Null),
+            "xh":state.get("xh").unwrap_or(&json!({}))
+        },
+        "amount":earned_xp,
+        "day":day
+    }));
+
+    let total_gems = 5 + if boss { 10 } else { 0 };
+    let gems = gain_gems(&json!({
+        "state":{
+            "g":state.get("g").unwrap_or(&Value::Null),
+            "c":state.get("c").unwrap_or(&json!({}))
+        },
+        "amount":total_gems
+    }));
+
+    let mut patch = Map::new();
+    for key in ["xp", "wk", "xt", "xh"] {
+        patch.insert(key.to_owned(), xp.get(key).cloned().unwrap_or(Value::Null));
+    }
+    patch.insert("g".to_owned(), gems.get("g").cloned().unwrap_or(Value::Null));
+    patch.insert("c".to_owned(), gems.get("gem").map(|gem| {
+        let mut counters = state.get("c").and_then(Value::as_object).cloned().unwrap_or_default();
+        counters.insert("gem".to_owned(), gem.clone());
+        Value::Object(counters)
+    }).unwrap_or_else(|| state.get("c").cloned().unwrap_or_else(|| json!({}))));
+
+    if practice {
+        let hp = number(state.get("hp"));
+        let max_hp = input.get("maxHp").map(|value| number(Some(value))).unwrap_or(5.0);
+        patch.insert("hp".to_owned(), json!(js_min(max_hp, hp + 1.0)));
+    } else {
+        patch.insert("ls".to_owned(), json!(1));
+        let mut progress = state.get("pl").and_then(Value::as_object).cloned().unwrap_or_default();
+        if let Some(lesson_id) = input.get("lessonId") {
+            progress.insert(js_property_key(lesson_id), json!(1));
+        }
+        patch.insert("pl".to_owned(), Value::Object(progress));
+
+        let course_id = input.get("courseId").map(js_property_key).unwrap_or_default();
+        let scores = state.get("sc").and_then(Value::as_object).cloned().unwrap_or_default();
+        let previous = scores.get(&course_id).cloned().unwrap_or_else(|| json!(0));
+        let lesson_score = input.get("lessonScore").cloned().unwrap_or_else(|| json!(10));
+        let update = update_score(&json!({"score":previous,"amount":lesson_score}));
+        let mut next_scores = scores;
+        next_scores.insert(course_id, update["score"].clone());
+        patch.insert("sc".to_owned(), Value::Object(next_scores));
+        patch.insert("scoreBefore".to_owned(), update["before"].clone());
+        patch.insert("scoreAfter".to_owned(), update["after"].clone());
+        patch.insert("courseScore".to_owned(), update["score"].clone());
+    }
+
+    if perfect {
+        patch.insert("pf".to_owned(), json!(1));
+    }
+
+    json!({
+        "patch":Value::Object(patch),
+        "earnedXp":earned_xp,
+        "totalGems":total_gems
+    })
+}
+
+#[cfg(test)]
+mod lesson_settlement_tests {
+    use super::settle_lesson;
+    use serde_json::json;
+
+    #[test]
+    fn normal_lesson_settlement_applies_xp_gems_score_and_completion() {
+        let result = settle_lesson(&json!({
+            "state":{
+                "xp":100,"wk":20,"xt":300,"xh":{"2027-01-01":10},
+                "g":40,"c":{"gem":15},"hp":3,
+                "pl":{"lesson-a":1},"sc":{"course-a":50}
+            },
+            "gain":45,"boss":false,"multiplier":false,
+            "practice":false,"perfect":true,
+            "lessonId":"lesson-b","courseId":"course-a",
+            "lessonScore":10,"day":"2027-01-01","maxHp":5
+        }));
+        assert_eq!(result["earnedXp"],45.0);
+        assert_eq!(result["totalGems"],5);
+        assert_eq!(result["patch"]["xp"],145.0);
+        assert_eq!(result["patch"]["wk"],65.0);
+        assert_eq!(result["patch"]["xt"],345.0);
+        assert_eq!(result["patch"]["xh"]["2027-01-01"],55.0);
+        assert_eq!(result["patch"]["g"],45.0);
+        assert_eq!(result["patch"]["c"]["gem"],20.0);
+        assert_eq!(result["patch"]["pl"]["lesson-b"],1);
+        assert_eq!(result["patch"]["sc"]["course-a"],60.0);
+        assert_eq!(result["patch"]["ls"],1);
+        assert_eq!(result["patch"]["pf"],1);
+        assert_eq!(result["patch"]["scoreBefore"],2);
+        assert_eq!(result["patch"]["scoreAfter"],2);
+    }
+
+    #[test]
+    fn boss_bonus_and_active_multiplier_are_applied_before_xp_history() {
+        let result = settle_lesson(&json!({
+            "state":{"xp":0,"wk":0,"xt":0,"xh":{},"g":0,"c":{},"hp":5},
+            "gain":30,"boss":true,"multiplier":true,
+            "practice":false,"perfect":false,
+            "lessonId":"boss-lesson","courseId":"course","lessonScore":10,
+            "day":"2027-01-01","maxHp":5
+        }));
+        assert_eq!(result["earnedXp"],100.0);
+        assert_eq!(result["totalGems"],15);
+        assert_eq!(result["patch"]["xp"],100.0);
+        assert_eq!(result["patch"]["g"],15.0);
+        assert_eq!(result["patch"]["xh"]["2027-01-01"],100.0);
+        assert_eq!(result["patch"]["pf"],Value::Null);
+    }
+
+    #[test]
+    fn practice_settlement_heals_once_and_does_not_mark_a_course_lesson() {
+        let result = settle_lesson(&json!({
+            "state":{
+                "xp":10,"wk":10,"xt":10,"xh":{},"g":8,"c":{"gem":2},
+                "hp":4,"pl":{"lesson-a":1},"sc":{"course-a":50}
+            },
+            "gain":12,"boss":false,"multiplier":false,
+            "practice":true,"perfect":false,
+            "lessonId":"practice-lesson","courseId":"course-a",
+            "lessonScore":10,"day":"2027-01-01","maxHp":5
+        }));
+        assert_eq!(result["patch"]["hp"],5);
+        assert!(result["patch"].get("ls").is_none());
+        assert!(result["patch"].get("pl").is_none());
+        assert!(result["patch"].get("sc").is_none());
+        assert_eq!(result["patch"]["xp"],22.0);
+        assert_eq!(result["patch"]["g"],13.0);
+    }
+}
+
 pub fn evaluate_skip_log(input: &Value) -> Value {
     let log = input.get("log").and_then(Value::as_array).cloned().unwrap_or_default();
     let total = input.get("total").map(|value| number(Some(value))).unwrap_or(0.0).max(0.0) as usize;
@@ -11295,6 +11445,13 @@ pub unsafe extern "C" fn non_revealing_hint_json(pointer: u32, length: u32) -> u
 /// Input must point to valid UTF-8 JSON of the declared length.
 pub unsafe extern "C" fn hint_does_not_expose_explanation_json(pointer: u32, length: u32) -> u64 {
     output_json(&hint_does_not_expose_explanation(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn settle_lesson_json(pointer: u32, length: u32) -> u64 {
+    output_json(&settle_lesson(&input_json(pointer, length)))
 }
 
 #[no_mangle]
