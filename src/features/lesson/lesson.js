@@ -126,9 +126,14 @@ function fin(){
   }
   // En un repaso de materia puede haber ejercicios de varias lecciones. Cada grupo
   // se registra en su lección real; Practicar los agrega después por materia completa.
-  const completedByLesson=new Map();
-  S.ex.forEach((exercise,index)=>{const lessonId=exercise._lessonId||S.id;const group=completedByLesson.get(lessonId)||{count:0,firstTryCorrect:0,durationMs:0};group.count++;if(!S.bad.has(index))group.firstTryCorrect++;group.durationMs=S.lessonResponseTime.get(lessonId)||0;completedByLesson.set(lessonId,group)});
-  for(const [completedLessonId,group] of completedByLesson){
+  const completionGroups=aggregateLessonCompletion({
+    exercises:S.ex,
+    bad:[...S.bad],
+    lessonId:S.id,
+    durationMs:Object.fromEntries(S.lessonResponseTime)
+  });
+  for(const group of completionGroups){
+    const completedLessonId=group.lessonId;
     const completedLoc=locate(completedLessonId);
     recordLessonCompleted({courseId:completedLoc?.course?.id||course.id,unitId:completedLoc?.unit?.id,unitNumber:completedLoc?.unit?.n,sectionId:completedLoc?.unit?.id,sectionNumber:completedLoc?.unit?.section,sectionTitle:completedLoc?.unit?.title,subjectId:completedLoc?.unit?.subjectId,lessonId:completedLessonId,sessionId:S.sessionId,questionCount:group.count,firstTryCorrect:group.firstTryCorrect,accuracy:Math.round(group.firstTryCorrect/Math.max(1,group.count)*100),durationMs:group.durationMs,mode:S.practice?'practice':'lesson'});
   }

@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1028,4 +1028,24 @@ test('Rust grades lesson answers and applies rewards, combo, health and safe hin
     locked:true,exercise:{t:'mc',a:1},value:1,state:{hp:2,c:{}}
   });
   assert.deepEqual(locked,{accepted:false});
+});
+
+
+test('Rust groups lesson completion records by each exercise original lesson',()=>{
+  const groups=aggregateLessonCompletion({
+    lessonId:'fallback',
+    exercises:[
+      {_lessonId:'lesson-a'},
+      {_lessonId:'lesson-b'},
+      {_lessonId:'lesson-a'},
+      {}
+    ],
+    bad:[1,3],
+    durationMs:{'lesson-a':3400,'lesson-b':500,fallback:900}
+  });
+  assert.deepEqual(groups,[
+    {lessonId:'lesson-a',count:2,firstTryCorrect:2,durationMs:3400},
+    {lessonId:'lesson-b',count:1,firstTryCorrect:0,durationMs:500},
+    {lessonId:'fallback',count:1,firstTryCorrect:0,durationMs:900}
+  ]);
 });

@@ -9355,6 +9355,83 @@ mod lesson_answer_tests {
 }
 
 
+
+pub fn aggregate_lesson_completion(input: &Value) -> Value {
+    let exercises = input.get("exercises").and_then(Value::as_array).cloned().unwrap_or_default();
+    let bad = input.get("bad").and_then(Value::as_array).cloned().unwrap_or_default();
+    let bad_indices = bad.iter().filter_map(Value::as_u64).map(|index| index as usize).collect::<HashSet<_>>();
+    let default_lesson = input.get("lessonId").map(js_string).unwrap_or_default();
+    let durations = input.get("durationMs").and_then(Value::as_object);
+    let mut indices = HashMap::<String, usize>::new();
+    let mut groups = Vec::<(String, usize, usize, f64)>::new();
+
+    for (index, exercise) in exercises.iter().enumerate() {
+        let lesson_id = exercise.get("_lessonId")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&default_lesson)
+            .to_owned();
+        let group_index = *indices.entry(lesson_id.clone()).or_insert_with(|| {
+            groups.push((lesson_id.clone(), 0, 0, 0.0));
+            groups.len() - 1
+        });
+        let group = &mut groups[group_index];
+        group.1 += 1;
+        if !bad_indices.contains(&index) {
+            group.2 += 1;
+        }
+        group.3 = durations
+            .and_then(|values| values.get(&lesson_id))
+            .map(|value| number(Some(value)))
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0);
+    }
+
+    json!(groups.into_iter().map(|(lesson_id,count,first_try_correct,duration_ms)| {
+        json!({"lessonId":lesson_id,"count":count,"firstTryCorrect":first_try_correct,"durationMs":duration_ms})
+    }).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod lesson_completion_aggregate_tests {
+    use super::aggregate_lesson_completion;
+    use serde_json::json;
+
+    #[test]
+    fn groups_mixed_practice_exercises_by_original_lesson_in_stable_order() {
+        let result = aggregate_lesson_completion(&json!({
+            "lessonId":"fallback",
+            "exercises":[
+                {"_lessonId":"lesson-a"},
+                {"_lessonId":"lesson-b"},
+                {"_lessonId":"lesson-a"},
+                {}
+            ],
+            "bad":[1,3],
+            "durationMs":{"lesson-a":3400,"lesson-b":500,"fallback":900}
+        }));
+        assert_eq!(result.as_array().unwrap().len(),3);
+        assert_eq!(result[0]["lessonId"],"lesson-a");
+        assert_eq!(result[0]["count"],2);
+        assert_eq!(result[0]["firstTryCorrect"],2);
+        assert_eq!(result[0]["durationMs"].as_f64(),Some(3400.0));
+        assert_eq!(result[1]["lessonId"],"lesson-b");
+        assert_eq!(result[1]["count"],1);
+        assert_eq!(result[1]["firstTryCorrect"],0);
+        assert_eq!(result[2]["lessonId"],"fallback");
+        assert_eq!(result[2]["firstTryCorrect"],0);
+    }
+
+    #[test]
+    fn empty_sessions_produce_no_completion_groups() {
+        assert_eq!(
+            aggregate_lesson_completion(&json!({"exercises":[],"bad":[],"durationMs":{}})),
+            json!([])
+        );
+    }
+}
+
+
 struct SubjectRows {
     id: Value,
     name: Value,
@@ -12267,6 +12344,20 @@ pub unsafe extern "C" fn lesson_statistics_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn grade_exercise_json(pointer: u32, length: u32) -> u64 {
     output_json(&grade_exercise(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn grade_lesson_answer_json(pointer: u32, length: u32) -> u64 {
+    output_json(&grade_lesson_answer(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn aggregate_lesson_completion_json(pointer: u32, length: u32) -> u64 {
+    output_json(&aggregate_lesson_completion(&input_json(pointer, length)))
 }
 
 #[no_mangle]
