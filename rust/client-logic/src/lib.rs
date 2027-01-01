@@ -9163,6 +9163,157 @@ mod api_response_tests {
     }
 }
 
+fn syncable_account_state(input: &Value) -> Value {
+    let mut state = input
+        .get("state")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for key in ["me", "since", "lg", "cy", "lres", "fr", "bl", "rp", "cl", "myclan"] {
+        state.remove(key);
+    }
+    if let Some(events) = state
+        .get_mut("learning")
+        .and_then(Value::as_object_mut)
+        .and_then(|learning| learning.get_mut("events"))
+        .and_then(Value::as_array_mut)
+    {
+        if events.len() > 300 {
+            events.drain(..events.len() - 300);
+        }
+    }
+    Value::Object(state)
+}
+
+fn should_adopt_server_state(input: &Value) -> Value {
+    let server = input.get("server").unwrap_or(&Value::Null);
+    let local = input.get("local").unwrap_or(&Value::Null);
+    let server_data = server.get("data").unwrap_or(&Value::Null);
+    let server_version = number(server.get("version"));
+    let local_version = number(input.get("localVersion"));
+    let should_adopt = truthy(server_data)
+        && (!truthy(local)
+            || (server_version > local_version
+                && number(server_data.get("xp")) >= number(local.get("xp"))));
+    json!(should_adopt)
+}
+
+fn sanitize_guest_xp_history(input: &Value) -> Value {
+    let mut history = Map::new();
+    if let Some(entries) = input.get("history").and_then(Value::as_object) {
+        for (day, amount) in entries {
+            let valid_day = day.len() == 10
+                && day.as_bytes()[0..4].iter().all(u8::is_ascii_digit)
+                && day.as_bytes()[4] == b'-'
+                && day.as_bytes()[5..7].iter().all(u8::is_ascii_digit)
+                && day.as_bytes()[7] == b'-'
+                && day.as_bytes()[8..10].iter().all(u8::is_ascii_digit);
+            let value = number(Some(amount));
+            if valid_day && value.is_finite() && value > 0.0 {
+                history.insert(day.clone(), json!(value.floor().min(4000.0)));
+            }
+        }
+    }
+    Value::Object(history)
+}
+
+fn merge_conflict_state(input: &Value) -> Value {
+    let mut merged = input
+        .get("local")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(server_data) = input.get("serverData").and_then(Value::as_object) {
+        for (key, value) in server_data {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(local) = input.get("local").and_then(Value::as_object) {
+        for key in ["me", "since", "lg", "cy", "wk", "fr", "bl"] {
+            if let Some(value) = local.get(key) {
+                merged.insert(key.to_owned(), value.clone());
+            } else {
+                merged.remove(key);
+            }
+        }
+    }
+    Value::Object(merged)
+}
+
+#[cfg(test)]
+mod account_sync_tests {
+    use super::{
+        merge_conflict_state, sanitize_guest_xp_history, should_adopt_server_state,
+        syncable_account_state,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn syncable_state_removes_server_mirrors_and_caps_learning_events() {
+        let events: Vec<_> = (0..305).map(|n| json!({"id":n})).collect();
+        let state = syncable_account_state(&json!({
+            "state":{
+                "me":{"name":"Player"},"since":"date","lg":4,"cy":3,
+                "lres":{},"fr":["friend"],"bl":["blocked"],"rp":[],"cl":{},"myclan":{},
+                "xp":100,"learning":{"events":events}
+            }
+        }));
+        assert!(state.get("me").is_none());
+        assert!(state.get("lg").is_none());
+        assert_eq!(state["xp"],100);
+        assert_eq!(state["learning"]["events"].as_array().unwrap().len(),300);
+        assert_eq!(state["learning"]["events"][0]["id"],5);
+    }
+
+    #[test]
+    fn server_state_adoption_requires_a_newer_version_without_losing_local_xp() {
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":4,"data":{"xp":100}},
+            "local":{"xp":80},"localVersion":3
+        })),true);
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":4,"data":{"xp":70}},
+            "local":{"xp":80},"localVersion":3
+        })),false);
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":2,"data":{"xp":100}},
+            "local":{"xp":80},"localVersion":3
+        })),false);
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":2,"data":{"xp":100}},
+            "local":null,"localVersion":3
+        })),true);
+    }
+
+    #[test]
+    fn guest_xp_history_is_validated_and_capped() {
+        assert_eq!(
+            sanitize_guest_xp_history(&json!({
+                "history":{
+                    "2027-01-01":4500.9,
+                    "2027-01-02":0,
+                    "bad-date":500,
+                    "2027-01-03":-1
+                }
+            })),
+            json!({"2027-01-01":4000.0})
+        );
+    }
+
+    #[test]
+    fn conflict_merge_uses_server_progress_but_keeps_local_mirrors() {
+        assert_eq!(
+            merge_conflict_state(&json!({
+                "local":{"xp":10,"me":{"name":"local"},"wk":2,"fr":["friend"]},
+                "serverData":{"xp":20,"me":{"name":"server"},"wk":5,"fr":["server-friend"],"learning":{}}
+            })),
+            json!({
+                "xp":20,"me":{"name":"local"},"wk":2,"fr":["friend"],"learning":{}
+            })
+        );
+    }
+}
+
 fn is_guest_session(input: &Value) -> Value {
     json!(!truthy(input)
         || input.get("provider").and_then(Value::as_str) == Some("guest")
@@ -9521,6 +9672,34 @@ fn output_json(value: &Value) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
     output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn syncable_account_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&syncable_account_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn should_adopt_server_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&should_adopt_server_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn sanitize_guest_xp_history_json(pointer: u32, length: u32) -> u64 {
+    output_json(&sanitize_guest_xp_history(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn merge_conflict_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&merge_conflict_state(&input_json(pointer, length)))
 }
 
 #[no_mangle]
