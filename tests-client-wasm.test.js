@@ -1168,4 +1168,18 @@ test('Rust advances the adventure run state for movement, encounter, victory and
   assert.ok(Math.abs(animation.red-.34)<1e-12);
   assert.ok(animation.enemies[0].p>.34);
   assert.ok(Math.abs(animation.enemies[0].lunge-13)<1e-9);
+
+  const jumped=advanceRunState({
+    hero:hero(90),enemies:[],idx:0,mode:'walk',cam:0,red:0,t:0,dt:0,
+    left:0,right:0,moved:false,trophyX:490,width:192,stop:36,jump:true
+  });
+  assert.equal(jumped.jumped,true);
+  assert.equal(jumped.hero.jz,.01);
+  assert.equal(jumped.hero.jv,92);
+
+  const ignored=advanceRunState({
+    hero:hero(90),enemies:[],idx:0,mode:'win',cam:0,red:0,t:0,dt:0,
+    left:0,right:0,moved:false,trophyX:490,width:192,stop:36,jump:true
+  });
+  assert.equal(ignored.jumped,false);
 });

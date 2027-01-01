@@ -5450,6 +5450,7 @@ pub fn advance_run_state(input: &Value) -> Value {
     let mut landed = false;
     let mut ask = false;
     let mut win = false;
+    let mut jumped = false;
 
     let hero_x = field_number(&hero, "x");
     let hero_dir = field_number(&hero, "dir");
@@ -5475,6 +5476,12 @@ pub fn advance_run_state(input: &Value) -> Value {
             next_jv = 0.0;
             landed = true;
         }
+    }
+    // Consume la pulsación una sola vez; el sonido sigue siendo responsabilidad del navegador.
+    if input.get("jump").is_some_and(truthy) && next_jz <= 0.0 && mode != "win" {
+        next_jv = 92.0;
+        next_jz = 0.01;
+        jumped = true;
     }
     next_flash = js_max(0.0, next_flash - dt);
     red = js_max(0.0, red - dt * 1.6);
@@ -5578,7 +5585,7 @@ pub fn advance_run_state(input: &Value) -> Value {
 
     json!({
         "hero":hero,"enemies":enemies,"mode":mode,"cam":camera,"red":red,"moved":moved,
-        "justMoved":just_moved,"landed":landed,"ask":ask,"win":win
+        "justMoved":just_moved,"landed":landed,"ask":ask,"win":win,"jumped":jumped
     })
 }
 
@@ -5602,7 +5609,7 @@ mod run_state_tests {
             "left":0,"right":1,"moved":false,"trophyX":490,"width":192,"stop":36
         }));
         assert_eq!(result["hero"]["x"].as_f64(),Some(92.9));
-        assert_eq!(result["hero"]["dir"],1);
+        assert_eq!(result["hero"]["dir"].as_f64(),Some(1.0));
         assert_eq!(result["hero"]["pose"],"walk");
         assert_eq!(result["hero"]["ft"].as_f64(),Some(0.45));
         assert_eq!(result["moved"],true);
@@ -5650,7 +5657,7 @@ mod run_state_tests {
         }));
         assert_eq!(result["landed"],true);
         assert_eq!(result["hero"]["jz"],0.0);
-        assert_eq!(result["hero"]["flash"],0.2);
+        assert!((result["hero"]["flash"].as_f64().unwrap() - 0.2).abs() < 1e-9);
         assert_eq!(result["red"],0.34);
         assert!(result["enemies"][0]["p"].as_f64().unwrap() > 0.34);
         assert!((result["enemies"][0]["lunge"].as_f64().unwrap() - 13.0).abs() < 1e-9);

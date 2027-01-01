@@ -17,12 +17,11 @@ export function mountRun(root,ctl){
   const trophyX=210+(n-1)*GAP+140;
   const hero={x:26,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,flash:0,atk:0,jz:0,jv:0};
   let idx=0,mode='walk',cam=0,red=0,t=0,moved=false,won=0;
-  const inp=input(ui.root,{canvas:ui.cv,onAct:a=>{if(a==='jump')jump()}});
+  let jumpRequested=false;
+  const inp=input(ui.root,{canvas:ui.cv,onAct:a=>{if(a==='jump')jumpRequested=true}});
   ui.ctl.innerHTML=renderGameControls({kind:'run'});inp.bind(ui.ctl);
   ui.lives(ctl.hp());ui.prog(0);ui.hint('Mantén ▶ (o la flecha →) para avanzar y pulsa ESPACIO para saltar. Cada enemigo te hará una pregunta.');
 
-  // salto del héroe (Espacio o botón): arco corto
-  function jump(){if(hero.jz>0||mode==='win')return;hero.jv=92;hero.jz=.01;tone(380,0,.07,'triangle',.07);tone(520,.05,.07,'triangle',.05)}
   const setPose=(p,d)=>{hero.pose=p;hero.t0=t;hero.until=t+d};
   const startAsk=()=>{mode='ask';en[idx].st='ask';ctl.focus(idx);tone(330,0,.08,'square',.06);tone(440,.08,.1,'square',.06);show()};
   const show=()=>{const e=en[idx];pn.ask(ctl.ex[idx],{name:e.def.name+' · '+(idx+1)+'/'+n,color:th.sun==='#fff3c4'?'#ffb347':'#ffd23f',onSubmit:submit,onSkip:skip})};
@@ -55,9 +54,11 @@ export function mountRun(root,ctl){
       hero,
       enemies:en.map(({x,st,p,lunge,lt})=>({x,st,p,lunge,lt})),
       idx,mode,cam,red,moved,t,dt,
-      left:inp.s.l,right:inp.s.r,
+      left:inp.s.l,right:inp.s.r,jump:jumpRequested,
       trophyX,width:W,stop:STOP
     });
+    jumpRequested=false;
+    if(transition.jumped){tone(380,0,.07,'triangle',.07);tone(520,.05,.07,'triangle',.05)}
     Object.assign(hero,transition.hero);
     transition.enemies.forEach((state,index)=>Object.assign(en[index],state));
     mode=transition.mode;cam=transition.cam;red=transition.red;moved=transition.moved;
