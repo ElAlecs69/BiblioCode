@@ -9073,6 +9073,96 @@ pub fn rank_exercises(input: &Value) -> Value {
     Value::Array(candidates)
 }
 
+fn normalize_api_response(input: &Value) -> Value {
+    let status = input.get("status").and_then(Value::as_u64).unwrap_or(0);
+    let ok = input.get("ok").and_then(Value::as_bool).unwrap_or(status < 400);
+    let body = input.get("body").cloned().unwrap_or(Value::Null);
+    if ok {
+        return json!({"ok":true,"data":body,"unauthorized":false});
+    }
+
+    let extra = body.get("error")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let code = extra.get("code").and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("error");
+    let fallback_message = format!("Error {status}");
+    let message = extra.get("message").and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&fallback_message);
+    json!({
+        "ok":false,
+        "unauthorized":status==401 && !input.get("quiet401").and_then(Value::as_bool).unwrap_or(false),
+        "error":{
+            "status":status,
+            "code":code,
+            "message":message,
+            "extra":extra
+        }
+    })
+}
+
+#[cfg(test)]
+mod api_response_tests {
+    use super::normalize_api_response;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_success_payloads_unchanged() {
+        assert_eq!(
+            normalize_api_response(&json!({"status":200,"ok":true,"body":{"user":{"id":"u1"}}})),
+            json!({"ok":true,"data":{"user":{"id":"u1"}},"unauthorized":false})
+        );
+    }
+
+    #[test]
+    fn normalizes_api_error_envelopes_and_defaults() {
+        assert_eq!(
+            normalize_api_response(&json!({
+                "status":403,
+                "ok":false,
+                "body":{"error":{"code":"forbidden","message":"No permitido."}}
+            })),
+            json!({
+                "ok":false,"unauthorized":false,
+                "error":{
+                    "status":403,
+                    "code":"forbidden",
+                    "message":"No permitido.",
+                    "extra":{"code":"forbidden","message":"No permitido."}
+                }
+            })
+        );
+        assert_eq!(
+            normalize_api_response(&json!({"status":502,"ok":false,"body":null})),
+            json!({
+                "ok":false,"unauthorized":false,
+                "error":{"status":502,"code":"error","message":"Error 502","extra":{}}
+            })
+        );
+    }
+
+    #[test]
+    fn only_non_quiet_unauthorized_responses_emit_the_session_signal() {
+        assert_eq!(
+            normalize_api_response(&json!({"status":401,"ok":false,"quiet401":true})),
+            json!({
+                "ok":false,"unauthorized":false,
+                "error":{"status":401,"code":"error","message":"Error 401","extra":{}}
+            })
+        );
+        assert_eq!(
+            normalize_api_response(&json!({"status":401,"ok":false})),
+            json!({
+                "ok":false,"unauthorized":true,
+                "error":{"status":401,"code":"error","message":"Error 401","extra":{}}
+            })
+        );
+    }
+}
+
 fn is_guest_session(input: &Value) -> Value {
     json!(!truthy(input)
         || input.get("provider").and_then(Value::as_str) == Some("guest")
@@ -9431,6 +9521,13 @@ fn output_json(value: &Value) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
     output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn normalize_api_response_json(pointer: u32, length: u32) -> u64 {
+    output_json(&normalize_api_response(&input_json(pointer, length)))
 }
 
 #[no_mangle]
