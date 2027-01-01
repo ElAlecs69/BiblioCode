@@ -8773,6 +8773,48 @@ pub fn track_progress(input: &Value) -> Value {
             let daily_lessons = input.get("dailyLessons").map(|value| number(Some(value))).unwrap_or(0.0);
             raise_progress_peak(&mut state, "c", "bl", daily_lessons);
         }
+        "lesson_activity" => {
+            let mut activity = state
+                .get("act")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let today = input.get("today").and_then(Value::as_str).unwrap_or("");
+            if !today.is_empty() {
+                activity.insert(today.to_owned(), json!(1));
+            }
+            let mut ordered_keys = input
+                .get("activityKeys")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_else(|| activity.keys().map(|key| json!(key)).collect());
+            if !today.is_empty()
+                && !ordered_keys.iter().any(|key| key.as_str() == Some(today))
+            {
+                ordered_keys.push(json!(today));
+            }
+            if ordered_keys.len() > 60 {
+                if let Some(oldest) = ordered_keys.first().and_then(Value::as_str) {
+                    activity.remove(oldest);
+                }
+            }
+            state.insert("act".to_owned(), Value::Object(activity));
+
+            let week_id = input.get("weekId").and_then(Value::as_str).unwrap_or("");
+            let rank = number(input.get("rank"));
+            let mut weekly_ranks = state
+                .get("wr")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let previous = weekly_ranks
+                .get(week_id)
+                .filter(|value| !value.is_null())
+                .map(|value| number(Some(value)))
+                .unwrap_or(99.0);
+            weekly_ranks.insert(week_id.to_owned(), json_number_or_null(js_min(previous, rank)));
+            state.insert("wr".to_owned(), Value::Object(weekly_ranks));
+        }
         "claimed" | "sync" => {}
         _ => return json!({"error":"unknown_action"}),
     }
@@ -11551,6 +11593,46 @@ mod tests {
         assert_eq!(output["ach"]["gem-10"], 1234);
         assert_eq!(output["g"], 10.0);
         assert_eq!(output["gem"], 15.0);
+    }
+
+    #[test]
+    fn tracks_activity_days_and_best_weekly_ranking_in_rust() {
+        let keys: Vec<Value> = (0..61)
+            .map(|index| json!(format!("2026-11-{index:02}")))
+            .collect();
+        let first = track_progress(&json!({
+            "action":"lesson_activity",
+            "today":"2027-01-01",
+            "activityKeys":keys,
+            "weekId":"2027-0",
+            "rank":4,
+            "state":{"act":{},"wr":{"2027-0":6}}
+        }));
+        assert_eq!(first["state"]["act"].as_object().unwrap().len(),61);
+        assert!(first["state"]["act"].get("2026-11-00").is_none());
+        assert_eq!(first["state"]["act"]["2027-01-01"],1);
+        assert_eq!(first["state"]["wr"]["2027-0"],4.0);
+
+        let second = track_progress(&json!({
+            "action":"lesson_activity",
+            "today":"2027-01-01",
+            "activityKeys":["2026-12-31","2027-01-01"],
+            "weekId":"2027-0",
+            "rank":2,
+            "state":first["state"]
+        }));
+        assert_eq!(second["state"]["act"].as_object().unwrap().len(),2);
+        assert_eq!(second["state"]["wr"]["2027-0"],2.0);
+
+        let next_week = track_progress(&json!({
+            "action":"lesson_activity",
+            "today":"2027-01-02",
+            "activityKeys":["2027-01-01"],
+            "weekId":"2027-1",
+            "rank":5,
+            "state":second["state"]
+        }));
+        assert_eq!(next_week["state"]["wr"]["2027-1"],5.0);
     }
 
     #[test]
