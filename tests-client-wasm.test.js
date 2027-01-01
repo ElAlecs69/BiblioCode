@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1048,4 +1048,71 @@ test('Rust groups lesson completion records by each exercise original lesson',()
     {lessonId:'lesson-b',count:1,firstTryCorrect:0,durationMs:500},
     {lessonId:'fallback',count:1,firstTryCorrect:0,durationMs:900}
   ]);
+});
+
+
+test('Rust selects the next lesson exercise while preserving unit priority and boss type rules',()=>{
+  const boss=selectReplacementExercise({
+    boss:true,
+    tiers:[['unit'],['course']],
+    fallbackLessonIds:['unit','course'],
+    pools:{
+      unit:[
+        {q:'choice',t:'mc'},
+        {q:'typed',t:'type'}
+      ],
+      course:[{q:'course-typed',t:'type'}]
+    },
+    session:[{q:'current'}],
+    seen:['current'],
+    currentQuestion:'current',
+    randomSeed:0
+  });
+  assert.equal(boss.q,'typed');
+  assert.equal(boss._lessonId,'unit');
+  assert.equal(boss._exerciseIndex,1);
+  assert.equal(boss._exerciseId,'unit:1');
+
+  const priority=selectReplacementExercise({
+    boss:false,
+    tiers:[['unit'],['course']],
+    fallbackLessonIds:['unit','course'],
+    pools:{
+      unit:[{q:'unit-fresh',t:'mc'}],
+      course:[{q:'course-fresh',t:'type'}]
+    },
+    session:[{q:'current'}],
+    seen:['current'],
+    currentQuestion:'current',
+    randomSeed:0
+  });
+  assert.equal(priority.q,'unit-fresh');
+
+  const fallback=selectReplacementExercise({
+    boss:true,
+    tiers:[['unit']],
+    fallbackLessonIds:['unit'],
+    pools:{unit:[
+      {q:'current',t:'type'},
+      {q:'seen-before',t:'mc'}
+    ]},
+    session:[{q:'current'}],
+    seen:['current','seen-before'],
+    currentQuestion:'current',
+    randomSeed:0
+  });
+  assert.equal(fallback.q,'seen-before');
+  assert.equal(fallback._exerciseId,'unit:1');
+
+  const none=selectReplacementExercise({
+    boss:false,
+    tiers:[['unit']],
+    fallbackLessonIds:['unit'],
+    pools:{unit:[{q:'current',t:'mc'}]},
+    session:[{q:'current'}],
+    seen:['current'],
+    currentQuestion:'current',
+    randomSeed:0
+  });
+  assert.equal(none,null);
 });

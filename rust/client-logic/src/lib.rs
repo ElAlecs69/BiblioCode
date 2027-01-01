@@ -6496,6 +6496,208 @@ mod mark_lessons_tests {
     }
 }
 
+
+fn question_value_key(value: Option<&Value>) -> String {
+    value.map(|item| serde_json::to_string(item).expect("question value must serialize"))
+        .unwrap_or_else(|| "undefined".to_owned())
+}
+
+fn replacement_candidates(
+    lesson_ids: &[Value],
+    pools: &Value,
+    used: &HashSet<String>,
+    require_typed: bool,
+) -> Vec<Value> {
+    let mut candidates = Vec::new();
+    for lesson in lesson_ids {
+        let key = js_string(lesson);
+        let Some(bank) = pools.get(&key).and_then(Value::as_array) else {
+            continue;
+        };
+        for (index, exercise) in bank.iter().enumerate() {
+            if used.contains(&question_value_key(exercise.get("q"))) {
+                continue;
+            }
+            if require_typed && exercise.get("t").and_then(Value::as_str) != Some("type") {
+                continue;
+            }
+            let mut selected = exercise.clone();
+            if let Some(object) = selected.as_object_mut() {
+                object.insert("_lessonId".to_owned(), json!(key));
+                object.insert("_exerciseIndex".to_owned(), json!(index));
+                object.insert("_exerciseId".to_owned(), json!(format!("{key}:{index}")));
+            }
+            candidates.push(selected);
+        }
+    }
+    candidates
+}
+
+pub fn select_replacement_exercise(input: &Value) -> Value {
+    let pools = input.get("pools").unwrap_or(&Value::Null);
+    let boss = input.get("boss").is_some_and(truthy);
+    let mut used = HashSet::<String>::new();
+
+    for question in input.get("seen").and_then(Value::as_array).into_iter().flatten() {
+        used.insert(question_value_key(Some(question)));
+    }
+    for exercise in input.get("session").and_then(Value::as_array).into_iter().flatten() {
+        used.insert(question_value_key(exercise.get("q")));
+    }
+
+    let tiers = input.get("tiers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut candidates = Vec::new();
+    for tier in &tiers {
+        let Some(lesson_ids) = tier.as_array() else { continue };
+        if boss {
+            candidates = replacement_candidates(lesson_ids, pools, &used, true);
+        }
+        if candidates.is_empty() {
+            candidates = replacement_candidates(lesson_ids, pools, &used, false);
+        }
+        if !candidates.is_empty() {
+            break;
+        }
+    }
+
+    if candidates.is_empty() {
+        let fallback = input.get("fallbackLessonIds")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let current = question_value_key(input.get("currentQuestion"));
+        for lesson in fallback {
+            let key = js_string(&lesson);
+            if let Some(bank) = pools.get(&key).and_then(Value::as_array) {
+                for (index, exercise) in bank.iter().enumerate() {
+                    if question_value_key(exercise.get("q")) == current {
+                        continue;
+                    }
+                    let mut selected = exercise.clone();
+                    if let Some(object) = selected.as_object_mut() {
+                        object.insert("_lessonId".to_owned(), json!(key));
+                        object.insert("_exerciseIndex".to_owned(), json!(index));
+                        object.insert("_exerciseId".to_owned(), json!(format!("{key}:{index}")));
+                    }
+                    candidates.push(selected);
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Value::Null;
+    }
+    let seed = input.get("randomSeed").map(|value| number(Some(value))).unwrap_or(0.0);
+    let bounded = if seed.is_finite() { seed.clamp(0.0, 0.999_999_999_999) } else { 0.0 };
+    let index = (bounded * candidates.len() as f64).floor() as usize;
+    candidates.get(index).cloned().unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod replacement_exercise_tests {
+    use super::select_replacement_exercise;
+    use serde_json::json;
+
+    #[test]
+    fn boss_prefers_typed_question_in_the_highest_priority_tier() {
+        let result = select_replacement_exercise(&json!({
+            "boss":true,
+            "tiers":[["unit"],["course"]],
+            "fallbackLessonIds":["unit","course"],
+            "pools":{
+                "unit":[
+                    {"q":"choice","t":"mc"},
+                    {"q":"typed","t":"type"}
+                ],
+                "course":[{"q":"course-typed","t":"type"}]
+            },
+            "session":[{"q":"current"}],
+            "seen":["current"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"typed");
+        assert_eq!(result["_lessonId"],"unit");
+        assert_eq!(result["_exerciseIndex"],1);
+        assert_eq!(result["_exerciseId"],"unit:1");
+    }
+
+    #[test]
+    fn falls_back_to_other_types_in_a_tier_before_searching_a_lower_tier() {
+        let result = select_replacement_exercise(&json!({
+            "boss":true,
+            "tiers":[["unit"],["course"]],
+            "fallbackLessonIds":["unit","course"],
+            "pools":{
+                "unit":[{"q":"choice","t":"mc"}],
+                "course":[{"q":"typed-course","t":"type"}]
+            },
+            "session":[{"q":"current"}],
+            "seen":["current"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"choice");
+        assert_eq!(result["_lessonId"],"unit");
+    }
+
+    #[test]
+    fn excludes_seen_and_session_questions_across_all_priority_tiers() {
+        let result = select_replacement_exercise(&json!({
+            "boss":false,
+            "tiers":[["unit"],["course"]],
+            "fallbackLessonIds":["unit","course"],
+            "pools":{
+                "unit":[{"q":"current","t":"mc"},{"q":"used","t":"mc"}],
+                "course":[{"q":"fresh","t":"type"}]
+            },
+            "session":[{"q":"current"},{"q":"used"}],
+            "seen":["already-seen"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"fresh");
+        assert_eq!(result["_lessonId"],"course");
+    }
+
+    #[test]
+    fn fallback_reuses_previously_seen_questions_but_not_current_question() {
+        let result = select_replacement_exercise(&json!({
+            "boss":true,
+            "tiers":[["unit"]],
+            "fallbackLessonIds":["unit"],
+            "pools":{"unit":[
+                {"q":"current","t":"type"},
+                {"q":"seen-before","t":"mc"}
+            ]},
+            "session":[{"q":"current"}],
+            "seen":["current","seen-before"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"seen-before");
+        assert_eq!(result["_lessonId"],"unit");
+        assert_eq!(result["_exerciseId"],"unit:1");
+    }
+
+    #[test]
+    fn returns_null_when_no_replacement_exists() {
+        let result = select_replacement_exercise(&json!({
+            "boss":false,
+            "tiers":[["unit"]],
+            "fallbackLessonIds":["unit"],
+            "pools":{"unit":[{"q":"current","t":"mc"}]},
+            "session":[{"q":"current"}],
+            "seen":["current"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert!(result.is_null());
+    }
+}
+
+
 pub fn pick_questions(input: &Value) -> Value {
     let questions = input
         .get("questions")
@@ -13346,6 +13548,13 @@ pub unsafe extern "C" fn mark_lessons_done_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn pick_questions_json(pointer: u32, length: u32) -> u64 {
     output_json(&pick_questions(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn select_replacement_exercise_json(pointer: u32, length: u32) -> u64 {
+    output_json(&select_replacement_exercise(&input_json(pointer, length)))
 }
 
 #[no_mangle]

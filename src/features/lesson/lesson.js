@@ -24,7 +24,7 @@ import {LESSON_SCORE} from '../score/score.js';
 import {toast} from '../../ui/toast.js';
 import {reportWarLesson} from '../../services/clan-extras.js';
 import {interleaveChallenges} from './challenge-order.js';
-import {aggregateLessonCompletion,gradeLessonAnswer,settleLesson} from '../../wasm/client-logic.js';
+import {aggregateLessonCompletion,gradeLessonAnswer,selectReplacementExercise,settleLesson} from '../../wasm/client-logic.js';
 
 let close,S,view;   // S = sesión en curso · view = juego montado
 
@@ -65,16 +65,25 @@ export function openLesson(id,o={}){
 // Saltar pregunta: la ranura i se llena con otra pregunta al azar. Primero de la misma unidad, luego del mismo curso y, si
 // ya no queda ninguna sin ver, de cualquiera (menos la actual). La ranura no cuenta como completada hasta que se acierte una.
 function skip(i){
-  const loc=locate(S.id),ids=u=>u.nodes.flatMap(n=>n.lessons||[n.lessonId]),all=Object.keys(lessons),
-    cur=S.ex[i];S.seen.add(cur.q);
-  const used=new Set([...S.seen,...S.ex.map(e=>e.q)]),pick=(list,strict)=>list.flatMap(k=>(lessons[k]||[]).map((e,index)=>({...e,_lessonId:k,_exerciseIndex:index,_exerciseId:`${k}:${index}`}))).filter(e=>!used.has(e.q)&&(!strict||e.t==='type'));
+  const loc=locate(S.id),ids=u=>u.nodes.flatMap(n=>n.lessons||[n.lessonId]);
+  const all=Object.keys(lessons),current=S.ex[i];
+  S.seen.add(current.q);
   const practiceIds=[...new Set(S.ex.map(e=>e._lessonId||S.id))];
-  const tiers=S.practice?[practiceIds]:[loc?ids(loc.unit):[],loc?loc.course.units.flatMap(ids):[],all];
-  let c=[];for(const t of tiers){c=pick(t,S.boss);if(!c.length)c=pick(t,false);if(c.length)break}
-  if(!c.length){const fallbackKeys=S.practice?practiceIds:all;c=fallbackKeys.flatMap(k=>(lessons[k]||[]).map((e,index)=>({...e,_lessonId:k,_exerciseIndex:index,_exerciseId:`${k}:${index}`}))).filter(e=>e.q!==cur.q)}
-  if(!c.length)return cur;
-  const nx=c[Math.random()*c.length|0];S.ex[i]=nx;S.lock=0;S.tries=0;S.val=null;S.te=Date.now();
-  document.dispatchEvent(new CustomEvent('exercise:change'));return nx;
+  const tiers=S.practice
+    ?[practiceIds]
+    :[loc?ids(loc.unit):[],loc?loc.course.units.flatMap(ids):[],all];
+  const fallbackLessonIds=S.practice?practiceIds:all;
+  const bankIds=[...new Set([...tiers.flat(),...fallbackLessonIds].map(id=>String(id)))];
+  const pools=Object.fromEntries(bankIds.map(id=>[id,lessons[id]||[]]));
+  const next=selectReplacementExercise({
+    pools,tiers,fallbackLessonIds,
+    seen:[...S.seen],session:S.ex,
+    currentQuestion:current.q,boss:S.boss,
+    randomSeed:Math.random()
+  });
+  if(!next)return current;
+  S.ex[i]=next;S.lock=0;S.tries=0;S.val=null;S.te=Date.now();
+  document.dispatchEvent(new CustomEvent('exercise:change'));return next;
 }
 
 // Califica una respuesta: contabiliza XP, combo, vidas y progreso. Devuelve null si ya se contó (evita doble cómputo).

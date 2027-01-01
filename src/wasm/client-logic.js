@@ -38,6 +38,7 @@ const {
   grade_exercise_json,
   grade_lesson_answer_json,
   aggregate_lesson_completion_json,
+  select_replacement_exercise_json,
   normalize_code_output_json,
   achievement_stats_json,
   filter_achievements_json,
@@ -357,6 +358,10 @@ export function gradeLessonAnswer(input) {
 
 export function aggregateLessonCompletion(input) {
   return callJson(aggregate_lesson_completion_json, input);
+}
+
+export function selectReplacementExercise(input) {
+  return callJson(select_replacement_exercise_json, input);
 }
 
 export function normalizeCodeOutput(value) {
