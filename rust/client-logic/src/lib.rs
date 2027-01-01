@@ -5091,7 +5091,8 @@ mod skip_log_tests {
 }
 
 pub fn mark_lessons_done(input: &Value) -> Value {
-    let mut progress = state_object(input, "pl");
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let mut progress = state_object(state, "pl");
     let lessons = input
         .get("lessonIds")
         .and_then(Value::as_array)
