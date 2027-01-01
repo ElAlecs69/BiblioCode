@@ -8,7 +8,7 @@ import {drawHero,drawEnemy,drawTrophy,drawShot,bang,enemyBox,shadow} from './spr
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
-import {advanceBossHero,renderGameControls} from '../wasm/client-logic.js';
+import {advanceBossAi,advanceBossHero,renderGameControls} from '../wasm/client-logic.js';
 
 const BOSS_HURTS_HERO=true;   // los golpes del jefe quitan una vida (además de empujar y aturdir)
 const DMG={melee:7,ranged:4,bonus:5};
@@ -79,23 +79,15 @@ export function mountBoss(root,ctl){
   function win(){mode='win';won=t;hero.pose='win';trophy=null;ui.hint('');sfx.win();confetti();fx.burst(hero.x,hero.y-30,40,['#ffc800','#fff3a0','#58cc02','#1cb0f6','#ff4b4b'],70,70);tm.at(2.1,()=>ctl.win())}
 
   function bossAI(dt){
-    const bx=bossBox();
-    boss.flash=Math.max(0,boss.flash-dt);boss.lunge=Math.max(0,boss.lunge-dt*40);
-    if(boss.st==='move'){
-      const tx=clamp(hero.x+70,40,XMAX-bb.w/2+6),ty=clamp(hero.y,TOP+6,BOT-2);
-      boss.x+=Math.sign(tx-boss.x)*Math.min(Math.abs(tx-boss.x),26*dt);boss.y+=Math.sign(ty-boss.y)*Math.min(Math.abs(ty-boss.y),22*dt);boss.dir=hero.x<boss.x?-1:1;
-      if(t>=boss.until){const far=Math.abs(hero.x-boss.x)>58;boss.st=(far||Math.random()<.45)?'aim':'tele';boss.until=t+(boss.st==='aim'?.8:.75);
-        boss.tx=hero.x;boss.ty=hero.y}}
-    else if(boss.st==='aim'){if(t>=boss.until){boss.st='shoot';boss.k=0;boss.until=t+.18}}
-    else if(boss.st==='shoot'){if(t>=boss.until){{const d=hero.x<boss.x?-1:1,sx=boss.x+d*bb.w/2,sy=boss.y-bb.h*.4,tt=Math.max(.25,Math.abs(hero.x-sx)/86);boss.shots.push({x:sx,y:sy,vx:d*86,vy:((hero.y-11)-sy)/tt})}boss.until=t+.28;if(++boss.k>=3){boss.st='rest';boss.until=t+.9}}}
-    else if(boss.st==='tele'){if(t>=boss.until){boss.st='dash';boss.until=t+.5}}
-    else if(boss.st==='dash'){boss.x+=Math.sign(boss.tx-boss.x)*Math.min(Math.abs(boss.tx-boss.x),150*dt);boss.y+=Math.sign(boss.ty-boss.y)*Math.min(Math.abs(boss.ty-boss.y),90*dt);
-      if(t>=boss.until){boss.st='rest';boss.until=t+.9}
-      if(Math.abs(hero.x-boss.x)<bb.w/2+9&&Math.abs(hero.y-boss.y)<15&&hero.jz<7)stun(hero.x<boss.x?-1:1)}
-    else if(boss.st==='rest'){if(t>=boss.until){boss.st='move';boss.until=t+1.3+Math.random()*.9}}
-    boss.x=clamp(boss.x,40,XMAX);boss.y=clamp(boss.y,TOP+6,BOT);
-    boss.shots=boss.shots.filter(s=>{s.x+=s.vx*dt;s.y+=s.vy*dt;
-      if(hero.inv<=0&&Math.abs(s.x-hero.x)<6&&Math.abs(s.y-(hero.y-11))<10&&hero.jz<7){stun(Math.sign(s.vx)||-1);return false}return s.x>-6&&s.x<W+6});
+    const far=Math.abs(hero.x-boss.x)>58;
+    const randomAim=boss.st==='move'&&t>=boss.until&&!far?Math.random():0.5;
+    const randomRest=boss.st==='rest'&&t>=boss.until?Math.random():0.5;
+    const result=advanceBossAi({
+      boss,hero,dt,t,bossWidth:bb.w,bossHeight:bb.h,arenaWidth:W,xMax:XMAX,
+      top:TOP,bottom:BOT,randomAim,randomRest
+    });
+    Object.assign(boss,result.boss);
+    if(result.stunDir!==null&&result.stunDir!==undefined)stun(result.stunDir);
   }
   function stun(d){if(hero.inv>0||mode!=='fight')return;hero.inv=1.1;hero.kx=d*-1*26;hero.flash=.6;setPose('hit',.5);red=.35;ui.shake();fx.burst(hero.x,hero.y-12,10,['#ff4b4b','#fff'],45,35);tone(150,0,.15,'sawtooth',.1);
     if(BOSS_HURTS_HERO){const r=ctl.hurt();if(r!=null){ui.lives(r);floatText('−1 ❤️',ui.cv);if(!r){mode='dead';pn.hide();tm.at(.7,()=>ctl.dead())}}}}

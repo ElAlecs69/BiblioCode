@@ -5438,6 +5438,226 @@ pub fn game_fx_step(input: &Value) -> Value {
 
 
 
+
+
+/// IA determinista por entrada del jefe: movimiento, fases de ataque y proyectiles.
+/// Los únicos valores aleatorios se reciben desde el adaptador para no usar RNG del navegador aquí.
+pub fn advance_boss_ai(input: &Value) -> Value {
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let hero_x = field_number(&hero, "x");
+    let hero_y = field_number(&hero, "y");
+    let hero_jump = field_number(&hero, "jz");
+    let mut hero_inv = field_number(&hero, "inv");
+    let width = field_number(input, "bossWidth");
+    let height = field_number(input, "bossHeight");
+    let arena_width = input.get("arenaWidth").map(|v| number(Some(v))).unwrap_or(192.0);
+    let x_max = input.get("xMax").map(|v| number(Some(v))).unwrap_or(arena_width - 12.0);
+    let top = field_number(input, "top");
+    let bottom = field_number(input, "bottom");
+    let random_aim = field_number(input, "randomAim");
+    let random_rest = field_number(input, "randomRest");
+
+    let mut x = field_number(&boss, "x");
+    let mut y = field_number(&boss, "y");
+    let mut state = boss.get("st").and_then(Value::as_str).unwrap_or("move").to_owned();
+    let mut until = field_number(&boss, "until");
+    let mut target_x = field_number(&boss, "tx");
+    let mut target_y = field_number(&boss, "ty");
+    let mut dir = field_number(&boss, "dir");
+    let mut flash = js_max(0.0, field_number(&boss, "flash") - dt);
+    let mut lunge = js_max(0.0, field_number(&boss, "lunge") - dt * 40.0);
+    let mut shots = boss.get("shots").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut shot_count = boss.get("k").and_then(Value::as_i64).unwrap_or(0);
+    let mut stun_dir: Option<f64> = None;
+
+    if state == "move" {
+        let tx = clamp(hero_x + 70.0, 40.0, x_max - width / 2.0 + 6.0);
+        let ty = clamp(hero_y, top + 6.0, bottom - 2.0);
+        let dx = tx - x;
+        let dy = ty - y;
+        x += dx.signum() * js_min(dx.abs(), 26.0 * dt);
+        y += dy.signum() * js_min(dy.abs(), 22.0 * dt);
+        dir = if hero_x < x { -1.0 } else { 1.0 };
+        if time >= until {
+            let far = (hero_x - x).abs() > 58.0;
+            state = if far || random_aim < 0.45 { "aim" } else { "tele" }.to_owned();
+            until = time + if state == "aim" { 0.8 } else { 0.75 };
+            target_x = hero_x;
+            target_y = hero_y;
+        }
+    } else if state == "aim" {
+        if time >= until {
+            state = "shoot".to_owned();
+            shot_count = 0;
+            until = time + 0.18;
+        }
+    } else if state == "shoot" {
+        if time >= until {
+            let shot_dir = if hero_x < x { -1.0 } else { 1.0 };
+            let sx = x + shot_dir * width / 2.0;
+            let sy = y - height * 0.4;
+            let travel = js_max(0.25, (hero_x - sx).abs() / 86.0);
+            shots.push(json!({
+                "x":sx,"y":sy,"vx":shot_dir * 86.0,
+                "vy":((hero_y - 11.0) - sy) / travel
+            }));
+            until = time + 0.28;
+            shot_count += 1;
+            if shot_count >= 3 {
+                state = "rest".to_owned();
+                until = time + 0.9;
+            }
+        }
+    } else if state == "tele" {
+        if time >= until {
+            state = "dash".to_owned();
+            until = time + 0.5;
+        }
+    } else if state == "dash" {
+        let dx = target_x - x;
+        let dy = target_y - y;
+        x += dx.signum() * js_min(dx.abs(), 150.0 * dt);
+        y += dy.signum() * js_min(dy.abs(), 90.0 * dt);
+        if time >= until {
+            state = "rest".to_owned();
+            until = time + 0.9;
+        }
+        if (hero_x - x).abs() < width / 2.0 + 9.0
+            && (hero_y - y).abs() < 15.0
+            && hero_jump < 7.0
+        {
+            stun_dir = Some(if hero_x < x { -1.0 } else { 1.0 });
+            hero_inv = 1.1;
+        }
+    } else if state == "rest" {
+        if time >= until {
+            state = "move".to_owned();
+            until = time + 1.3 + random_rest * 0.9;
+        }
+    }
+
+    x = clamp(x, 40.0, x_max);
+    y = clamp(y, top + 6.0, bottom);
+
+    let mut remaining_shots = Vec::with_capacity(shots.len());
+    for mut shot in shots {
+        let sx = field_number(&shot, "x") + field_number(&shot, "vx") * dt;
+        let sy = field_number(&shot, "y") + field_number(&shot, "vy") * dt;
+        if let Some(object) = shot.as_object_mut() {
+            object.insert("x".to_owned(), json!(sx));
+            object.insert("y".to_owned(), json!(sy));
+        }
+        if hero_inv <= 0.0
+            && (sx - hero_x).abs() < 6.0
+            && (sy - (hero_y - 11.0)).abs() < 10.0
+            && hero_jump < 7.0
+        {
+            stun_dir = Some(if field_number(&shot, "vx").signum() == 0.0 {
+                -1.0
+            } else {
+                field_number(&shot, "vx").signum()
+            });
+            hero_inv = 1.1;
+            continue;
+        }
+        if sx > -6.0 && sx < arena_width + 6.0 {
+            remaining_shots.push(shot);
+        }
+    }
+
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("x".to_owned(), json!(x));
+        object.insert("y".to_owned(), json!(y));
+        object.insert("st".to_owned(), json!(state));
+        object.insert("until".to_owned(), json!(until));
+        object.insert("tx".to_owned(), json!(target_x));
+        object.insert("ty".to_owned(), json!(target_y));
+        object.insert("dir".to_owned(), json!(dir));
+        object.insert("flash".to_owned(), json!(flash));
+        object.insert("lunge".to_owned(), json!(lunge));
+        object.insert("shots".to_owned(), json!(remaining_shots));
+        object.insert("k".to_owned(), json!(shot_count));
+    }
+
+    json!({"boss":boss,"stunDir":stun_dir})
+}
+
+#[cfg(test)]
+mod boss_ai_tests {
+    use super::advance_boss_ai;
+    use serde_json::json;
+
+    fn boss(state: &str) -> serde_json::Value {
+        json!({"x":200.0,"y":80.0,"st":state,"until":2.0,"dir":-1.0,
+            "flash":0.2,"lunge":1.0,"shots":[],"k":0,"tx":100.0,"ty":80.0})
+    }
+
+    fn hero(x: f64, y: f64) -> serde_json::Value {
+        json!({"x":x,"y":y,"jz":0.0,"inv":0.0})
+    }
+
+    fn arena(boss_state: serde_json::Value, hero_state: serde_json::Value) -> serde_json::Value {
+        json!({
+            "boss":boss_state,"hero":hero_state,"dt":0.1,"t":1.0,
+            "bossWidth":40.0,"bossHeight":30.0,"arenaWidth":192.0,"xMax":180.0,
+            "top":64.0,"bottom":102.0,"randomAim":0.2,"randomRest":0.5
+        })
+    }
+
+    #[test]
+    fn moves_and_faces_the_hero_during_the_move_phase() {
+        let result = advance_boss_ai(&arena(boss("move"), hero(100.0, 90.0)));
+        assert!((result["boss"]["x"].as_f64().unwrap() - 197.4).abs() < 1e-9);
+        assert!((result["boss"]["y"].as_f64().unwrap() - 82.2).abs() < 1e-9);
+        assert_eq!(result["boss"]["dir"].as_f64(), Some(-1.0));
+        assert!((result["boss"]["flash"].as_f64().unwrap() - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn changes_move_phase_to_aim_or_telegraph_and_preserves_target() {
+        let mut input = arena(boss("move"), hero(150.0, 88.0));
+        input["boss"]["x"] = json!(190.0);
+        input["boss"]["until"] = json!(0.5);
+        let result = advance_boss_ai(&input);
+        assert_eq!(result["boss"]["st"], "aim");
+        assert_eq!(result["boss"]["tx"].as_f64(), Some(150.0));
+        assert_eq!(result["boss"]["ty"].as_f64(), Some(88.0));
+        assert!((result["boss"]["until"].as_f64().unwrap() - 1.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn emits_three_projectiles_over_the_shoot_phase() {
+        let mut input = arena(boss("shoot"), hero(100.0, 80.0));
+        input["boss"]["until"] = json!(0.5);
+        input["boss"]["k"] = json!(2);
+        let result = advance_boss_ai(&input);
+        assert_eq!(result["boss"]["st"], "rest");
+        assert_eq!(result["boss"]["shots"].as_array().unwrap().len(), 1);
+        assert_eq!(result["boss"]["k"].as_i64(), Some(3));
+        assert!((result["boss"]["shots"][0]["vx"].as_f64().unwrap() + 86.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn detects_dash_and_projectile_hits_without_mutating_the_browser_state() {
+        let mut dash = arena(boss("dash"), hero(200.0, 80.0));
+        dash["boss"]["x"] = json!(200.0);
+        dash["boss"]["tx"] = json!(200.0);
+        dash["boss"]["until"] = json!(3.0);
+        let dash_hit = advance_boss_ai(&dash);
+        assert_eq!(dash_hit["stunDir"].as_f64(), Some(1.0));
+
+        let mut projectile = arena(boss("rest"), hero(80.0, 80.0));
+        projectile["boss"]["shots"] = json!([{"x":80.0,"y":69.0,"vx":0.0,"vy":0.0}]);
+        let shot_hit = advance_boss_ai(&projectile);
+        assert_eq!(shot_hit["stunDir"].as_f64(), Some(-1.0));
+        assert_eq!(shot_hit["boss"]["shots"].as_array().unwrap().len(), 0);
+    }
+}
+
+
 /// Avanza la física del héroe en la arena del jefe. La entrada del usuario se
 /// muestrea en JavaScript; el estado, movimiento, colisiones y salto se calculan aquí.
 pub fn advance_boss_hero(input: &Value) -> Value {
@@ -13832,6 +14052,13 @@ pub unsafe extern "C" fn advance_run_state_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn advance_boss_hero_json(pointer: u32, length: u32) -> u64 {
     output_json(&advance_boss_hero(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_ai_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_ai(&input_json(pointer, length)))
 }
 
 #[no_mangle]

@@ -174,6 +174,7 @@ const {
   game_fx_step_json,
   advance_run_state_json,
   advance_boss_hero_json,
+  advance_boss_ai_json,
   person_sprite_json,
   sky_gradient_json,
   sprite_enemy_box_json,
@@ -1016,6 +1017,10 @@ export function advanceRunState(input) {
 
 export function advanceBossHero(input) {
   return callJson(advance_boss_hero_json, input);
+}
+
+export function advanceBossAi(input) {
+  return callJson(advance_boss_ai_json, input);
 }
 
 export function personSprite(input) {

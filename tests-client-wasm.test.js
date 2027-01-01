@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossHero,advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossHero,advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1219,4 +1219,53 @@ test('Rust advances boss hero movement, collisions, knockback and jump physics',
   });
   assert.ok(collision.hero.x>276);
   assert.ok(Math.abs(collision.hero.kx-1)<1e-9);
+});
+
+test('Rust runs the boss AI phases and projectile collision rules',()=>{
+  const boss=state=>({
+    x:200,y:80,st:state,until:2,dir:-1,flash:.2,lunge:1,
+    shots:[],k:0,tx:100,ty:80
+  });
+  const hero=(x,y)=>({x,y,jz:0,inv:0});
+  const moving=advanceBossAi({
+    boss:boss('move'),hero:hero(100,90),dt:.1,t:1,
+    bossWidth:40,bossHeight:30,arenaWidth:192,xMax:180,
+    top:64,bottom:102,randomAim:.2,randomRest:.5
+  });
+  assert.ok(Math.abs(moving.boss.x-197.4)<1e-9);
+  assert.ok(Math.abs(moving.boss.y-82.2)<1e-9);
+  assert.equal(moving.boss.dir,-1);
+
+  const aimingBoss=boss('move');
+  aimingBoss.x=190;aimingBoss.until=.5;
+  const aiming=advanceBossAi({
+    boss:aimingBoss,hero:hero(150,88),dt:.1,t:1,
+    bossWidth:40,bossHeight:30,arenaWidth:192,xMax:180,
+    top:64,bottom:102,randomAim:.2,randomRest:.5
+  });
+  assert.equal(aiming.boss.st,'aim');
+  assert.equal(aiming.boss.tx,150);
+  assert.equal(aiming.boss.ty,88);
+
+  const shootingBoss=boss('shoot');
+  shootingBoss.until=.5;shootingBoss.k=2;
+  const shooting=advanceBossAi({
+    boss:shootingBoss,hero:hero(100,80),dt:.1,t:1,
+    bossWidth:40,bossHeight:30,arenaWidth:192,xMax:180,
+    top:64,bottom:102,randomAim:.2,randomRest:.5
+  });
+  assert.equal(shooting.boss.st,'rest');
+  assert.equal(shooting.boss.shots.length,1);
+  assert.equal(shooting.boss.k,3);
+  assert.equal(shooting.boss.shots[0].vx,-86);
+
+  const attackingBoss=boss('rest');
+  attackingBoss.shots=[{x:80,y:69,vx:0,vy:0}];
+  const attacked=advanceBossAi({
+    boss:attackingBoss,hero:hero(80,80),dt:.1,t:1,
+    bossWidth:40,bossHeight:30,arenaWidth:192,xMax:180,
+    top:64,bottom:102,randomAim:.2,randomRest:.5
+  });
+  assert.equal(attacked.stunDir,-1);
+  assert.equal(attacked.boss.shots.length,0);
 });
