@@ -8969,6 +8969,164 @@ pub fn rank_exercises(input: &Value) -> Value {
     Value::Array(candidates)
 }
 
+fn preference_defaults(input: &Value) -> Value {
+    let lang = input
+        .get("defaultLanguage")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("es");
+    let translation_url = input
+        .get("defaultTranslationUrl")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    json!({
+        "sfx": 1,
+        "music": 1,
+        "anim": 1,
+        "msg": 1,
+        "ai": 1,
+        "theme": "auto",
+        "url": "",
+        "model": "",
+        "key": "",
+        "lang": lang,
+        "translationUrl": translation_url
+    })
+}
+
+fn normalize_preferences(input: &Value) -> Value {
+    let defaults = preference_defaults(input);
+    let mut output = defaults.as_object().cloned().unwrap_or_default();
+
+    let Some(saved) = input.get("saved").and_then(Value::as_object) else {
+        return Value::Object(output);
+    };
+
+    for (key, value) in saved {
+        match key.as_str() {
+            "sfx" | "music" | "anim" | "msg" | "ai" => {
+                let normalized = match value {
+                    Value::Bool(flag) => Some(json!(u8::from(*flag))),
+                    Value::Number(number)
+                        if number.as_f64().is_some_and(|number| number == 0.0 || number == 1.0) =>
+                    {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(normalized) = normalized {
+                    output.insert(key.clone(), normalized);
+                }
+            }
+            "theme" | "url" | "model" | "key" | "lang" | "translationUrl" => {
+                let max_bytes = match key.as_str() {
+                    "key" => 4096,
+                    "url" | "translationUrl" => 2048,
+                    "lang" => 64,
+                    "theme" => 80,
+                    _ => 128,
+                };
+                if let Some(text) = value.as_str().filter(|text| text.len() <= max_bytes) {
+                    output.insert(key.clone(), json!(text));
+                }
+            }
+            // Preserve forward-compatible preferences written by newer clients.
+            _ => {
+                output.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    Value::Object(output)
+}
+
+fn merge_preferences(input: &Value) -> Value {
+    let mut merged = input
+        .get("current")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    if let Some(patch) = input.get("patch").and_then(Value::as_object) {
+        for (key, value) in patch {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+
+    normalize_preferences(&json!({
+        "saved": Value::Object(merged),
+        "defaultLanguage": input.get("defaultLanguage").and_then(Value::as_str).unwrap_or("es"),
+        "defaultTranslationUrl": input.get("defaultTranslationUrl").and_then(Value::as_str).unwrap_or("")
+    }))
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::{merge_preferences, normalize_preferences};
+    use serde_json::json;
+
+    #[test]
+    fn defaults_match_existing_client_preferences() {
+        let value = normalize_preferences(&json!({
+            "defaultLanguage": "es-MX",
+            "defaultTranslationUrl": "/api/translation"
+        }));
+        assert_eq!(value["sfx"], 1);
+        assert_eq!(value["music"], 1);
+        assert_eq!(value["anim"], 1);
+        assert_eq!(value["msg"], 1);
+        assert_eq!(value["ai"], 1);
+        assert_eq!(value["theme"], "auto");
+        assert_eq!(value["lang"], "es-MX");
+        assert_eq!(value["translationUrl"], "/api/translation");
+    }
+
+    #[test]
+    fn saved_values_override_defaults_and_invalid_values_fall_back() {
+        let value = normalize_preferences(&json!({
+            "saved": {
+                "sfx": 0,
+                "music": false,
+                "anim": 2,
+                "theme": "dark",
+                "lang": "fr",
+                "key": "secret"
+            },
+            "defaultLanguage": "es"
+        }));
+        assert_eq!(value["sfx"], 0);
+        assert_eq!(value["music"], 0);
+        assert_eq!(value["anim"], 1);
+        assert_eq!(value["theme"], "dark");
+        assert_eq!(value["lang"], "fr");
+        assert_eq!(value["key"], "secret");
+    }
+
+    #[test]
+    fn patch_updates_only_requested_preferences() {
+        let value = merge_preferences(&json!({
+            "current": {"sfx": 1, "music": 0, "theme": "auto", "lang": "es"},
+            "patch": {"sfx": false, "theme": "dark"},
+            "defaultLanguage": "es"
+        }));
+        assert_eq!(value["sfx"], 0);
+        assert_eq!(value["music"], 0);
+        assert_eq!(value["theme"], "dark");
+        assert_eq!(value["lang"], "es");
+    }
+
+    #[test]
+    fn overlong_values_are_ignored() {
+        let value = normalize_preferences(&json!({
+            "saved": {"theme": "x".repeat(100), "key": "k".repeat(5000)},
+            "defaultLanguage": "es"
+        }));
+        assert_eq!(value["theme"], "auto");
+        assert_eq!(value["key"], "");
+    }
+}
+
 unsafe fn input_json(pointer: u32, length: u32) -> Value {
     let input = std::slice::from_raw_parts(pointer as *const u8, length as usize);
     let input = std::str::from_utf8(input).expect("client passed invalid UTF-8");
@@ -8988,6 +9146,20 @@ fn output_json(value: &Value) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
     output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn normalize_preferences_json(pointer: u32, length: u32) -> u64 {
+    output_json(&normalize_preferences(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn merge_preferences_json(pointer: u32, length: u32) -> u64 {
+    output_json(&merge_preferences(&input_json(pointer, length)))
 }
 
 #[no_mangle]
