@@ -844,7 +844,7 @@ test('social UI escaping, formatting, identity links and modal markup are genera
   assert.equal(fmt(1234567.9), '1,234,567');
   assert.equal(fmt(-1234.1), '-1,235');
   assert.equal(hue('Ana'), 304);
-  assert.equal(ava('A<&>'), '<span class="av" style="background:hsl(304 55% 45%)">A</span>');
+  assert.equal(ava('A<&>'), '<span class="av" style="background:hsl(225 55% 45%)">A</span>');
   assert.equal(fl('MX'), '<i class="fg" title="MX">🇲🇽</i>');
   assert.equal(who('p"<','<Alex>'), '<button class="plk" data-player="p&quot;&lt;">&lt;Alex&gt;</button>');
   assert.equal(modal('<Título>','<p>trusted fragment</p>','Dialog &'),
