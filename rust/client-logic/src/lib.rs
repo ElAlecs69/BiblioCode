@@ -8669,6 +8669,69 @@ pub fn track_progress(input: &Value) -> Value {
             let key = input.get("key").map(js_property_key).unwrap_or_default();
             increment_progress_counter(&mut state, "c", &key, &json!(1));
         }
+        "lesson_counters" => {
+            let practice = input.get("practice").is_some_and(truthy);
+            increment_both(&mut state, "les", &json!(1));
+            if practice {
+                increment_both(&mut state, "prac", &json!(1));
+                if input.get("hpBefore").is_some_and(|value| number(Some(value)) < 5.0) {
+                    increment_progress_counter(&mut state, "c", "refill", &json!(1));
+                }
+                if !input.get("hpBefore").is_some_and(truthy) {
+                    increment_progress_counter(&mut state, "c", "revive", &json!(1));
+                }
+            } else {
+                increment_progress_counter(&mut state, "c", "path", &json!(1));
+            }
+
+            if input.get("perfect").is_some_and(truthy) {
+                increment_both(&mut state, "perf", &json!(1));
+                let previous = state
+                    .get("c")
+                    .and_then(|counters| counters.get("ps"))
+                    .filter(|value| truthy(value))
+                    .cloned()
+                    .unwrap_or_else(|| json!(0));
+                let streak = js_add(&previous, &json!(1));
+                state.entry("c".to_owned())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .expect("progress counters must be an object")
+                    .insert("ps".to_owned(), streak.clone());
+                raise_progress_peak(&mut state, "c", "bps", number(Some(&streak)));
+
+                if input.get("ms").is_some_and(|value| number(Some(value)) < 30_000.0) {
+                    increment_progress_counter(&mut state, "c", "sprint", &json!(1));
+                }
+            } else {
+                state.entry("c".to_owned())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .expect("progress counters must be an object")
+                    .insert("ps".to_owned(), json!(0));
+            }
+
+            if input.get("flash").is_some_and(truthy) {
+                increment_progress_counter(&mut state, "c", "flash", &json!(1));
+            }
+            if !practice && input.get("hp").and_then(Value::as_f64).is_some_and(|hp| hp == 1.0) {
+                increment_progress_counter(&mut state, "c", "thread", &json!(1));
+            }
+            if input.get("muted").is_some_and(truthy) {
+                increment_progress_counter(&mut state, "c", "muted", &json!(1));
+            }
+            if let Some(bonus) = input.get("bonus").filter(|value| truthy(value)) {
+                increment_both(&mut state, "bonus", bonus);
+            }
+
+            let hour = input.get("hour").map(|value| number(Some(value))).unwrap_or(f64::NAN);
+            if (4.0..7.0).contains(&hour) {
+                increment_progress_counter(&mut state, "c", "dawn", &json!(1));
+            }
+            if hour >= 23.0 || hour < 4.0 {
+                increment_progress_counter(&mut state, "c", "night", &json!(1));
+            }
+        }
         "claimed" | "sync" => {}
         _ => return json!({"error":"unknown_action"}),
     }
@@ -11171,6 +11234,53 @@ mod tests {
         assert_eq!(output["ach"]["gem-10"], 1234);
         assert_eq!(output["g"], 10.0);
         assert_eq!(output["gem"], 15.0);
+    }
+
+    #[test]
+    fn records_lesson_counters_and_gamification_in_rust() {
+        let lesson = track_progress(&json!({
+            "action":"lesson_counters",
+            "practice":true,
+            "hpBefore":0,
+            "perfect":true,
+            "ms":12000,
+            "flash":true,
+            "hp":1,
+            "muted":true,
+            "bonus":3,
+            "hour":5,
+            "state":{"c":{"ps":2},"dc":{}}
+        }));
+        assert_eq!(lesson["state"]["c"]["les"], 1.0);
+        assert_eq!(lesson["state"]["dc"]["les"], 1.0);
+        assert_eq!(lesson["state"]["c"]["prac"], 1.0);
+        assert_eq!(lesson["state"]["dc"]["prac"], 1.0);
+        assert_eq!(lesson["state"]["c"]["refill"], 1.0);
+        assert_eq!(lesson["state"]["c"]["revive"], 1.0);
+        assert_eq!(lesson["state"]["c"]["perf"], 1.0);
+        assert_eq!(lesson["state"]["dc"]["perf"], 1.0);
+        assert_eq!(lesson["state"]["c"]["ps"], 3.0);
+        assert_eq!(lesson["state"]["c"]["bps"], 3.0);
+        assert_eq!(lesson["state"]["c"]["sprint"], 1.0);
+        assert_eq!(lesson["state"]["c"]["flash"], 1.0);
+        assert_eq!(lesson["state"]["c"]["muted"], 1.0);
+        assert_eq!(lesson["state"]["c"]["bonus"], 3.0);
+        assert_eq!(lesson["state"]["dc"]["bonus"], 3.0);
+        assert_eq!(lesson["state"]["c"]["dawn"], 1.0);
+
+        let later = track_progress(&json!({
+            "action":"lesson_counters",
+            "practice":false,
+            "perfect":false,
+            "hp":1,
+            "hour":23,
+            "state":lesson["state"]
+        }));
+        assert_eq!(later["state"]["c"]["path"], 1.0);
+        assert_eq!(later["state"]["c"]["ps"], 0);
+        assert_eq!(later["state"]["c"]["thread"], 1.0);
+        assert_eq!(later["state"]["c"]["night"], 1.0);
+        assert_eq!(later["state"]["c"]["bps"], 3.0);
     }
 
     #[test]
