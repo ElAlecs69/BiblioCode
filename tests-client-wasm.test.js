@@ -6,7 +6,7 @@ import {mix,sm} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {clamp} from './src/game/kit.js';
 import {enemyBox,shade} from './src/game/sprites.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -531,4 +531,29 @@ test('league settlement merge keeps cycle XP, resets on new cycle and shows each
     state:{lg:3,cy:6,wk:25,lres:{cycle:5}},
     fresh:false
   });
+});
+
+test('skip-test completion marks new lessons and score in Rust/WASM exactly once',()=>{
+  const result=markLessonsDone({
+    state:{pl:{'lesson-1':1,'lesson-3':1}},
+    lessonIds:['lesson-1','lesson-2','lesson-2','lesson-3','lesson-4'],
+    score:50,
+    lessonScore:10
+  });
+  assert.equal(result.completed,2);
+  assert.deepEqual(result.pl,{
+    'lesson-1':1,'lesson-2':1,'lesson-3':1,'lesson-4':1
+  });
+  assert.equal(result.score,70);
+  assert.equal(result.before,1);
+  assert.equal(result.after,1);
+
+  const unchanged=markLessonsDone({
+    state:{pl:result.pl},
+    lessonIds:['lesson-1','lesson-2','lesson-3','lesson-4'],
+    score:70,
+    lessonScore:10
+  });
+  assert.equal(unchanged.completed,0);
+  assert.equal(unchanged.score,70);
 });
