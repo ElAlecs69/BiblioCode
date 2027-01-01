@@ -13,7 +13,7 @@ const defaults=()=>({
 });
 
 export const P=()=>normalizePreferences({
-  saved:st.pref,
+  saved:{...st.pref,lang:preferredLanguage(st.pref?.lang||preferredLanguage())},
   ...defaults()
 });
 
