@@ -8,7 +8,7 @@ import {drawHero,drawEnemy,drawTrophy,drawShot,bang,enemyBox,shadow} from './spr
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
-import {renderGameControls} from '../wasm/client-logic.js';
+import {advanceBossHero,renderGameControls} from '../wasm/client-logic.js';
 
 const BOSS_HURTS_HERO=true;   // los golpes del jefe quitan una vida (además de empujar y aturdir)
 const DMG={melee:7,ranged:4,bonus:5};
@@ -21,11 +21,10 @@ export function mountBoss(root,ctl){
   const bb=enemyBox(B.kind,B.k),TH=Array.from({length:n},(_,i)=>100-(i+1)*100/(n+1));   // 4 preguntas → 80, 60, 40, 20
   const boss={x:W-52,y:LANE-4,hp:100,st:'move',until:0,flash:0,dir:-1,q:0,shots:[],lunge:0,vx:0,vy:0,p:0};
   const hero={x:34,y:LANE,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,flash:0,atk:0,inv:0,kx:0,cd:0,hit:false,jz:0,jv:0};
-  let weapon='melee',mode='intro',t=0,red=0,trophy=null,won=0;
+  let weapon='melee',mode='intro',t=0,red=0,trophy=null,won=0,jumpRequested=false;
   const W_=()=>th.weapons[weapon];
   ui.lives(ctl.hp());ui.prog(0);ui.boss(B.name,1);
-  const act=a=>{if(a==='swap')setWeapon(weapon==='melee'?'ranged':'melee');else if(a==='w1')setWeapon('melee');else if(a==='w2')setWeapon('ranged');else if(a==='atk')attack();else if(a==='jump')jump()};
-  function jump(){if(hero.jz>0||mode==='win'||mode==='dying')return;hero.jv=92;hero.jz=.01;tone(380,0,.07,'triangle',.07)}
+  const act=a=>{if(a==='swap')setWeapon(weapon==='melee'?'ranged':'melee');else if(a==='w1')setWeapon('melee');else if(a==='w2')setWeapon('ranged');else if(a==='atk')attack();else if(a==='jump')jumpRequested=true}
   const inp=input(ui.root,{onAct:act});
   // Clic izquierdo del ratón = atacar (mantenerlo pulsado repite el ataque). Si el clic es sobre un edificio con ❗ se abre la curiosidad y no se ataca.
   let held=false;
@@ -102,19 +101,19 @@ export function mountBoss(root,ctl){
     if(BOSS_HURTS_HERO){const r=ctl.hurt();if(r!=null){ui.lives(r);floatText('−1 ❤️',ui.cv);if(!r){mode='dead';pn.hide();tm.at(.7,()=>ctl.dead())}}}}
 
   function update(dt){
-    tm.tick(t);fx.step(dt);if(hero.jz>0){hero.jv-=260*dt;hero.jz+=hero.jv*dt;if(hero.jz<=0){hero.jz=0;hero.jv=0}}
-    hero.flash=Math.max(0,hero.flash-dt);hero.inv=Math.max(0,hero.inv-dt);red=Math.max(0,red-dt*1.6);
-    if(hero.until&&t>=hero.until){hero.until=0;hero.pose='idle'}
-    if(hero.pose==='atk')hero.atk=clamp((t-hero.t0)/(weapon==='melee'?.3:.22),0,1);
-    const can=mode==='fight'||mode==='loot';
-    if(can){
-      const vx=inp.s.r-inp.s.l,vy=inp.s.d-inp.s.u,sp=(hero.pose==='atk'?36:54);
-      if(vx||vy){hero.x=clamp(hero.x+vx*sp*dt*(vy?.8:1),XMIN,XMAX);hero.y=clamp(hero.y+vy*sp*.7*dt*(vx?.8:1),TOP,BOT);if(vx)hero.dir=vx>0?1:-1;
-        hero.ft+=dt*9;hero.fr=Math.floor(hero.ft)%4;if(!hero.until)hero.pose='walk';if(ui.rst.querySelector('.rhint').textContent)ui.hint('')}
-      else if(!hero.until)hero.pose='idle';
-    }
-    if(mode==='fight'||mode==='ask'||mode==='special'){const bx=bossBox();if(Math.abs(hero.y-boss.y)<8&&hero.x>bx.x0-4&&hero.x<bx.x1+4)hero.x=clamp(hero.x<boss.x?bx.x0-4:bx.x1+4,XMIN,XMAX)}   // el jefe es sólido
-    if(hero.kx){const s=Math.sign(hero.kx)*Math.min(Math.abs(hero.kx),90*dt);hero.x=clamp(hero.x+s,XMIN,XMAX);hero.kx-=s}
+    tm.tick(t);fx.step(dt);
+    const physics=advanceBossHero({
+      hero,mode,weapon,dt,t,red,jump:jumpRequested,
+      left:inp.s.l,right:inp.s.r,up:inp.s.u,down:inp.s.d,
+      minX:XMIN,maxX:XMAX,top:TOP,bottom:BOT,
+      bossX:boss.x,bossY:boss.y,bossHalfWidth:bb.w/2
+    });
+    jumpRequested=false;
+    Object.assign(hero,physics.hero);
+    red=physics.red;
+    if(physics.jumped)tone(380,0,.07,'triangle',.07);
+    if(physics.landed)fx.burst(hero.x,hero.y-1,5,['#e8d9b0','#fff'],18,8);
+    if(physics.moved&&ui.rst.querySelector('.rhint').textContent)ui.hint('');
     // golpe cuerpo a cuerpo (en la parte media de la animación)
     if(held&&mode==='fight')attack();
     if(mode==='fight'&&weapon==='melee'&&hero.pose==='atk'&&!hero.hit&&hero.atk>.4){hero.hit=true;

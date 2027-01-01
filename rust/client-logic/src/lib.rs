@@ -5436,6 +5436,193 @@ pub fn game_fx_step(input: &Value) -> Value {
 }
 
 
+
+
+/// Avanza la física del héroe en la arena del jefe. La entrada del usuario se
+/// muestrea en JavaScript; el estado, movimiento, colisiones y salto se calculan aquí.
+pub fn advance_boss_hero(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("intro");
+    let weapon = input.get("weapon").and_then(Value::as_str).unwrap_or("melee");
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+
+    let min_x = input.get("minX").map(|v| number(Some(v))).unwrap_or(12.0);
+    let max_x = input.get("maxX").map(|v| number(Some(v))).unwrap_or(180.0);
+    let top = input.get("top").map(|v| number(Some(v))).unwrap_or(64.0);
+    let bottom = input.get("bottom").map(|v| number(Some(v))).unwrap_or(102.0);
+
+    let mut x = field_number(&hero, "x");
+    let mut y = field_number(&hero, "y");
+    let mut dir = field_number(&hero, "dir");
+    let mut ft = field_number(&hero, "ft");
+    let mut fr = field_number(&hero, "fr");
+    let mut pose = hero.get("pose").and_then(Value::as_str).unwrap_or("idle").to_owned();
+    let mut until = field_number(&hero, "until");
+    let t0 = field_number(&hero, "t0");
+    let mut flash = field_number(&hero, "flash");
+    let mut inv = field_number(&hero, "inv");
+    let mut atk = field_number(&hero, "atk");
+    let mut jz = field_number(&hero, "jz");
+    let mut jv = field_number(&hero, "jv");
+    let mut kx = field_number(&hero, "kx");
+    let mut red = field_number(input, "red");
+    let mut jumped = false;
+    let mut landed = false;
+    let mut moved = false;
+
+    if jz > 0.0 {
+        jv -= 260.0 * dt;
+        jz += jv * dt;
+        if jz <= 0.0 {
+            jz = 0.0;
+            jv = 0.0;
+            landed = true;
+        }
+    }
+    if input.get("jump").is_some_and(truthy)
+        && jz <= 0.0
+        && !matches!(mode, "win" | "dying" | "dead")
+    {
+        jv = 92.0;
+        jz = 0.01;
+        jumped = true;
+    }
+
+    flash = js_max(0.0, flash - dt);
+    inv = js_max(0.0, inv - dt);
+    red = js_max(0.0, red - dt * 1.6);
+    if until != 0.0 && time >= until {
+        until = 0.0;
+        pose = "idle".to_owned();
+    }
+    if pose == "atk" {
+        let duration = if weapon == "melee" { 0.3 } else { 0.22 };
+        atk = clamp((time - t0) / duration, 0.0, 1.0);
+    }
+
+    if matches!(mode, "fight" | "loot") {
+        let vx = field_number(input, "right") - field_number(input, "left");
+        let vy = field_number(input, "down") - field_number(input, "up");
+        let speed = if pose == "atk" { 36.0 } else { 54.0 };
+        if vx != 0.0 || vy != 0.0 {
+            x = clamp(x + vx * speed * dt * if vy != 0.0 { 0.8 } else { 1.0 }, min_x, max_x);
+            y = clamp(y + vy * speed * 0.7 * dt * if vx != 0.0 { 0.8 } else { 1.0 }, top, bottom);
+            if vx != 0.0 {
+                dir = if vx > 0.0 { 1.0 } else { -1.0 };
+            }
+            ft += dt * 9.0;
+            fr = ft.floor().rem_euclid(4.0);
+            if until == 0.0 {
+                pose = "walk".to_owned();
+            }
+            moved = true;
+        } else if until == 0.0 {
+            pose = "idle".to_owned();
+        }
+    }
+
+    // El jefe es sólido mientras el combate o su pregunta están activos.
+    if matches!(mode, "fight" | "ask" | "special") {
+        let boss_x = field_number(input, "bossX");
+        let boss_y = field_number(input, "bossY");
+        let half_width = field_number(input, "bossHalfWidth");
+        let x0 = boss_x - half_width;
+        let x1 = boss_x + half_width;
+        if (y - boss_y).abs() < 8.0 && x > x0 - 4.0 && x < x1 + 4.0 {
+            x = clamp(if x < boss_x { x0 - 4.0 } else { x1 + 4.0 }, min_x, max_x);
+        }
+    }
+
+    if kx != 0.0 {
+        let step = kx.signum() * js_min(kx.abs(), 90.0 * dt);
+        x = clamp(x + step, min_x, max_x);
+        kx -= step;
+    }
+
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("x".to_owned(), json!(x));
+        object.insert("y".to_owned(), json!(y));
+        object.insert("dir".to_owned(), json!(dir));
+        object.insert("ft".to_owned(), json!(ft));
+        object.insert("fr".to_owned(), json!(fr));
+        object.insert("pose".to_owned(), json!(pose));
+        object.insert("until".to_owned(), json!(until));
+        object.insert("flash".to_owned(), json!(flash));
+        object.insert("inv".to_owned(), json!(inv));
+        object.insert("atk".to_owned(), json!(atk));
+        object.insert("jz".to_owned(), json!(jz));
+        object.insert("jv".to_owned(), json!(jv));
+        object.insert("kx".to_owned(), json!(kx));
+    }
+
+    json!({"hero":hero,"red":red,"jumped":jumped,"landed":landed,"moved":moved})
+}
+
+#[cfg(test)]
+mod boss_hero_tests {
+    use super::advance_boss_hero;
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":34.0,"y":80.0,"dir":1.0,"fr":0,"ft":0.0,"pose":"idle",
+            "until":0.0,"t0":0.0,"flash":0.0,"inv":0.0,"atk":0.0,
+            "jz":0.0,"jv":0.0,"kx":0.0})
+    }
+
+    #[test]
+    fn moves_the_hero_and_updates_the_walk_animation() {
+        let result = advance_boss_hero(&json!({
+            "hero":hero(),"mode":"fight","weapon":"melee","dt":0.1,"t":0.1,
+            "left":0.0,"right":1.0,"up":0.0,"down":0.0,"red":0.0,
+            "minX":12.0,"maxX":180.0,"top":64.0,"bottom":102.0,
+            "bossX":300.0,"bossY":80.0,"bossHalfWidth":20.0
+        }));
+        assert!((result["hero"]["x"].as_f64().unwrap() - 39.4).abs() < 1e-9);
+        assert_eq!(result["hero"]["pose"], "walk");
+        assert_eq!(result["hero"]["dir"].as_f64(), Some(1.0));
+        assert!((result["hero"]["ft"].as_f64().unwrap() - 0.9).abs() < 1e-9);
+        assert_eq!(result["moved"], true);
+    }
+
+    #[test]
+    fn jumps_once_only_when_grounded_and_not_in_a_terminal_mode() {
+        let input = json!({
+            "hero":hero(),"mode":"fight","weapon":"melee","dt":0.0,"t":0.0,
+            "jump":true,"left":0.0,"right":0.0,"up":0.0,"down":0.0,"red":0.0
+        });
+        let jumped = advance_boss_hero(&input);
+        assert_eq!(jumped["jumped"], true);
+        assert!((jumped["hero"]["jz"].as_f64().unwrap() - 0.01).abs() < 1e-12);
+        assert_eq!(jumped["hero"]["jv"].as_f64(), Some(92.0));
+
+        let mut airborne = input.clone();
+        airborne["hero"]["jz"] = json!(2.0);
+        assert_eq!(advance_boss_hero(&airborne)["jumped"], false);
+
+        let mut dead = input;
+        dead["mode"] = json!("dying");
+        assert_eq!(advance_boss_hero(&dead)["jumped"], false);
+    }
+
+    #[test]
+    fn prevents_the_hero_from_crossing_the_boss_and_applies_knockback() {
+        let mut state = hero();
+        state["x"] = json!(290.0);
+        state["kx"] = json!(10.0);
+        let result = advance_boss_hero(&json!({
+            "hero":state,"mode":"ask","weapon":"melee","dt":0.1,"t":0.1,
+            "left":0.0,"right":0.0,"up":0.0,"down":0.0,"red":0.0,
+            "minX":12.0,"maxX":400.0,"top":64.0,"bottom":102.0,
+            "bossX":300.0,"bossY":80.0,"bossHalfWidth":20.0
+        }));
+        // Primero se resuelve la solidez del jefe y luego el empuje recibido.
+        assert!(result["hero"]["x"].as_f64().unwrap() > 276.0);
+        assert!((result["hero"]["kx"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+    }
+}
+
+
 pub fn advance_run_state(input: &Value) -> Value {
     let dt = field_number(input, "dt");
     let time = field_number(input, "t");
@@ -5658,7 +5845,7 @@ mod run_state_tests {
         assert_eq!(result["landed"],true);
         assert_eq!(result["hero"]["jz"],0.0);
         assert!((result["hero"]["flash"].as_f64().unwrap() - 0.2).abs() < 1e-9);
-        assert_eq!(result["red"],0.34);
+        assert!((result["red"].as_f64().unwrap() - 0.34).abs() < 1e-9);
         assert!(result["enemies"][0]["p"].as_f64().unwrap() > 0.34);
         assert!((result["enemies"][0]["lunge"].as_f64().unwrap() - 13.0).abs() < 1e-9);
     }
@@ -13638,6 +13825,13 @@ pub unsafe extern "C" fn game_fx_step_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn advance_run_state_json(pointer: u32, length: u32) -> u64 {
     output_json(&advance_run_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_hero_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_hero(&input_json(pointer, length)))
 }
 
 #[no_mangle]

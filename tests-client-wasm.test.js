@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossHero,advanceRunState,gameClamp,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1182,4 +1182,41 @@ test('Rust advances the adventure run state for movement, encounter, victory and
     left:0,right:0,moved:false,trophyX:490,width:192,stop:36,jump:true
   });
   assert.equal(ignored.jumped,false);
+});
+
+test('Rust advances boss hero movement, collisions, knockback and jump physics',()=>{
+  const hero=()=>({
+    x:34,y:80,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,
+    flash:0,inv:0,atk:0,jz:0,jv:0,kx:0
+  });
+  const moved=advanceBossHero({
+    hero:hero(),mode:'fight',weapon:'melee',dt:.1,t:.1,
+    left:0,right:1,up:0,down:0,red:0,
+    minX:12,maxX:180,top:64,bottom:102,
+    bossX:300,bossY:80,bossHalfWidth:20
+  });
+  assert.ok(Math.abs(moved.hero.x-39.4)<1e-9);
+  assert.equal(moved.hero.pose,'walk');
+  assert.equal(moved.moved,true);
+
+  const jumped=advanceBossHero({
+    hero:hero(),mode:'fight',weapon:'melee',dt:0,t:0,jump:true,
+    left:0,right:0,up:0,down:0,red:0,
+    minX:12,maxX:180,top:64,bottom:102,
+    bossX:300,bossY:80,bossHalfWidth:20
+  });
+  assert.equal(jumped.jumped,true);
+  assert.equal(jumped.hero.jv,92);
+  assert.equal(jumped.hero.jz,.01);
+
+  const collisionHero=hero();
+  collisionHero.x=290;collisionHero.kx=10;
+  const collision=advanceBossHero({
+    hero:collisionHero,mode:'ask',weapon:'melee',dt:.1,t:.1,
+    left:0,right:0,up:0,down:0,red:0,
+    minX:12,maxX:400,top:64,bottom:102,
+    bossX:300,bossY:80,bossHalfWidth:20
+  });
+  assert.ok(collision.hero.x>276);
+  assert.ok(Math.abs(collision.hero.kx-1)<1e-9);
 });
