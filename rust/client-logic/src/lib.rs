@@ -13081,7 +13081,7 @@ mod tests {
         assert_eq!(disc[0]["x"],5);
         assert_eq!(disc[0]["y"],3);
         assert_eq!(disc[1]["x"],3);
-        assert_eq!(disc[1]["w"],5);
+        assert_eq!(disc[1]["w"],5.0);
 
         let bands=pixel_draw(&json!({"action":"bands","width":10,"height":6,"colors":["a","b"]}));
         assert_eq!(bands,json!([
