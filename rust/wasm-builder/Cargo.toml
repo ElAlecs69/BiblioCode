@@ -1,0 +1,8 @@
+[package]
+name = "bibliocode-wasm-builder"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "bibliocode-wasm-builder"
+path = "src/main.rs"
