@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: rust-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust:
     runs-on: ubuntu-latest
@@ -52,14 +56,20 @@ jobs:
       - name: Commit the rebuilt WASM to the migration branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/migration/rust-runtime'
         run: |
+          git fetch origin "$GITHUB_REF_NAME"
+          REMOTE_SHA="$(git rev-parse "origin/$GITHUB_REF_NAME")"
+          if [ "$REMOTE_SHA" != "$GITHUB_SHA" ]; then
+            echo "La rama avanzó durante esta compilación; la ejecución más reciente generará los WASM."
+            exit 0
+          fi
           if git diff --quiet -- src/wasm/client_logic.wasm src/world/tiles.wasm; then
-            echo "El WASM versionado ya está actualizado."
+            echo "Los módulos WASM ya están actualizados."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/wasm/client_logic.wasm src/world/tiles.wasm
-          git commit -m "build(wasm): refresh Rust client binary"
+          git commit -m "build(wasm): refresh Rust client binaries"
           git push origin "HEAD:$GITHUB_REF_NAME"
 
       - name: Upload rebuilt client WASM
