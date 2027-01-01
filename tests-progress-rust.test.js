@@ -21,8 +21,8 @@ test('Rust records lesson-specific counters, streak rewards and time-of-day bonu
   try{
     Object.assign(st,{
       c:{ps:2},dc:{},cmb:0,la:0,seen:{},
-      hp:1,act:{},last:null,s:0,bs:0,wid:'week-test',cw:null,
-      wr:{},xt:0,wk:0
+      hp:1,act:{},last:new Date(Date.now()-31*864e5).toDateString(),s:0,bs:0,wid:'week-test',cw:null,cm:'2000-01',
+      wr:{},xt:120,wk:45
     });
     track.lesson({practice:true,hpBefore:0,perfect:true,ms:12000,flash:true,bonus:3});
 
@@ -40,6 +40,24 @@ test('Rust records lesson-specific counters, streak rewards and time-of-day bonu
     assert.equal(st.c.flash,1);
     assert.equal(st.c.bonus,3);
     assert.equal(st.dc.bonus,3);
+    assert.equal(st.c.back7,1);
+    assert.equal(st.c.back30,1);
+    assert.equal(st.c.days,1);
+    assert.equal(st.s,1);
+    assert.equal(st.bs,1);
+    assert.equal(st.last,new Date().toDateString());
+    assert.equal(st.c.wkc,1);
+    assert.equal(st.c.mo,1);
+    assert.equal(st.c.bd,120);
+    assert.equal(st.c.bw,45);
+    assert.equal(st.c.bl,1);
+
+    track.lesson({practice:false,hpBefore:5,perfect:false,ms:40000});
+    assert.equal(st.s,1);
+    assert.equal(st.c.days,1);
+    assert.equal(st.c.wkc,1);
+    assert.equal(st.c.mo,1);
+    assert.equal(st.c.bps,3);
   }finally{
     Object.assign(st,previous);
   }
