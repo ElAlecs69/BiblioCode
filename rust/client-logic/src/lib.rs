@@ -5729,10 +5729,12 @@ mod boss_combat_tests {
         assert_eq!(melee["attackStarted"], true);
         assert_eq!(melee["hero"]["pose"], "atk");
         assert!((melee["hero"]["cd"].as_f64().unwrap() - 1.45).abs() < 1e-9);
-        let ranged = advance_boss_combat(&input(hero(), boss(), "ranged"));
+        let mut ranged_input = input(hero(), boss(), "ranged");
+        ranged_input["boss"]["x"] = json!(170.0);
+        let ranged = advance_boss_combat(&ranged_input);
         assert_eq!(ranged["rangedFired"], true);
         assert_eq!(ranged["hero"]["shots"].as_array().unwrap().len(), 1);
-        assert!((ranged["hero"]["shots"][0]["x"].as_f64().unwrap() - 116.0).abs() < 1e-9);
+        assert!((ranged["hero"]["shots"][0]["x"].as_f64().unwrap() - 133.0).abs() < 1e-9);
     }
 
     #[test]
@@ -5881,10 +5883,11 @@ pub fn advance_boss_ai(input: &Value) -> Value {
             && (sy - (hero_y - 11.0)).abs() < 10.0
             && hero_jump < 7.0
         {
-            stun_dir = Some(if field_number(&shot, "vx").signum() == 0.0 {
+            let shot_velocity = field_number(&shot, "vx");
+            stun_dir = Some(if shot_velocity == 0.0 {
                 -1.0
             } else {
-                field_number(&shot, "vx").signum()
+                shot_velocity.signum()
             });
             hero_inv = 1.1;
             continue;
