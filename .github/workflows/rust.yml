@@ -10,7 +10,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   rust:
@@ -48,6 +48,19 @@ jobs:
 
       - name: Test browser adapters against the freshly built Rust WASM
         run: node --test tests-client-wasm.test.js tests-progress-rust.test.js
+
+      - name: Commit the rebuilt WASM to the migration branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/migration/rust-runtime'
+        run: |
+          if git diff --quiet -- src/wasm/client_logic.wasm; then
+            echo "El WASM versionado ya está actualizado."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/wasm/client_logic.wasm
+          git commit -m "build(wasm): refresh Rust client binary"
+          git push origin "HEAD:$GITHUB_REF_NAME"
 
       - name: Upload rebuilt client WASM
         uses: actions/upload-artifact@v4
