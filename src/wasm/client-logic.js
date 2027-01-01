@@ -507,9 +507,40 @@ function lessonCountersFallback(input) {
   return {state,result:null,changed:true};
 }
 
+function lessonCalendarFallback(input) {
+  const state={...(input.state||{})};
+  const counters={...(state.c||{})};
+  const inc=(key,amount=1)=>{counters[key]=(counters[key]||0)+amount};
+  const peak=(key,value)=>{counters[key]=Math.max(counters[key]||0,value||0)};
+  if(input.newDay){
+    const gap=Number(input.gapDays)||0;
+    if(gap>=7)inc('back7');
+    if(gap>=30)inc('back30');
+    state.s=(state.s||0)+1;
+    state.bs=Math.max(state.bs||0,state.s);
+    state.last=input.today;
+    inc('days');
+    if(input.weekend)inc('wknd');
+  }
+  if(state.cw!==input.weekId){
+    state.cw=input.weekId;
+    inc('wkc');
+  }
+  if(state.cm!==input.monthKey){
+    state.cm=input.monthKey;
+    inc('mo');
+  }
+  peak('bd',Number(input.xt)||0);
+  peak('bw',Number(input.wk)||0);
+  peak('bl',Number(input.dailyLessons)||0);
+  state.c=counters;
+  return {state,result:null,changed:true};
+}
+
 export function trackProgress(input) {
   const result=callJson(track_progress_json,input);
   if(result.error&&input.action==='lesson_counters')return lessonCountersFallback(input);
+  if(result.error&&input.action==='lesson_calendar')return lessonCalendarFallback(input);
   if(result.error)throw new Error(`Unknown Rust progress action: ${input.action}`);
   return result;
 }
