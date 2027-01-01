@@ -43,6 +43,9 @@ const {
   initialize_local_state_json,
   normalize_preferences_json,
   merge_preferences_json,
+  queue_xp_json,
+  prepare_xp_batch_json,
+  settle_xp_batch_json,
   coach_facts_json,
   local_study_plan_json,
   rollover_state_json,
@@ -376,6 +379,56 @@ export function mergePreferences(input={}) {
     ...input,
     saved:{...current,...patch}
   });
+}
+
+
+function queueXpFallback({queue={},amount=0}={}) {
+  const next={...queue};
+  if(Number.isFinite(Number(amount))&&Number(amount)>0){
+    next.pending=Math.max(0,Math.floor(Number(next.pending)||0))+Math.floor(Number(amount));
+  }
+  return next;
+}
+
+function prepareXpBatchFallback({queue={},max=600}={}) {
+  const next={...queue};
+  if(next.inflight&&typeof next.inflight==='object'){
+    return {queue:next,batch:next.inflight};
+  }
+  const pending=Math.max(0,Math.floor(Number(next.pending)||0));
+  if(!pending)return {queue:next,batch:null};
+  const limit=Number.isFinite(Number(max))&&Number(max)>=1?Math.floor(Number(max)):600;
+  const xp=Math.min(pending,limit);
+  const seq=Math.max(0,Math.floor(Number(next.seq)||0))+1;
+  const batch={seq,xp};
+  next.pending=pending-xp;
+  next.seq=seq;
+  next.inflight=batch;
+  return {queue:next,batch};
+}
+
+function settleXpBatchFallback({queue={},seq}={}) {
+  const next={...queue};
+  if(next.inflight&&Number(next.inflight.seq)===Number(seq))next.inflight=null;
+  return next;
+}
+
+export function queueXpState(input) {
+  return typeof queue_xp_json==='function'
+    ?callJson(queue_xp_json,input)
+    :queueXpFallback(input);
+}
+
+export function prepareXpBatch(input) {
+  return typeof prepare_xp_batch_json==='function'
+    ?callJson(prepare_xp_batch_json,input)
+    :prepareXpBatchFallback(input);
+}
+
+export function settleXpBatch(input) {
+  return typeof settle_xp_batch_json==='function'
+    ?callJson(settle_xp_batch_json,input)
+    :settleXpBatchFallback(input);
 }
 
 export function initializeLocalState(serialized, now) {
