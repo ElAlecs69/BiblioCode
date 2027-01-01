@@ -1,83 +1,66 @@
 # Migración progresiva de BiblioCode a Rust
 
-Esta rama introduce una migración ejecutable y conservadora. No elimina la aplicación
-JavaScript existente ni afirma que la interfaz ya esté reescrita: hacerlo antes de
-alcanzar paridad funcional dejaría partes de BiblioCode sin funcionar.
+La migración se mantiene por fases y en una rama separada para conservar una versión
+funcional mientras se alcanza paridad. No se deben borrar módulos del navegador hasta que
+su reemplazo Rust supere las pruebas de comportamiento.
 
-## Estado de esta entrega
+## Estado de esta rama
 
 | Área | Estado |
 | --- | --- |
-| API, cuentas, perfiles, clanes, ligas, duelos y traducción | Backend Rust existente; esta rama lo convierte en el arranque principal |
-| Servidor de API Node.js | Deja de ser el comando de inicio recomendado |
-| Proxy de ejecución Piston | Sustituido por \`bibliocode-runner\` en Rust |
-| Instalador de lenguajes Piston | Sustituido por el binario Rust \`install-languages\` |
-| Lógica cliente | Gran parte ya existe en \`rust/client-logic\` y se compila a WASM |
-| Interfaz y orquestación DOM | Sigue en \`src/**/*.js\`; requiere port por módulos y pruebas de paridad |
-| Pruebas históricas Node.js | Se conservan durante la transición |
+| API, cuentas, perfiles, clanes, ligas, duelos y traducción | Backend Rust existente; es el arranque predeterminado |
+| Ejecutor Piston e instalador de lenguajes | Migrados a Rust |
+| Compilación de lógica cliente WASM | Builder Cargo; ya no requiere un script Node para compilar |
+| Validación de Rust | GitHub Actions comprueba formato, compilación, pruebas y WASM |
+| Lógica de aprendizaje, evaluaciones, logros, XP, tienda y renderizadores | Implementada en gran parte en rust/client-logic |
+| Orquestación DOM, eventos, autenticación cliente y navegación | Aún hay módulos JS activos; migración pendiente |
+| Estilos, contenido, imágenes y SQL | Se conservan como recursos/datos, no requieren convertirse a Rust |
 
 ## Requisitos
 
 - Rust stable y Cargo.
-- PostgreSQL configurado con \`DATABASE_URL\`.
-- Docker y Docker Compose para el servicio Piston si se usa el editor de código.
-- Variables de entorno del proyecto en \`.env\`.
+- Destino WASM: rustup target add wasm32-unknown-unknown.
+- PostgreSQL configurado con DATABASE_URL.
+- Docker y Docker Compose para Piston si se usa el editor.
+- Variables del proyecto en .env.
 
-## Desarrollo
+## Comandos desde la raíz
 
-Desde la raíz del repositorio:
+Arrancar el backend principal:
 
-\`\`\`bash
-cargo check --workspace
-cargo test --workspace
-\`\`\`
+    cargo run --release
 
-Arrancar la API Rust:
+Verificar y probar todo el workspace:
 
-\`\`\`bash
-cargo run --release --manifest-path rust/server/Cargo.toml --bin bibliocode-server
-\`\`\`
+    cargo fmt --all -- --check
+    cargo check --workspace --all-targets
+    cargo test --workspace --all-targets
+    cargo check -p bibliocode-client-logic --target wasm32-unknown-unknown
 
-El backend Rust utiliza las migraciones conservadas en \`server/migrations\`. Ejecuta el
-servidor desde la raíz del repositorio para que las rutas relativas coincidan.
+Compilar y copiar el WASM que consume actualmente el frontend:
 
-Arrancar el ejecutor Piston:
+    cargo run --release -p bibliocode-wasm-builder
 
-\`\`\`bash
-docker compose -f runner/docker-compose.yml up -d
-cargo run --release --manifest-path rust/runner/Cargo.toml --bin bibliocode-runner
-\`\`\`
+Arrancar el ejecutor:
 
-Instalar los paquetes de lenguajes disponibles en Piston:
+    docker compose -f runner/docker-compose.yml up -d
+    cargo run --release -p bibliocode-runner --bin install-languages
+    cargo run --release -p bibliocode-runner --bin bibliocode-runner
 
-\`\`\`bash
-cargo run --release --manifest-path rust/runner/Cargo.toml --bin install-languages
-\`\`\`
+## Siguiente fase del navegador
 
-El proxy escucha solo en loopback (\`127.0.0.1:2001\`) por defecto. Se puede cambiar el
-puerto con \`RUNNER_ADDR\`, pero se rechazan direcciones que no sean loopback. La URL del
-servidor Piston se configura con \`PISTON_URL\`.
+El crate rust/client-logic contiene la lógica de dominio y muchos renderizadores, pero
+src/boot.js, src/main.js y los módulos de src/features siguen administrando eventos,
+APIs del navegador, navegación y flujos de pantalla.
 
-## Cambio de comando de inicio
+Orden de trabajo:
 
-\`npm start\` se redirige al servidor Axum que ya implementa la API. Los scripts de pruebas
-Node se mantienen temporalmente para verificar compatibilidad mientras se porta el frontend.
-La aplicación web sigue cargando \`src/boot.js\` y sus módulos; no se han borrado ni
-deshabilitado esos archivos.
+1. Sustituir el almacenamiento/estado y preferencias del cliente por un host Rust WASM.
+2. Pasar autenticación, peticiones HTTP y sincronización al cliente Rust.
+3. Migrar navegación, controladores de lecciones y eventos de pantallas.
+4. Reemplazar progresivamente módulos de cada feature usando los renderizadores Rust ya existentes.
+5. Reemplazar el punto de entrada HTML/JS con el cargador WASM mínimo y retirar los módulos
+   JavaScript que ya no tengan consumidores.
 
-## Siguiente fase: frontend
-
-La migración del navegador debe hacerse por grupos funcionales, usando los módulos ya
-implementados en \`rust/client-logic\` como fuente de comportamiento y agregando pruebas de
-paridad antes de retirar cada módulo JavaScript. Orden recomendado:
-
-1. Estado local, preferencias, audio y sincronización.
-2. Autenticación, perfil, ajustes y navegación.
-3. Lecciones, práctica, evaluaciones, pistas y tutor.
-4. Logros, desafíos, XP, tienda, ligas, clanes y social.
-5. Mundo, escenas, animaciones y renderizado.
-6. Sustituir el arranque HTML/JS por una aplicación Rust/WASM y retirar dependencias Node
-   cuando ninguna ruta activa las necesite.
-
-Los archivos CSS, imágenes, contenido curricular y migraciones SQL no necesitan convertirse
-a Rust: son recursos y datos, no código de ejecución JavaScript.
+Los tests Node de paridad se conservan temporalmente como verificación de compatibilidad,
+no como runtime de producción.
