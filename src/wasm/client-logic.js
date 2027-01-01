@@ -41,6 +41,8 @@ const {
   achievement_condition_json,
   evaluate_achievements_json,
   initialize_local_state_json,
+  normalize_preferences_json,
+  merge_preferences_json,
   coach_facts_json,
   local_study_plan_json,
   rollover_state_json,
@@ -330,6 +332,14 @@ export function achievementCondition(input) {
 
 export function evaluateAchievements(input) {
   return callJson(evaluate_achievements_json, input);
+}
+
+export function normalizePreferences(input) {
+  return callJson(normalize_preferences_json, input);
+}
+
+export function mergePreferences(input) {
+  return callJson(merge_preferences_json, input);
 }
 
 export function initializeLocalState(serialized, now) {
