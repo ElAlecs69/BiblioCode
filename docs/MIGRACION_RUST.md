@@ -12,7 +12,7 @@ su reemplazo Rust supere las pruebas de comportamiento.
 | Ejecutor Piston e instalador de lenguajes | Migrados a Rust; JavaScript de ejercicios ejecuta en Node/Piston, no mediante eval/Worker del navegador |
 | Compilación de módulos WASM cliente y mundo isométrico/cuaderno | Builder Cargo + rustc; genera client_logic.wasm y tiles.wasm desde Rust |
 | Validación de Rust | GitHub Actions comprueba formato, compilación, pruebas y WASM |
-| Lógica de aprendizaje, evaluaciones, saltos de lección, evaluación de pruebas, seguridad de pistas pedagógicas y score, logros, XP, cola de XP, contadores de lección, rachas/calendario, actividad semanal, liquidación de XP/gemas/score de lecciones, preferencias, sesiones, sincronización de cuenta, respuestas/errores HTTP, ciclos y liquidación de liga, tienda y renderizadores | Implementada en rust/client-logic |
+| Lógica de aprendizaje, evaluaciones, saltos de lección, evaluación de pruebas, seguridad de pistas pedagógicas y score, logros, XP, cola de XP, contadores de lección, rachas/calendario, actividad semanal, analítica educativa (eventos, migración y agregados), liquidación de XP/gemas/score de lecciones, preferencias, sesiones, sincronización de cuenta, respuestas/errores HTTP, ciclos y liquidación de liga, tienda y renderizadores | Implementada en rust/client-logic |
 | Orquestación DOM, eventos, autenticación cliente y navegación | Aún hay módulos JS activos; migración pendiente |
 | Estilos, contenido, imágenes y SQL | Se conservan como recursos/datos, no requieren convertirse a Rust |
 
@@ -56,7 +56,7 @@ APIs del navegador, navegación y flujos de pantalla.
 Orden de trabajo:
 
 1. Migrar las restantes reglas de almacenamiento/estado local; preferencias y parte de la sincronización ya se delegan a Rust.
-2. Pasar autenticación, peticiones HTTP y sincronización al cliente Rust.
+2. Completar la orquestación restante de autenticación, peticiones HTTP y sincronización del navegador; sus reglas de sesión, normalización de respuesta y varias políticas de sincronización ya están en Rust.
 3. Migrar navegación, controladores de lecciones y eventos de pantallas.
 4. Reemplazar progresivamente módulos de cada feature usando los renderizadores Rust ya existentes.
 5. Reemplazar el punto de entrada HTML/JS con el cargador WASM mínimo y retirar los módulos
