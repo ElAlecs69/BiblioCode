@@ -334,12 +334,48 @@ export function evaluateAchievements(input) {
   return callJson(evaluate_achievements_json, input);
 }
 
-export function normalizePreferences(input) {
-  return callJson(normalize_preferences_json, input);
+// Temporary compatibility with the checked-in WASM binary.
+// Rebuild the module with cargo run --release -p bibliocode-wasm-builder
+// to move these two operations fully into Rust/WASM.
+function normalizePreferencesFallback(input={}) {
+  const output={
+    sfx:1,music:1,anim:1,msg:1,ai:1,theme:'auto',
+    url:'',model:'',key:'',
+    lang:typeof input.defaultLanguage==='string'&&input.defaultLanguage?input.defaultLanguage:'es',
+    translationUrl:typeof input.defaultTranslationUrl==='string'?input.defaultTranslationUrl:''
+  };
+  const saved=input.saved;
+  if(!saved||typeof saved!=='object'||Array.isArray(saved))return output;
+  for(const [key,value] of Object.entries(saved)){
+    if(['sfx','music','anim','msg','ai'].includes(key)){
+      if(typeof value==='boolean')output[key]=value?1:0;
+      else if(typeof value==='number'&&(value===0||value===1))output[key]=value;
+      continue;
+    }
+    if(['theme','url','model','key','lang','translationUrl'].includes(key)){
+      const max={key:4096,url:2048,translationUrl:2048,lang:64,theme:80,model:128}[key];
+      if(typeof value==='string'&&value.length<=max)output[key]=value;
+      continue;
+    }
+    output[key]=value;
+  }
+  return output;
 }
 
-export function mergePreferences(input) {
-  return callJson(merge_preferences_json, input);
+export function normalizePreferences(input) {
+  return typeof normalize_preferences_json==='function'
+    ?callJson(normalize_preferences_json,input)
+    :normalizePreferencesFallback(input);
+}
+
+export function mergePreferences(input={}) {
+  if(typeof merge_preferences_json==='function')return callJson(merge_preferences_json,input);
+  const current=input.current&&typeof input.current==='object'&&!Array.isArray(input.current)?input.current:{};
+  const patch=input.patch&&typeof input.patch==='object'&&!Array.isArray(input.patch)?input.patch:{};
+  return normalizePreferencesFallback({
+    ...input,
+    saved:{...current,...patch}
+  });
 }
 
 export function initializeLocalState(serialized, now) {
