@@ -6,7 +6,7 @@ import {st,save} from '../../core/store.js';
 import {scoreOf,LESSON_SCORE} from '../score/score.js';
 import {runQuiz} from './quiz.js';
 import {bullSvg} from '../../ui/mascot.js';
-import {pickQuestions,renderSkipIntro,sectionSkipPlan,markLessonsDone} from '../../wasm/client-logic.js';
+import {pickQuestions,renderSkipIntro,sectionSkipPlan,markLessonsDone,evaluateSkipLog} from '../../wasm/client-logic.js';
 export const ids=n=>n.lessons||[n.lessonId];
 export const nodeQs=n=>ids(n).flatMap(i=>lessons[i]||[]);
 export const unitQs=u=>u.nodes.filter(n=>n.kind!=='intro'&&n.kind!=='boss').flatMap(nodeQs);
@@ -27,12 +27,14 @@ export function markDone(lessonIds,course){
 }
 // N preguntas al azar; se aprueba con a lo sumo `maxWrong` errores. onDone(sc|null): sc = datos de score si aprobó.
 export function skipTest({title,qs,list:given,course,lessonIds,N=4,maxWrong=1,okText,onDone}){
-  const list=given||pick(qs,N),wrongs=l=>l.filter(x=>!x.ok).length;
+  const list=given||pick(qs,N);
   if(!list.length)return onDone(markDone(lessonIds,course));
-  runQuiz({title,total:list.length,next:log=>log.length<list.length&&wrongs(log)<=maxWrong?{e:list[log.length]}:null,
-    onEnd:(log,finish)=>{const ok=log.length===list.length&&wrongs(log)<=maxWrong;
-      if(ok){const sc=markDone(lessonIds,course);finish({mood:'happy',title:'¡Prueba superada!',text:okText||`Respondiste bien ${log.length-wrongs(log)} de ${list.length}. ¡Contenido saltado!`,onClose:()=>onDone(sc)})}
-      else finish({mood:'worried',title:'Todavía no',text:`Fallaste ${wrongs(log)} (máximo ${maxWrong}). Repasa las lecciones y vuelve a intentarlo cuando quieras.`,onClose:()=>onDone(null)})}});
+  const evaluate=log=>evaluateSkipLog({log,total:list.length,maxWrong});
+  runQuiz({title,total:list.length,
+    next:log=>{const state=evaluate(log);return state.canContinue?{e:list[state.answered]}:null},
+    onEnd:(log,finish)=>{const state=evaluate(log);
+      if(state.passed){const sc=markDone(lessonIds,course);finish({mood:'happy',title:'¡Prueba superada!',text:okText||`Respondiste bien ${state.correct} de ${list.length}. ¡Contenido saltado!`,onClose:()=>onDone(sc)})}
+      else finish({mood:'worried',title:'Todavía no',text:`Fallaste ${state.wrong} (máximo ${maxWrong}). Repasa las lecciones y vuelve a intentarlo cuando quieras.`,onClose:()=>onDone(null)})}});
 }
 
 // ── Saltar a una sección ──
