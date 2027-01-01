@@ -2,7 +2,7 @@ use axum::{
     extract::{rejection::JsonRejection, DefaultBodyLimit, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, options, post},
+    routing::{get, post},
     Json, Router,
 };
 use reqwest::Client;
