@@ -3745,6 +3745,65 @@ fn render_clan_leave_modal(input: &Value) -> String {
     )
 }
 
+
+
+/// Ordena los miembros del clan por EXP semanal y asigna puestos estables.
+pub fn clan_member_ranking(input: &Value) -> Value {
+    let mut members = input
+        .get("members")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    members.sort_by(|left, right| {
+        field_number(right, "xp")
+            .partial_cmp(&field_number(left, "xp"))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let ranked = members
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut member)| {
+            if let Some(object) = member.as_object_mut() {
+                object.insert("rank".to_owned(), json!(index + 1));
+            }
+            member
+        })
+        .collect::<Vec<_>>();
+    json!(ranked)
+}
+
+#[cfg(test)]
+mod clan_member_ranking_tests {
+    use super::clan_member_ranking;
+    use serde_json::json;
+
+    #[test]
+    fn ranks_weekly_xp_descending_and_preserves_input_order_for_ties() {
+        let ranked = clan_member_ranking(&json!({
+            "members":[
+                {"id":"first","xp":10},
+                {"id":"top-a","xp":30},
+                {"id":"top-b","xp":30},
+                {"id":"zero","xp":0}
+            ]
+        }));
+        assert_eq!(ranked[0]["id"], "top-a");
+        assert_eq!(ranked[0]["rank"], 1);
+        assert_eq!(ranked[1]["id"], "top-b");
+        assert_eq!(ranked[1]["rank"], 2);
+        assert_eq!(ranked[2]["id"], "first");
+        assert_eq!(ranked[2]["rank"], 3);
+        assert_eq!(ranked[3]["id"], "zero");
+        assert_eq!(ranked[3]["rank"], 4);
+    }
+
+    #[test]
+    fn handles_empty_member_lists() {
+        assert_eq!(clan_member_ranking(&json!({"members":[]})), json!([]));
+    }
+}
+
+
 pub fn render_clans(input: &Value) -> Value {
     let mut html = String::from("<h1 class=\"ph\">Clanes</h1>");
     let open = input.get("open").is_some_and(truthy);
@@ -16664,6 +16723,13 @@ pub unsafe extern "C" fn render_league_board_json(pointer: u32, length: u32) -> 
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_clans_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_clans(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn clan_member_ranking_json(pointer: u32, length: u32) -> u64 {
+    output_json(&clan_member_ranking(&input_json(pointer, length)))
 }
 
 #[no_mangle]

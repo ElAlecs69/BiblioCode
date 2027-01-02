@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,clanMemberRanking,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -2042,5 +2042,16 @@ test('Rust builds shop health, unlimited-life, protection and multiplier availab
   assert.equal(exhausted.protectionDisabled,true);
   assert.equal(exhausted.multiplierActive,false);
   assert.equal(exhausted.multiplierDisabled,true);
+});
+
+
+
+test('Rust ranks clan members by weekly XP while preserving ties',()=>{
+  const ranked=clanMemberRanking({members:[
+    {id:'first',xp:10},{id:'top-a',xp:30},{id:'top-b',xp:30},{id:'zero',xp:0}
+  ]});
+  assert.deepEqual(ranked.map(member=>member.id),['top-a','top-b','first','zero']);
+  assert.deepEqual(ranked.map(member=>member.rank),[1,2,3,4]);
+  assert.deepEqual(clanMemberRanking({members:[]}),[]);
 });
 
