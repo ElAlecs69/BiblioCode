@@ -878,6 +878,90 @@ pub fn render_previous_stage(stage: &Value) -> Value {
     ))
 }
 
+
+
+/// Calcula el estado de un nodo de la ruta con la misma semántica de progreso
+/// usada por el cliente: lecciones completadas, cantidad total y siguiente id.
+pub fn path_node_status(input: &Value) -> Value {
+    let node = input.get("node").unwrap_or(&Value::Null);
+    let progress = input.get("progress").unwrap_or(&Value::Null);
+    let lesson_ids = node
+        .get("lessons")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_else(|| vec![node.get("lessonId").cloned().unwrap_or(Value::Null)]);
+    let completed_count = lesson_ids
+        .iter()
+        .filter(|lesson_id| {
+            progress
+                .get(js_property_key(lesson_id))
+                .is_some_and(truthy)
+        })
+        .count();
+    let done = completed_count == lesson_ids.len();
+    let next_id = lesson_ids
+        .iter()
+        .find(|lesson_id| {
+            !progress
+                .get(js_property_key(lesson_id))
+                .is_some_and(truthy)
+        })
+        .cloned()
+        .or_else(|| lesson_ids.first().cloned())
+        .unwrap_or(Value::Null);
+
+    json!({
+        "lessonIds":lesson_ids,
+        "lessonCount":lesson_ids.len(),
+        "completedCount":completed_count,
+        "done":done,
+        "nextId":next_id
+    })
+}
+
+#[cfg(test)]
+mod path_node_status_tests {
+    use super::path_node_status;
+    use serde_json::json;
+
+    #[test]
+    fn reports_partial_and_completed_multi_lesson_nodes() {
+        let node = json!({"lessons":["lesson-a","lesson-b","lesson-c"]});
+        let partial = path_node_status(&json!({
+            "node":node,"progress":{"lesson-a":true,"lesson-c":false}
+        }));
+        assert_eq!(partial["lessonIds"], json!(["lesson-a","lesson-b","lesson-c"]));
+        assert_eq!(partial["lessonCount"], 3);
+        assert_eq!(partial["completedCount"], 1);
+        assert_eq!(partial["done"], false);
+        assert_eq!(partial["nextId"], "lesson-b");
+
+        let complete = path_node_status(&json!({
+            "node":node,"progress":{
+                "lesson-a":true,"lesson-b":true,"lesson-c":true
+            }
+        }));
+        assert_eq!(complete["completedCount"], 3);
+        assert_eq!(complete["done"], true);
+        assert_eq!(complete["nextId"], "lesson-a");
+    }
+
+    #[test]
+    fn supports_legacy_single_lesson_nodes() {
+        let status = path_node_status(&json!({
+            "node":{"lessonId":"legacy-lesson"},
+            "progress":{"legacy-lesson":true}
+        }));
+        assert_eq!(status["lessonIds"], json!(["legacy-lesson"]));
+        assert_eq!(status["lessonCount"], 1);
+        assert_eq!(status["completedCount"], 1);
+        assert_eq!(status["done"], true);
+        assert_eq!(status["nextId"], "legacy-lesson");
+    }
+}
+
+
 fn path_node_done(node: &Value, progress: &Value) -> bool {
     let lesson_ids = node
         .get("lessons")
@@ -14251,6 +14335,13 @@ pub unsafe extern "C" fn render_skip_intro_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn path_stage_view_json(pointer: u32, length: u32) -> u64 {
     output_json(&path_stage_view(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn path_node_status_json(pointer: u32, length: u32) -> u64 {
+    output_json(&path_node_status(&input_json(pointer, length)))
 }
 
 #[no_mangle]

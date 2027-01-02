@@ -114,6 +114,7 @@ const {
   render_theory_end_json,
   render_skip_intro_json,
   path_stage_view_json,
+  path_node_status_json,
   render_path_unit_json,
   render_next_stage_json,
   render_previous_stage_json,
@@ -1189,6 +1190,10 @@ export function renderPathUnit(unit) {
 
 export function pathStageView(input) {
   return callJson(path_stage_view_json, input);
+}
+
+export function pathNodeStatus(input) {
+  return callJson(path_node_status_json, input);
 }
 
 export function renderNextStage(input) {

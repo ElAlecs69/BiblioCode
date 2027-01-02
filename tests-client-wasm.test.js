@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,stunBossHero,advanceRunState,resolveRunAnswer,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1426,5 +1426,34 @@ test('Rust owns boss answer bonus, round resume, death, trophy and victory trans
   assert.equal(won.hero.pose,'win');
   assert.equal(won.trophy,null);
   assert.equal(won.wonAt,6);
+});
+
+
+
+test('Rust computes path node completion counts and the next lesson id',()=>{
+  const partial=pathNodeStatus({
+    node:{lessons:['lesson-a','lesson-b','lesson-c']},
+    progress:{'lesson-a':true,'lesson-c':false}
+  });
+  assert.deepEqual(partial.lessonIds,['lesson-a','lesson-b','lesson-c']);
+  assert.equal(partial.lessonCount,3);
+  assert.equal(partial.completedCount,1);
+  assert.equal(partial.done,false);
+  assert.equal(partial.nextId,'lesson-b');
+
+  const completed=pathNodeStatus({
+    node:{lessons:['lesson-a','lesson-b']},
+    progress:{'lesson-a':true,'lesson-b':true}
+  });
+  assert.equal(completed.completedCount,2);
+  assert.equal(completed.done,true);
+  assert.equal(completed.nextId,'lesson-a');
+
+  const legacy=pathNodeStatus({
+    node:{lessonId:'legacy'},
+    progress:{legacy:true}
+  });
+  assert.deepEqual(legacy.lessonIds,['legacy']);
+  assert.equal(legacy.done,true);
 });
 
