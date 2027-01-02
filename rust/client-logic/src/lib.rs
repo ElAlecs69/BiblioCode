@@ -5734,7 +5734,7 @@ mod boss_answer_transition_tests {
         assert_eq!(bonus["bonusApplied"], true);
         assert_eq!(bonus["boss"]["hp"], 35.0);
         assert_eq!(bonus["boss"]["flash"], 0.4);
-        assert_eq!(bonus["boss"]["bonusAt"], Value::Null);
+        assert_eq!(bonus["boss"]["bonusAt"], serde_json::Value::Null);
         assert_eq!(bonus["red"], 0.0);
 
         let resumed = resume_boss_round(&json!({"boss":bonus["boss"],"t":3.3}));
@@ -5764,7 +5764,7 @@ mod boss_answer_transition_tests {
         let won = finish_boss_win(&json!({"hero":hero(),"trophy":dissolved["trophy"],"t":6.0}));
         assert_eq!(won["mode"], "win");
         assert_eq!(won["hero"]["pose"], "win");
-        assert_eq!(won["trophy"], Value::Null);
+        assert_eq!(won["trophy"], serde_json::Value::Null);
         assert_eq!(won["wonAt"], 6.0);
     }
 }
@@ -6065,7 +6065,7 @@ pub fn advance_boss_ai(input: &Value) -> Value {
     let mut target_x = field_number(&boss, "tx");
     let mut target_y = field_number(&boss, "ty");
     let mut dir = field_number(&boss, "dir");
-    let mut flash = js_max(0.0, field_number(&boss, "flash") - dt);
+    let flash = js_max(0.0, field_number(&boss, "flash") - dt);
     let mut lunge = js_max(0.0, field_number(&boss, "lunge") - dt * 40.0);
     let mut shots = boss.get("shots").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut shot_count = boss.get("k").and_then(Value::as_i64).unwrap_or(0);
