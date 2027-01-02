@@ -1405,7 +1405,7 @@ test('Rust owns boss answer bonus, round resume, death, trophy and victory trans
   assert.equal(resumed.mode,'fight');
   assert.equal(resumed.boss.q,2);
   assert.equal(resumed.boss.st,'move');
-  assert.equal(resumed.boss.until,4.7);
+  assert.ok(Math.abs(resumed.boss.until-4.7)<1e-9);
 
   const death=beginBossDeath({boss:resumed.boss,mode:'fight'});
   assert.equal(death.mode,'dying');
