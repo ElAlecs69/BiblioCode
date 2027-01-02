@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1634,5 +1634,40 @@ test('Rust filters active score programs and preserves the current program',()=>
   assert.equal(result[0].score,0);
   assert.equal(result[1].score,10);
   assert.equal(result[1].lvl,1);
+});
+
+
+
+test('Rust advances spaced-theory session queue, one-time repetition and completion counters',()=>{
+  const first=gradeTheorySession({
+    queue:[{id:'a'},{id:'b'}],done:0,again:[],counts:{1:0,2:0,3:0,4:0},grade:1
+  });
+  assert.equal(first.card.id,'a');
+  assert.deepEqual(first.queue,[{id:'b'},{id:'a'}]);
+  assert.equal(first.done,0);
+  assert.deepEqual(first.again,['a']);
+  assert.equal(first.repeated,1);
+
+  const second=gradeTheorySession({
+    queue:first.queue,done:first.done,again:first.again,counts:first.counts,grade:4
+  });
+  assert.equal(second.card.id,'b');
+  assert.equal(second.done,1);
+  assert.deepEqual(second.queue,[{id:'a'}]);
+
+  const third=gradeTheorySession({
+    queue:second.queue,done:second.done,again:second.again,counts:second.counts,grade:1
+  });
+  assert.deepEqual(third.queue,[]);
+  assert.equal(third.done,2);
+  assert.deepEqual(third.again,['a']);
+  assert.equal(third.repeated,2);
+
+  const empty=gradeTheorySession({
+    queue:[],done:3,again:[],counts:{1:2},grade:1
+  });
+  assert.equal(empty.done,3);
+  assert.equal(empty.counts['1'],2);
+  assert.equal(empty.card,null);
 });
 

@@ -67,6 +67,7 @@ const {
   fresh_theory_card_json,
   theory_card_json,
   review_theory_card_json,
+  grade_theory_session_json,
   build_theory_session_json,
   count_theory_json,
   select_adaptive_exercise_json,
@@ -769,6 +770,10 @@ export function theoryCard(exercise) {
 
 export function reviewTheoryCard(card, grade, now) {
   return callJson(review_theory_card_json, {card, grade, now});
+}
+
+export function gradeTheorySession(input={}) {
+  return callJson(grade_theory_session_json,input);
 }
 
 export function buildTheorySession(input) {

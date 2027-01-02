@@ -12454,6 +12454,102 @@ pub fn theory_card(exercise: &Value) -> Value {
     )
 }
 
+
+
+/// Avanza el estado local de una sesión de tarjetas de teoría.
+/// Una tarjeta con grado 1 vuelve al final una sola vez; en el siguiente fallo
+/// de esa misma tarjeta se cuenta como completada para evitar un bucle infinito.
+pub fn grade_theory_session(input: &Value) -> Value {
+    let mut queue = input.get("queue").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut done = field_number(input, "done");
+    let mut again = input.get("again").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut counts = input.get("counts").and_then(Value::as_object).cloned().unwrap_or_default();
+    let grade = field_number(input, "grade").trunc() as i64;
+
+    if queue.is_empty() {
+        return json!({
+            "queue":queue,"done":done,"again":again,"counts":counts,
+            "repeated":counts.get("1").cloned().unwrap_or_else(||json!(0)),
+            "card":Value::Null
+        });
+    }
+
+    let card = queue.remove(0);
+    let grade_key = grade.to_string();
+    let previous_count = number(counts.get(&grade_key));
+    counts.insert(grade_key, json!(previous_count + 1.0));
+
+    let card_id = card.get("id").cloned().unwrap_or(Value::Null);
+    let was_repeated = again.iter().any(|id| id == &card_id);
+    if grade == 1 && !was_repeated {
+        again.push(card_id);
+        queue.push(card.clone());
+    } else {
+        done += 1.0;
+    }
+
+    json!({
+        "queue":queue,
+        "done":done,
+        "again":again,
+        "counts":counts,
+        "repeated":counts.get("1").cloned().unwrap_or_else(||json!(0)),
+        "card":card
+    })
+}
+
+#[cfg(test)]
+mod theory_session_tests {
+    use super::grade_theory_session;
+    use serde_json::json;
+
+    #[test]
+    fn repeats_a_card_once_after_grade_one_and_then_completes_it() {
+        let initial = json!({
+            "queue":[{"id":"a"},{"id":"b"}],
+            "done":0,
+            "again":[],
+            "counts":{"1":0,"2":0,"3":0,"4":0},
+            "grade":1
+        });
+        let first = grade_theory_session(&initial);
+        assert_eq!(first["card"]["id"],"a");
+        assert_eq!(first["queue"],json!([{"id":"b"},{"id":"a"}]));
+        assert_eq!(first["done"],0);
+        assert_eq!(first["again"],json!(["a"]));
+        assert_eq!(first["repeated"],1);
+
+        let second = grade_theory_session(&json!({
+            "queue":first["queue"],"done":first["done"],"again":first["again"],
+            "counts":first["counts"],"grade":4
+        }));
+        assert_eq!(second["card"]["id"],"b");
+        assert_eq!(second["done"],1);
+        assert_eq!(second["queue"],json!([{"id":"a"}]));
+
+        let third = grade_theory_session(&json!({
+            "queue":second["queue"],"done":second["done"],"again":second["again"],
+            "counts":second["counts"],"grade":1
+        }));
+        assert_eq!(third["card"]["id"],"a");
+        assert_eq!(third["queue"],json!([]));
+        assert_eq!(third["done"],2);
+        assert_eq!(third["again"],json!(["a"]));
+        assert_eq!(third["repeated"],2);
+    }
+
+    #[test]
+    fn empty_queue_does_not_increment_counts_or_completed_cards() {
+        let result = grade_theory_session(&json!({
+            "queue":[],"done":3,"again":[],"counts":{"1":2},"grade":1
+        }));
+        assert_eq!(result["done"],3);
+        assert_eq!(result["counts"]["1"],2);
+        assert_eq!(result["card"],serde_json::Value::Null);
+    }
+}
+
+
 pub fn review_theory_card(input: &Value) -> Value {
     let mut card = fresh_theory_card().as_object().cloned().unwrap_or_default();
     if let Some(overrides) = input.get("card").and_then(Value::as_object) {
@@ -14651,6 +14747,13 @@ pub unsafe extern "C" fn theory_card_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn review_theory_card_json(pointer: u32, length: u32) -> u64 {
     output_json(&review_theory_card(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn grade_theory_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&grade_theory_session(&input_json(pointer, length)))
 }
 
 #[no_mangle]
