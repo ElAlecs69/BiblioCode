@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,clanMemberRanking,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,clanMemberRanking,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,leagueGroupModel,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -2053,5 +2053,27 @@ test('Rust ranks clan members by weekly XP while preserving ties',()=>{
   assert.deepEqual(ranked.map(member=>member.id),['top-a','top-b','first','zero']);
   assert.deepEqual(ranked.map(member=>member.rank),[1,2,3,4]);
   assert.deepEqual(clanMemberRanking({members:[]}),[]);
+});
+
+
+
+test('Rust prepares league-group rows by filtering blocks and synchronizing weekly XP',()=>{
+  const model=leagueGroupModel({
+    group:{promote:4,demote:2,members:[
+      {id:'a',name:'Ana',xp:30,me:false},
+      {id:'blocked',name:'Blocked',xp:40,me:false},
+      {id:'me',name:'Yo',xp:10,me:true},
+      {id:'b',name:'Beto',xp:20,me:false}
+    ]},
+    blockedIds:['blocked'],weeklyXp:15
+  });
+  assert.deepEqual(model.rows.map(row=>row.id),['a','me','b']);
+  assert.equal(model.rows[1].xp,15);
+  assert.equal(model.promote,4);
+  assert.equal(model.demote,2);
+  const fallback=leagueGroupModel({group:null,blockedIds:[],weeklyXp:70});
+  assert.deepEqual(fallback.rows,[{id:'me',n:'Tú',xp:70,me:true}]);
+  assert.equal(fallback.promote,5);
+  assert.equal(fallback.demote,3);
 });
 

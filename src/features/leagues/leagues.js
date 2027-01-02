@@ -8,23 +8,22 @@ import {renderGate} from '../auth/gate.js';
 import {badge} from './badges.js';
 import {standing} from './standing.js';
 import {fmt,ava,fl} from '../social/ui.js';
-import {renderLeagues as renderLeaguesHtml,renderLeagueGroup,renderLeagueBoard} from '../../wasm/client-logic.js';
+import {renderLeagues as renderLeaguesHtml,renderLeagueGroup,renderLeagueBoard,leagueGroupModel} from '../../wasm/client-logic.js';
 
 // Estado de la clasificación: pestaña (group|world|country), liga elegida, país, métrica y cuántas filas se ven.
 const R={tab:'group',li:null,country:null,metric:'total',n:50};
 // Grupo semanal: personas REALES del mismo nivel (hasta 30). Los bloqueados no aparecen. Sin grupo cargado: solo yo.
-export function rankings(){
-  const g=myGroup();
-  if(!g)return [{id:'me',n:'Tú',xp:st.wk||0,me:1}];
-  return g.members.filter(m=>m.me||!isBlocked(m.id)).map(m=>({id:m.id,n:m.name,xp:m.me?Math.max(m.xp,st.wk||0):m.xp,me:m.me}));
-}
-export const zones=()=>{const g=myGroup();return {promote:g?.promote??5,demote:g?.demote??3}};
+const groupModel=()=>leagueGroupModel({
+  group:myGroup(),blockedIds:st.bl||[],weeklyXp:st.wk||0
+});
+export const rankings=()=>groupModel().rows;
+export const zones=()=>{const model=groupModel();return {promote:model.promote,demote:model.demote}};
 
 const group=()=>{
-  const rows=rankings(),N=rows.length,{promote:PROMOTE,demote:DEMOTE}=zones();
+  const model=groupModel();
   return renderLeagueGroup({
-    days:DAYS,timeLeft:timeLeft(),promote:PROMOTE,demote:DEMOTE,
-    rows:rows.map(r=>({id:r.id,name:r.n,xp:fmt(r.xp),me:!!r.me,avatarHtml:ava(r.n)}))
+    days:DAYS,timeLeft:timeLeft(),promote:model.promote,demote:model.demote,
+    rows:model.rows.map(r=>({id:r.id,name:r.n,xp:fmt(r.xp),me:!!r.me,avatarHtml:ava(r.n)}))
   });
 };
 function ranking(myLi){

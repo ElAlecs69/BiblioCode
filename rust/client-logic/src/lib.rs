@@ -306,6 +306,76 @@ pub fn league_catalog() -> Value {
     ])
 }
 
+
+
+/// Prepara las filas del grupo semanal: filtra bloqueados salvo al jugador
+/// actual y conserva el mejor EXP semanal entre el servidor y el estado local.
+pub fn league_group_model(input: &Value) -> Value {
+    let group = input.get("group").filter(|value| value.is_object()).cloned();
+    let weekly_xp = field_number(input, "weeklyXp");
+    let blocked = input.get("blockedIds").and_then(Value::as_array).cloned().unwrap_or_default();
+    let (rows, promote, demote) = if let Some(group) = group {
+        let rows = group.get("members").and_then(Value::as_array).into_iter().flatten()
+            .filter(|member| member.get("me").is_some_and(truthy)
+                || !blocked.iter().any(|id| member.get("id").is_some_and(|member_id| member_id == id)))
+            .map(|member| {
+                let me = member.get("me").is_some_and(truthy);
+                json!({
+                    "id":member.get("id").cloned().unwrap_or(Value::Null),
+                    "n":member.get("name").cloned().unwrap_or(Value::Null),
+                    "xp":if me { js_max(field_number(member, "xp"), weekly_xp) } else { field_number(member, "xp") },
+                    "me":me
+                })
+            }).collect::<Vec<_>>();
+        (rows,
+         group.get("promote").map(|value| number(Some(value))).unwrap_or(5.0),
+         group.get("demote").map(|value| number(Some(value))).unwrap_or(3.0))
+    } else {
+        (vec![json!({"id":"me","n":"Tú","xp":weekly_xp,"me":true})],5.0,3.0)
+    };
+    json!({"rows":rows,"promote":promote,"demote":demote})
+}
+
+#[cfg(test)]
+mod league_group_model_tests {
+    use super::league_group_model;
+    use serde_json::json;
+
+    #[test]
+    fn filters_blocked_members_and_keeps_the_player_and_server_order() {
+        let model=league_group_model(&json!({
+            "group":{"promote":4,"demote":2,"members":[
+                {"id":"a","name":"Ana","xp":30,"me":false},
+                {"id":"blocked","name":"Blocked","xp":40,"me":false},
+                {"id":"me","name":"Yo","xp":10,"me":true},
+                {"id":"b","name":"Beto","xp":20,"me":false}
+            ]},
+            "blockedIds":["blocked"],"weeklyXp":15
+        }));
+        assert_eq!(model["rows"].as_array().unwrap().len(),3);
+        assert_eq!(model["rows"][0]["id"],"a");
+        assert_eq!(model["rows"][1]["id"],"me");
+        assert_eq!(model["rows"][1]["xp"],15.0);
+        assert_eq!(model["rows"][2]["id"],"b");
+        assert_eq!(model["promote"],4.0);
+        assert_eq!(model["demote"],2.0);
+    }
+
+    #[test]
+    fn falls_back_to_self_and_uses_maximum_weekly_xp() {
+        let model=league_group_model(&json!({
+            "group":{"members":[{"id":"me","name":"Yo","xp":40,"me":true}]},
+            "blockedIds":[],"weeklyXp":15
+        }));
+        assert_eq!(model["rows"][0]["xp"],40.0);
+        let empty=league_group_model(&json!({"group":null,"weeklyXp":70}));
+        assert_eq!(empty["rows"],json!([{"id":"me","n":"Tú","xp":70.0,"me":true}]));
+        assert_eq!(empty["promote"],5.0);
+        assert_eq!(empty["demote"],3.0);
+    }
+}
+
+
 pub fn league_standing(input: &Value) -> Value {
     let leagues = league_catalog();
     let leagues = leagues.as_array().expect("league catalog is an array");
@@ -16709,6 +16779,13 @@ pub unsafe extern "C" fn render_leagues_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_league_group_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_league_group(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_group_model_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_group_model(&input_json(pointer, length)))
 }
 
 #[no_mangle]
