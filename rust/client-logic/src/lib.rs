@@ -7835,7 +7835,7 @@ pub fn migrate_course_state(input: &Value) -> Value {
                     for node in nodes {
                         if let Some(lesson_ids) = node.get("lessons").and_then(Value::as_array) {
                             for id in lesson_ids {
-                                if truthy(Some(id)) { ids.insert(js_property_key(id)); }
+                                if truthy(id) { ids.insert(js_property_key(id)); }
                             }
                         } else if let Some(id) = node.get("lessonId").filter(|value|truthy(value)) {
                             ids.insert(js_property_key(id));
