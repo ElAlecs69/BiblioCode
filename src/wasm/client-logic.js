@@ -209,6 +209,7 @@ const {
   non_revealing_hint_json,
   hint_does_not_expose_explanation_json,
   pick_questions_json,
+  practice_heart_set_json,
   create_placement_plan_json,
   placement_progress_json,
   placement_summary_json,
@@ -1333,6 +1334,10 @@ export function markLessonsDone(input={}) {
 
 export function pickQuestions(questions, limit, randomSeed=Math.random()) {
   return callJson(pick_questions_json, {questions, limit, randomSeed});
+}
+
+export function practiceHeartSet(input={}) {
+  return callJson(practice_heart_set_json, input);
 }
 
 export function createPlacementPlan(pools, limit=2, randomSeed=Math.random()) {

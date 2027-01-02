@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1543,5 +1543,39 @@ test('Rust owns placement question selection, stopping rules and recommendation 
   const complete=placementSummary({passed:2,units});
   assert.equal(complete.title,'¡Dominas todo el programa!');
   assert.deepEqual(complete.lessonIds,['l1','l2','l3','l4']);
+});
+
+
+
+test('Rust builds the low-health practice set from completed lessons and filters code exercises',()=>{
+  const preferred=practiceHeartSet({
+    lessonIds:['first','second','third'],
+    completed:{second:true},
+    pools:[
+      [{q:'a',t:'mc'}],
+      [{q:'b',t:'code'},{q:'c',t:'mc'},{q:'d',t:'type'}],
+      [{q:'e',t:'mc'}]
+    ],
+    limit:6,randomSeed:.3
+  });
+  assert.equal(preferred.length,2);
+  for(const item of preferred){
+    assert.equal(item._lessonId,'second');
+    assert.notEqual(item.t,'code');
+    assert.ok(Number.isInteger(item._exerciseIndex));
+  }
+
+  const fallback=practiceHeartSet({
+    lessonIds:['a','b','empty','d'],
+    completed:{},
+    pools:[
+      [{q:'a',t:'mc'}],
+      [{q:'b',t:'mc'}],
+      [],
+      [{q:'d',t:'mc'}]
+    ],
+    limit:6,randomSeed:.8
+  });
+  assert.deepEqual(fallback.map(item=>item._lessonId).sort(),['a','b','d']);
 });
 

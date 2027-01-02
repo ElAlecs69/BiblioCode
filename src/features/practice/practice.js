@@ -8,7 +8,7 @@ import {buildTopics,weakTopics,summarize,composeSession} from '../../services/ma
 import {countTheory} from '../../services/theory.js';
 import {coachFacts,coachPlan,localPlan,WHY_TEXT,WHY_ICON} from '../../services/study-coach.js';
 import {isGuest} from '../auth/session.js';
-import {isDuelCourse,renderPracticeHome} from '../../wasm/client-logic.js';
+import {isDuelCourse,practiceHeartSet,renderPracticeHome} from '../../wasm/client-logic.js';
 import {renderTheory} from './theory.js';
 import {renderDuel,stopDuel} from '../duel/duel.js';
 
@@ -27,9 +27,11 @@ export function renderPractice(root,onStart){
   const guest=isGuest(),duelOk=!guest&&isDuelCourse(course.id);
   // Con vidas incompletas siempre hay una práctica disponible, aunque todavía no haya nada que reforzar.
   const hearts=()=>{
-    const all=course.units.flatMap(u=>u.nodes.flatMap(n=>n.lessons||[n.lessonId])).filter(id=>lessons[id]?.length);
-    const done=all.filter(id=>st.pl?.[id]),ids=done.length?done:all.slice(0,3);
-    return ids.flatMap(id=>lessons[id].map((e,i)=>({...e,_lessonId:id,_exerciseIndex:i}))).filter(e=>e.t!=='code').sort(()=>Math.random()-.5).slice(0,6);
+    const lessonIds=course.units.flatMap(u=>u.nodes.flatMap(n=>n.lessons||[n.lessonId]));
+    return practiceHeartSet({
+      lessonIds,pools:lessonIds.map(id=>lessons[id]||[]),
+      completed:st.pl||{},limit:6
+    });
   };
   const facts=coachFacts(topics,sum,theory),cached=st.coach?.day===dkey()?st.coach:null;
   const planText=cached?.text||null;

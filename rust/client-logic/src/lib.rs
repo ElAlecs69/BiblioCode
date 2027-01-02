@@ -8428,6 +8428,107 @@ mod placement_tests {
 }
 
 
+
+
+/// Construye el set de práctica de emergencia (vidas incompletas): prioriza
+/// las lecciones ya completadas; si no hay ninguna, toma las primeras tres
+/// lecciones disponibles. Excluye ejercicios de código, mezcla y limita a N.
+pub fn practice_heart_set(input: &Value) -> Value {
+    let lesson_ids = input.get("lessonIds").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pools = input.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let completed = input.get("completed").unwrap_or(&Value::Null);
+    let limit = number(input.get("limit")).max(0.0).trunc() as usize;
+    let mut available = Vec::new();
+
+    for (index, lesson_id) in lesson_ids.iter().enumerate() {
+        let pool = pools.get(index).and_then(Value::as_array);
+        if pool.is_some_and(|items| !items.is_empty()) {
+            available.push((lesson_id.clone(), pool.unwrap().clone()));
+        }
+    }
+    if available.is_empty() || limit == 0 {
+        return Value::Array(Vec::new());
+    }
+
+    let done = available.iter()
+        .filter(|(id, _)| completed.get(js_property_key(id)).is_some_and(truthy))
+        .cloned()
+        .collect::<Vec<_>>();
+    let selected_lessons = if done.is_empty() {
+        available.into_iter().take(3).collect::<Vec<_>>()
+    } else {
+        done
+    };
+
+    let mut state = field_number(input, "randomSeed").to_bits();
+    if state == 0 { state = 0x9e37_79b9_7f4a_7c15; }
+    let mut candidates = Vec::new();
+    for (lesson_id, pool) in selected_lessons {
+        for (exercise_index, exercise) in pool.into_iter().enumerate() {
+            if exercise.get("t").and_then(Value::as_str) == Some("code") {
+                continue;
+            }
+            let mut exercise = exercise;
+            if let Some(object) = exercise.as_object_mut() {
+                object.insert("_lessonId".to_owned(), lesson_id.clone());
+                object.insert("_exerciseIndex".to_owned(), json!(exercise_index));
+            }
+            candidates.push((random_unit(&mut state), exercise));
+        }
+    }
+    candidates.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    Value::Array(candidates.into_iter().take(limit).map(|(_,exercise)| exercise).collect())
+}
+
+#[cfg(test)]
+mod practice_heart_set_tests {
+    use super::practice_heart_set;
+    use serde_json::json;
+
+    #[test]
+    fn prefers_completed_lessons_and_excludes_code_exercises() {
+        let result = practice_heart_set(&json!({
+            "lessonIds":["first","second","third"],
+            "completed":{"second":true},
+            "pools":[
+                [{"q":"a","t":"mc"}],
+                [{"q":"b","t":"code"},{"q":"c","t":"mc"},{"q":"d","t":"type"}],
+                [{"q":"e","t":"mc"}]
+            ],
+            "limit":6,
+            "randomSeed":0.3
+        }));
+        assert_eq!(result.as_array().unwrap().len(), 2);
+        for exercise in result.as_array().unwrap() {
+            assert_eq!(exercise["_lessonId"], "second");
+            assert_ne!(exercise["t"], "code");
+            assert!(exercise["_exerciseIndex"].is_number());
+        }
+    }
+
+    #[test]
+    fn falls_back_to_first_three_available_lessons_when_progress_is_empty() {
+        let result = practice_heart_set(&json!({
+            "lessonIds":["a","b","empty","d"],
+            "completed":{},
+            "pools":[
+                [{"q":"a","t":"mc"}],
+                [{"q":"b","t":"mc"}],
+                [],
+                [{"q":"d","t":"mc"}]
+            ],
+            "limit":6,
+            "randomSeed":0.8
+        }));
+        let mut ids = result.as_array().unwrap().iter()
+            .map(|item| item["_lessonId"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        ids.sort();
+        assert_eq!(ids, vec!["a","b","d"]);
+    }
+}
+
+
 pub fn pick_questions(input: &Value) -> Value {
     let questions = input
         .get("questions")
@@ -15385,6 +15486,13 @@ pub unsafe extern "C" fn mark_lessons_done_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn pick_questions_json(pointer: u32, length: u32) -> u64 {
     output_json(&pick_questions(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn practice_heart_set_json(pointer: u32, length: u32) -> u64 {
+    output_json(&practice_heart_set(&input_json(pointer, length)))
 }
 
 #[no_mangle]
