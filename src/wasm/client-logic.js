@@ -214,6 +214,7 @@ const {
   placement_progress_json,
   placement_summary_json,
   section_skip_plan_json,
+  section_skip_progress_plan_json,
   duel_expression_json,
 } = instance.exports;
 const encoder = new TextEncoder();
@@ -1354,6 +1355,10 @@ export function placementSummary(input={}) {
 
 export function sectionSkipPlan(pools, randomSeed=Math.random()) {
   return callJson(section_skip_plan_json, {pools, randomSeed});
+}
+
+export function sectionSkipProgressPlan(input={}) {
+  return callJson(section_skip_progress_plan_json, input);
 }
 
 export function duelExpression(input) {

@@ -8575,6 +8575,109 @@ fn question_key(question: &Value) -> String {
         .unwrap_or_else(|| "undefined".to_owned())
 }
 
+
+
+/// Calcula las unidades previas pendientes, las lecciones que se marcarán
+/// como completadas y el banco de preguntas para saltar a una sección.
+pub fn section_skip_progress_plan(input: &Value) -> Value {
+    let units = input.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pools = input.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let progress = input.get("progress").unwrap_or(&Value::Null);
+    let mut skipped_indices = Vec::new();
+    let mut lesson_ids = Vec::new();
+    let mut selected_pools = Vec::new();
+
+    for (index, unit) in units.iter().enumerate() {
+        let nodes = unit.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut done = true;
+        for node in &nodes {
+            let ids = node.get("lessons").and_then(Value::as_array);
+            if let Some(ids) = ids {
+                for id in ids {
+                    lesson_ids.push(id.clone());
+                    if !progress.get(js_property_key(id)).is_some_and(truthy) { done = false; }
+                }
+            } else if let Some(id) = node.get("lessonId") {
+                lesson_ids.push(id.clone());
+                if !progress.get(js_property_key(id)).is_some_and(truthy) { done = false; }
+            } else {
+                done = false;
+            }
+        }
+        if !done {
+            skipped_indices.push(index);
+            if let Some(pool) = pools.get(index) { selected_pools.push(pool.clone()); }
+        } else {
+            // This unit is not part of the skipped content.
+            let ids = nodes.iter().flat_map(|node| {
+                node.get("lessons").and_then(Value::as_array).cloned()
+                    .unwrap_or_else(|| node.get("lessonId").cloned().into_iter().collect())
+            }).collect::<Vec<_>>();
+            let remove_count = ids.len();
+            lesson_ids.truncate(lesson_ids.len().saturating_sub(remove_count));
+        }
+    }
+
+    let plan = section_skip_plan(&json!({
+        "pools":selected_pools,
+        "randomSeed":input.get("randomSeed").cloned().unwrap_or(json!(0.0))
+    }));
+    json!({
+        "skippedIndices":skipped_indices,
+        "lessonIds":lesson_ids,
+        "list":plan["list"],
+        "N":plan["N"],
+        "maxWrong":plan["maxWrong"]
+    })
+}
+
+#[cfg(test)]
+mod section_skip_progress_tests {
+    use super::section_skip_progress_plan;
+    use serde_json::json;
+
+    #[test]
+    fn excludes_completed_units_and_returns_only_pending_lesson_ids() {
+        let result = section_skip_progress_plan(&json!({
+            "units":[
+                {"nodes":[{"lessons":["done-a","done-b"]}]},
+                {"nodes":[{"lessons":["todo-a","todo-b"]}]},
+                {"nodes":[{"lessonId":"done-c"}]}
+            ],
+            "progress":{"done-a":true,"done-b":true,"todo-a":false,"todo-b":false,"done-c":true},
+            "pools":[
+                [{"q":"done-1"}],
+                [{"q":"todo-1"},{"q":"todo-2"},{"q":"todo-3"}],
+                [{"q":"done-2"}]
+            ],
+            "randomSeed":0.4
+        }));
+        assert_eq!(result["skippedIndices"], json!([1]));
+        assert_eq!(result["lessonIds"], json!(["todo-a","todo-b"]));
+        assert_eq!(result["N"], 3);
+        assert_eq!(result["maxWrong"], 1);
+        assert_eq!(result["list"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn keeps_multiple_incomplete_units_in_nearest_first_order() {
+        let result = section_skip_progress_plan(&json!({
+            "units":[
+                {"nodes":[{"lessonId":"a"}]},
+                {"nodes":[{"lessonId":"b"}]},
+                {"nodes":[{"lessonId":"c"}]}
+            ],
+            "progress":{"a":false,"b":false},
+            "pools":[[{"q":"qa"}],[{"q":"qb"}],[{"q":"qc"}]],
+            "randomSeed":0.1
+        }));
+        assert_eq!(result["skippedIndices"], json!([0,1]));
+        assert_eq!(result["lessonIds"], json!(["a","b"]));
+        assert_eq!(result["list"].as_array().unwrap().len(), 4);
+    }
+}
+
+
 pub fn section_skip_plan(input: &Value) -> Value {
     let mut random_state = field_number(input, "randomSeed").to_bits();
     if random_state == 0 {
@@ -15528,6 +15631,13 @@ pub unsafe extern "C" fn select_replacement_exercise_json(pointer: u32, length: 
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn section_skip_plan_json(pointer: u32, length: u32) -> u64 {
     output_json(&section_skip_plan(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn section_skip_progress_plan_json(pointer: u32, length: u32) -> u64 {
+    output_json(&section_skip_progress_plan(&input_json(pointer, length)))
 }
 
 #[no_mangle]

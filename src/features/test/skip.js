@@ -6,7 +6,7 @@ import {st,save} from '../../core/store.js';
 import {scoreOf,LESSON_SCORE} from '../score/score.js';
 import {runQuiz} from './quiz.js';
 import {bullSvg} from '../../ui/mascot.js';
-import {pickQuestions,renderSkipIntro,sectionSkipPlan,markLessonsDone,evaluateSkipLog} from '../../wasm/client-logic.js';
+import {pickQuestions,renderSkipIntro,sectionSkipProgressPlan,markLessonsDone,evaluateSkipLog} from '../../wasm/client-logic.js';
 export const ids=n=>n.lessons||[n.lessonId];
 export const nodeQs=n=>ids(n).flatMap(i=>lessons[i]||[]);
 export const unitQs=u=>u.nodes.filter(n=>n.kind!=='intro'&&n.kind!=='boss').flatMap(nodeQs);
@@ -38,12 +38,15 @@ export function skipTest({title,qs,list:given,course,lessonIds,N=4,maxWrong=1,ok
 }
 
 // ── Saltar a una sección ──
-const doneN=n=>ids(n).every(i=>st.pl[i]);
-// Plan de la prueba: preguntas repartidas entre las secciones que se saltan (las más cercanas primero), máx. 10; se permite 1 error cada 5.
+// El estado de finalización, la selección de unidades pendientes y los IDs de lección los decide Rust.
 export function sectionPlan(course,unit){
-  const skipped=course.units.slice(0,course.units.indexOf(unit)).filter(u=>!u.nodes.every(doneN));
-  const {list,N,maxWrong}=sectionSkipPlan(skipped.map(unitQs));
-  return {skipped,list,N,maxWrong,lessonIds:skipped.flatMap(u=>u.nodes.flatMap(ids))};
+  const candidates=course.units.slice(0,course.units.indexOf(unit));
+  const result=sectionSkipProgressPlan({
+    units:candidates.map(({nodes})=>({nodes:nodes.map(({lessons,lessonId})=>({lessons,lessonId}))})),
+    pools:candidates.map(unitQs),
+    progress:st.pl||{}
+  });
+  return {...result,skipped:result.skippedIndices.map(index=>candidates[index])};
 }
 // Pantalla previa («¡Supera esta prueba para saltar a la sección!») y, si acepta, la prueba. onDone(sc|null) igual que skipTest.
 export function skipToSection({course,unit,onDone,onLater}){
