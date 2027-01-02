@@ -104,6 +104,7 @@ const {
   shop_item_json,
   shop_reward_json,
   shop_rotation_json,
+  shop_pass_view_json,
   apply_shop_action_json,
   secret_gem_reward_json,
   secret_discovery_json,
@@ -323,6 +324,10 @@ export function shopReward(level, premium) {
 
 export function shopRotation(input) {
   return callJson(shop_rotation_json, input);
+}
+
+export function shopPassView(input) {
+  return callJson(shop_pass_view_json, input);
 }
 
 export function shopApplyAction(input) {

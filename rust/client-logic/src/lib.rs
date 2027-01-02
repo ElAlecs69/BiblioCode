@@ -562,6 +562,136 @@ pub fn shop_rotation(input: &Value) -> Value {
     json!({"featured":featured_id,"daily":daily})
 }
 
+
+
+/// Calcula el modelo del pase de batalla: nivel, progreso de EXP y estado de
+/// reclamación de sus 60 recompensas. El host solo agrega los iconos visuales.
+pub fn shop_pass_view(input: &Value) -> Value {
+    let pass = input.get("pass").unwrap_or(&Value::Null);
+    let xp = field_number(input, "xp");
+    let gems = field_number(input, "gems");
+    let base = field_number(pass, "base");
+    let catalog = shop_catalog();
+    let level_count = field_number(&catalog, "levels");
+    let xp_per_level = field_number(&catalog, "xpPerLevel").max(1.0);
+    let level = js_min(level_count, ((xp - base) / xp_per_level).floor());
+    let into = (xp - base) % xp_per_level;
+    let percent = if level >= level_count {
+        100.0
+    } else {
+        into / xp_per_level * 100.0
+    };
+    let premium = truthy(pass.get("prem").unwrap_or(&Value::Null));
+    let claimed = pass.get("got").unwrap_or(&Value::Null);
+    let mut rows = Vec::new();
+
+    for number in 1..=(level_count.max(0.0) as usize) {
+        let n = number as f64;
+        let active = level >= n;
+        let mut cells = Vec::with_capacity(2);
+        for is_premium in [false, true] {
+            let prefix = if is_premium { "p" } else { "f" };
+            let claim_key = format!("{prefix}{number}");
+            let already_claimed = claimed
+                .get(&claim_key)
+                .is_some_and(truthy);
+            let locked = is_premium && !premium;
+            let ready = active && !already_claimed && !locked;
+            let state = if already_claimed {
+                "got"
+            } else if ready {
+                "ready"
+            } else {
+                "wait"
+            };
+            let mark = if already_claimed {
+                "✓"
+            } else if locked {
+                "🔒"
+            } else {
+                ""
+            };
+            let reward = shop_reward(&json!({"level":number,"premium":is_premium}));
+            cells.push(json!({
+                "premium":is_premium,
+                "state":state,
+                "disabled":!ready,
+                "claim":ready,
+                "claimKey":claim_key,
+                "mark":mark,
+                "reward":reward
+            }));
+        }
+        rows.push(json!({"level":number,"active":active,"cells":cells}));
+    }
+
+    let summary = if level >= level_count {
+        "¡Pase completado!".to_owned()
+    } else {
+        format!(
+            "{} / {} EXP para el nivel {}. Ganas EXP con cada lección.",
+            into,
+            xp_per_level,
+            level + 1.0
+        )
+    };
+
+    json!({
+        "level":level,
+        "levelCount":level_count,
+        "percent":percent,
+        "summary":summary,
+        "premium":premium,
+        "canBuy":gems >= field_number(&catalog, "passPrice"),
+        "price":field_number(&catalog, "passPrice"),
+        "rows":rows
+    })
+}
+
+#[cfg(test)]
+mod shop_pass_view_tests {
+    use super::shop_pass_view;
+    use serde_json::json;
+
+    #[test]
+    fn builds_pass_progress_and_claim_states_from_the_battle_pass_data() {
+        let view = shop_pass_view(&json!({
+            "pass":{"base":0,"prem":true,"got":{"f1":true,"p1":false}},
+            "xp":250,"gems":800
+        }));
+        assert_eq!(view["level"], 2.0);
+        assert_eq!(view["levelCount"], 30.0);
+        assert_eq!(view["percent"], 50.0);
+        assert_eq!(view["summary"], "50 / 100 EXP para el nivel 3. Ganas EXP con cada lección.");
+        assert_eq!(view["premium"], true);
+        assert_eq!(view["canBuy"], true);
+        assert_eq!(view["price"], 500.0);
+        assert_eq!(view["rows"].as_array().unwrap().len(), 30);
+        assert_eq!(view["rows"][0]["cells"][0]["state"], "got");
+        assert_eq!(view["rows"][0]["cells"][0]["claim"], false);
+        assert_eq!(view["rows"][0]["cells"][1]["state"], "ready");
+        assert_eq!(view["rows"][0]["cells"][1]["claimKey"], "p1");
+        assert_eq!(view["rows"][1]["active"], true);
+        assert_eq!(view["rows"][2]["active"], false);
+    }
+
+    #[test]
+    fn locks_premium_rewards_and_marks_the_pass_complete() {
+        let view = shop_pass_view(&json!({
+            "pass":{"base":0,"prem":false,"got":{}},
+            "xp":3000,"gems":0
+        }));
+        assert_eq!(view["level"], 30.0);
+        assert_eq!(view["percent"], 100.0);
+        assert_eq!(view["summary"], "¡Pase completado!");
+        assert_eq!(view["canBuy"], false);
+        assert_eq!(view["rows"][29]["cells"][0]["claim"], true);
+        assert_eq!(view["rows"][29]["cells"][1]["state"], "wait");
+        assert_eq!(view["rows"][29]["cells"][1]["mark"], "🔒");
+    }
+}
+
+
 fn shop_charge(gems: &mut f64, price: f64) -> bool {
     if *gems < price || price < 0.0 {
         return false;
@@ -16278,6 +16408,13 @@ pub unsafe extern "C" fn shop_reward_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn shop_rotation_json(pointer: u32, length: u32) -> u64 {
     output_json(&shop_rotation(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_pass_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_pass_view(&input_json(pointer, length)))
 }
 
 #[no_mangle]

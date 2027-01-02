@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopPassView,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1938,5 +1938,39 @@ test('Rust owns shop purchases, equipment, rewards and daily featured rotation',
   assert.equal(rotation.daily.length,6);
   assert.ok(!rotation.daily.includes(rotation.featured));
   assert.deepEqual(rotation,shopRotation({date:'2027-01-01'}));
+});
+
+
+
+test('Rust builds the battle-pass progress and reward claim states',()=>{
+  const view=shopPassView({
+    pass:{base:0,prem:true,got:{f1:true,p1:false}},
+    xp:250,gems:800
+  });
+  assert.equal(view.level,2);
+  assert.equal(view.levelCount,30);
+  assert.equal(view.percent,50);
+  assert.equal(view.summary,'50 / 100 EXP para el nivel 3. Ganas EXP con cada lección.');
+  assert.equal(view.premium,true);
+  assert.equal(view.canBuy,true);
+  assert.equal(view.price,500);
+  assert.equal(view.rows.length,30);
+  assert.equal(view.rows[0].cells[0].state,'got');
+  assert.equal(view.rows[0].cells[0].claim,false);
+  assert.equal(view.rows[0].cells[1].state,'ready');
+  assert.equal(view.rows[0].cells[1].claimKey,'p1');
+  assert.equal(view.rows[1].active,true);
+  assert.equal(view.rows[2].active,false);
+
+  const complete=shopPassView({
+    pass:{base:0,prem:false,got:{}},xp:3000,gems:0
+  });
+  assert.equal(complete.level,30);
+  assert.equal(complete.percent,100);
+  assert.equal(complete.summary,'¡Pase completado!');
+  assert.equal(complete.canBuy,false);
+  assert.equal(complete.rows[29].cells[0].claim,true);
+  assert.equal(complete.rows[29].cells[1].state,'wait');
+  assert.equal(complete.rows[29].cells[1].mark,'🔒');
 });
 

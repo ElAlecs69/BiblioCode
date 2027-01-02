@@ -6,7 +6,7 @@ import {MONTHS} from '../../data/challenges.js';
 import {avatar,me,navAvatar,pushAvatar} from '../profile/profile.js';
 import {toast} from '../../ui/toast.js';
 import {sfx} from '../../core/audio.js';
-import {renderShop as renderShopHtml,shopApplyAction,shopRotation} from '../../wasm/client-logic.js';
+import {renderShop as renderShopHtml,shopApplyAction,shopPassView,shopRotation} from '../../wasm/client-logic.js';
 
 const F={tab:'t'};
 const own=id=>!!st.own[id];
@@ -37,18 +37,18 @@ function skinsData(){
   };
 }
 function passTab(){
-  const p=pass(),L=lvl(),x=(st.xp-p.base)%XPL,pct=L>=LV?100:x/XPL*100;
-  const cell=(n,prem)=>{
-    const r=reward(n,prem),[ic,tx]=lab(r),k=(prem?'p':'f')+n,got=p.got[k],lock=prem&&!p.prem,ready=L>=n&&!got&&!lock;
-    const cls=got?'got':ready?'ready':'wait';
-    return {premium:!!prem,state:cls,disabled:!ready,claim:ready,claimKey:k,iconHtml:ic,text:tx,mark:got?'✓':lock?'🔒':''};
-  };
+  const view=shopPassView({pass:pass(),xp:st.xp,gems:st.g});
   return {
-    season:MONTHS[new Date().getMonth()].toUpperCase(),level:L,levelCount:LV,
-    percent:pct,summary:L>=LV?'¡Pase completado!':`${x} / ${XPL} EXP para el nivel ${L+1}. Ganas EXP con cada lección.`,
-    premium:!!p.prem,canBuy:st.g>=PASS_PRICE,price:PASS_PRICE,
-    rows:Array.from({length:LV},(_,i)=>i+1).map(n=>({
-      level:n,active:L>=n,cells:[cell(n,0),cell(n,1)]
+    season:MONTHS[new Date().getMonth()].toUpperCase(),
+    level:view.level,levelCount:view.levelCount,
+    percent:view.percent,summary:view.summary,premium:view.premium,
+    canBuy:view.canBuy,price:view.price,
+    rows:view.rows.map(row=>({
+      ...row,
+      cells:row.cells.map(cell=>{
+        const [iconHtml,text]=lab(cell.reward);
+        return {...cell,iconHtml,text};
+      })
     }))
   };
 }
