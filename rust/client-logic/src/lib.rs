@@ -5662,7 +5662,9 @@ pub fn advance_boss_finish(input: &Value) -> Value {
         object.insert("p".to_owned(), json!(progress));
     }
 
-    if mode == "loot" && !trophy.is_null() {
+    // El trofeo aparece al finalizar la disolución; su primer paso de física
+    // empieza en el siguiente frame, como en la implementación anterior.
+    if mode == "loot" && !trophy.is_null() && !dissolved {
         let x = field_number(&trophy, "x");
         let mut y = field_number(&trophy, "y");
         let mut vy = field_number(&trophy, "vy");
@@ -5739,7 +5741,7 @@ mod boss_answer_transition_tests {
 
         let resumed = resume_boss_round(&json!({"boss":bonus["boss"],"t":3.3}));
         assert_eq!(resumed["mode"], "fight");
-        assert_eq!(resumed["boss"]["q"], 2);
+        assert_eq!(resumed["boss"]["q"].as_f64(), Some(2.0));
         assert_eq!(resumed["boss"]["st"], "move");
         assert!((resumed["boss"]["until"].as_f64().unwrap() - 4.7).abs() < 1e-9);
     }
