@@ -155,6 +155,9 @@ const {
   render_header_pop_json,
   render_boot_error_json,
   render_lesson_summary_json,
+  week_activity_days_json,
+  lesson_summary_copy_json,
+  lesson_summary_steps_json,
   render_exercise_widget_json,
   render_code_exercise_json,
   render_slide_graph_json,
@@ -932,6 +935,18 @@ export function renderLessonSummary(input) {
     throw new TypeError('Expected a supported lesson-summary kind');
   }
   return callJson(render_lesson_summary_json, input);
+}
+
+export function weekActivityDays(input) {
+  return callJson(week_activity_days_json, input);
+}
+
+export function lessonSummaryCopy(input) {
+  return callJson(lesson_summary_copy_json, input);
+}
+
+export function lessonSummarySteps(input) {
+  return callJson(lesson_summary_steps_json, input);
 }
 
 export function renderExerciseWidget(input) {

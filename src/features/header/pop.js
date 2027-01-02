@@ -3,14 +3,19 @@ import {st,save,MAX_HP,infinite,today} from '../../core/store.js';
 import {courses,programCatalog,course,setCourse} from '../../data/course.js';
 import {HP_PRICE} from '../../data/shop.js';
 import {levelOf,scoreOf} from '../score/score.js';
-import {renderHeaderPop} from '../../wasm/client-logic.js';
+import {renderHeaderPop,weekActivityDays} from '../../wasm/client-logic.js';
 let box,cur,timer;
 const hide=()=>{clearTimeout(timer);box?.remove();box=null;cur=null};
 const later=()=>{clearTimeout(timer);timer=setTimeout(hide,180)};
 const DAYS=['L','Ma','Mi','J','V','S','D'];
 export const weekDays=()=>week();
-function week(){const n=new Date(),dow=(n.getDay()+6)%7,mon=new Date(n.getFullYear(),n.getMonth(),n.getDate()-dow);
-  return DAYS.map((d,i)=>{const x=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i);return {d,on:!!(st.act||{})[x.toDateString()],now:i===dow,past:i<dow}})}
+function week(){
+  const now=new Date();
+  return weekActivityDays({
+    year:now.getFullYear(),month:now.getMonth()+1,day:now.getDate(),
+    weekday:(now.getDay()+6)%7,activity:st.act||{},labels:DAYS
+  });
+}
 const left=()=>{const e=new Date();e.setHours(24,0,0,0);const m=Math.max(0,e-Date.now()),h=Math.floor(m/36e5);return h?`${h} h ${Math.floor(m%36e5/6e4)} min`:`${Math.floor(m/6e4)} min`};
 function popData(kind){
   if(kind==='course'){

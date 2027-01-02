@@ -3898,6 +3898,237 @@ pub fn render_boot_error(input: &Value) -> Value {
     )
 }
 
+
+
+fn calendar_is_leap_year(year: i32) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn calendar_days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if calendar_is_leap_year(year) => 29,
+        2 => 28,
+        _ => 30,
+    }
+}
+
+fn calendar_shift_date(mut year: i32, mut month: u32, mut day: u32, offset: i32) -> (i32, u32, u32) {
+    if offset < 0 {
+        for _ in 0..(-offset) {
+            if day > 1 {
+                day -= 1;
+            } else {
+                if month == 1 {
+                    year -= 1;
+                    month = 12;
+                } else {
+                    month -= 1;
+                }
+                day = calendar_days_in_month(year, month);
+            }
+        }
+    } else {
+        for _ in 0..offset {
+            if day < calendar_days_in_month(year, month) {
+                day += 1;
+            } else if month == 12 {
+                year += 1;
+                month = 1;
+                day = 1;
+            } else {
+                month += 1;
+                day = 1;
+            }
+        }
+    }
+    (year, month, day)
+}
+
+fn calendar_date_key(year: i32, month: u32, day: u32, weekday: usize) -> String {
+    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ];
+    format!(
+        "{} {} {} {}",
+        WEEKDAYS[weekday % 7],
+        MONTHS[(month.saturating_sub(1) as usize).min(11)],
+        day,
+        year
+    )
+}
+
+/// Construye la semana local de lunes a domingo. El host entrega año/mes/día
+/// locales; Rust desplaza las fechas y consulta el calendario histórico de actividad.
+pub fn week_activity_days(input: &Value) -> Value {
+    let year = field_number(input, "year") as i32;
+    let month = (field_number(input, "month") as u32).clamp(1, 12);
+    let day = field_number(input, "day").max(1.0) as u32;
+    let weekday = (field_number(input, "weekday") as usize).min(6);
+    let activity = input.get("activity").unwrap_or(&Value::Null);
+    let labels = input.get("labels").and_then(Value::as_array);
+    let (monday_year, monday_month, monday_day) =
+        calendar_shift_date(year, month, day, -(weekday as i32));
+
+    let days = (0..7)
+        .map(|index| {
+            let (date_year, date_month, date_day) = calendar_shift_date(
+                monday_year,
+                monday_month,
+                monday_day,
+                index,
+            );
+            let key = calendar_date_key(date_year, date_month, date_day, index);
+            let label = labels
+                .and_then(|items| items.get(index))
+                .map(js_string)
+                .unwrap_or_else(|| ["L", "Ma", "Mi", "J", "V", "S", "D"][index].to_owned());
+            json!({
+                "d":label,
+                "on":activity.get(&key).is_some_and(truthy),
+                "now":index == weekday,
+                "past":index < weekday,
+                "date":key
+            })
+        })
+        .collect::<Vec<_>>();
+    json!(days)
+}
+
+/// Devuelve el texto y etiqueta de acierto del resumen de una lección.
+pub fn lesson_summary_copy(input: &Value) -> Value {
+    let accuracy = field_number(input, "accuracy");
+    let perfect = accuracy >= 100.0;
+    let accuracy_label = if accuracy >= 100.0 {
+        "INCREÍBLE"
+    } else if accuracy >= 85.0 {
+        "EXCELENTE"
+    } else if accuracy >= 60.0 {
+        "MUY BIEN"
+    } else {
+        "SIGUE ASÍ"
+    };
+    let practice = input.get("practice").is_some_and(truthy);
+    let title = if practice {
+        "¡Práctica completada!"
+    } else if perfect {
+        "¡Lección perfecta!"
+    } else {
+        "¡Lección completada!"
+    };
+    let message = if perfect {
+        "No tuviste ningún error en esta lección"
+    } else if accuracy >= 80.0 {
+        "Casi perfecto, ¡sigue así!"
+    } else {
+        "Cada práctica cuenta. ¡Vas mejorando!"
+    };
+    json!({
+        "perfect":perfect,
+        "accuracyLabel":accuracy_label,
+        "title":title,
+        "message":message
+    })
+}
+
+/// Selecciona en orden las pantallas de cierre. El JS solo enlaza cada clave
+/// con su renderizador y conserva la orquestación visual del navegador.
+pub fn lesson_summary_steps(input: &Value) -> Value {
+    let mut steps = vec!["result"];
+    let score = input.get("score").filter(|value| truthy(value));
+    if score.is_some_and(|value| {
+        number(value.get("to")) > number(value.get("from"))
+    }) {
+        steps.push("score");
+    }
+    if field_number(input, "streak") > field_number(input, "streak0") {
+        steps.push("streak");
+    }
+    if input.get("quests").is_some_and(truthy) {
+        steps.push("quests");
+    }
+    json!(steps)
+}
+
+#[cfg(test)]
+mod weekly_calendar_and_summary_tests {
+    use super::{lesson_summary_copy, lesson_summary_steps, week_activity_days};
+    use serde_json::json;
+
+    #[test]
+    fn builds_local_week_across_month_and_year_boundaries() {
+        // 1 de enero de 2027 fue viernes: lunes de esa semana es 28-12-2026.
+        let result = week_activity_days(&json!({
+            "year":2027,"month":1,"day":1,"weekday":4,
+            "labels":["L","Ma","Mi","J","V","S","D"],
+            "activity":{
+                "Mon Dec 28 2026":true,
+                "Fri Jan 1 2027":true,
+                "Sun Jan 3 2027":false
+            }
+        }));
+        assert_eq!(result[0]["date"], "Mon Dec 28 2026");
+        assert_eq!(result[0]["on"], true);
+        assert_eq!(result[0]["past"], true);
+        assert_eq!(result[4]["date"], "Fri Jan 1 2027");
+        assert_eq!(result[4]["on"], true);
+        assert_eq!(result[4]["now"], true);
+        assert_eq!(result[4]["past"], false);
+        assert_eq!(result[6]["date"], "Sun Jan 3 2027");
+        assert_eq!(result[6]["now"], false);
+    }
+
+    #[test]
+    fn handles_leap_day_when_building_a_week() {
+        let result = week_activity_days(&json!({
+            "year":2024,"month":2,"day":29,"weekday":3,
+            "labels":["L","Ma","Mi","J","V","S","D"],
+            "activity":{"Thu Feb 29 2024":true}
+        }));
+        assert_eq!(result[3]["date"], "Thu Feb 29 2024");
+        assert_eq!(result[3]["on"], true);
+        assert_eq!(result[4]["date"], "Fri Mar 1 2024");
+    }
+
+    #[test]
+    fn selects_summary_copy_using_the_legacy_accuracy_thresholds() {
+        let perfect = lesson_summary_copy(&json!({"accuracy":100,"practice":false}));
+        assert_eq!(perfect["title"], "¡Lección perfecta!");
+        assert_eq!(perfect["message"], "No tuviste ningún error en esta lección");
+        assert_eq!(perfect["accuracyLabel"], "INCREÍBLE");
+
+        let practice = lesson_summary_copy(&json!({"accuracy":95,"practice":true}));
+        assert_eq!(practice["title"], "¡Práctica completada!");
+        assert_eq!(practice["message"], "Casi perfecto, ¡sigue así!");
+        assert_eq!(practice["accuracyLabel"], "EXCELENTE");
+
+        let low = lesson_summary_copy(&json!({"accuracy":60,"practice":false}));
+        assert_eq!(low["accuracyLabel"], "MUY BIEN");
+        assert_eq!(low["message"], "Cada práctica cuenta. ¡Vas mejorando!");
+    }
+
+    #[test]
+    fn selects_summary_screens_in_the_original_order() {
+        let screens = lesson_summary_steps(&json!({
+            "score":{"from":2,"to":3},
+            "streak":5,"streak0":4,
+            "quests":[]
+        }));
+        assert_eq!(screens, json!(["result","score","streak","quests"]));
+
+        let minimal = lesson_summary_steps(&json!({
+            "score":{"from":4,"to":4},
+            "streak":2,"streak0":2,
+            "quests":null
+        }));
+        assert_eq!(minimal, json!(["result"]));
+    }
+}
+
+
 pub fn render_lesson_summary(input: &Value) -> Value {
     let html = match field_text(input, "kind").as_str() {
         "result" => {
@@ -14667,6 +14898,27 @@ pub unsafe extern "C" fn render_boot_error_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_lesson_summary_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_lesson_summary(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn week_activity_days_json(pointer: u32, length: u32) -> u64 {
+    output_json(&week_activity_days(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn lesson_summary_copy_json(pointer: u32, length: u32) -> u64 {
+    output_json(&lesson_summary_copy(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn lesson_summary_steps_json(pointer: u32, length: u32) -> u64 {
+    output_json(&lesson_summary_steps(&input_json(pointer, length)))
 }
 
 #[no_mangle]

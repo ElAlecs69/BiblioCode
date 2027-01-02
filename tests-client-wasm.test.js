@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1455,5 +1455,52 @@ test('Rust computes path node completion counts and the next lesson id',()=>{
   });
   assert.deepEqual(legacy.lessonIds,['legacy']);
   assert.equal(legacy.done,true);
+});
+
+
+
+test('Rust builds the local weekly activity calendar across month, year and leap-day boundaries',()=>{
+  const week=weekActivityDays({
+    year:2027,month:1,day:1,weekday:4,
+    labels:['L','Ma','Mi','J','V','S','D'],
+    activity:{'Mon Dec 28 2026':true,'Fri Jan 1 2027':true}
+  });
+  assert.equal(week.length,7);
+  assert.equal(week[0].date,'Mon Dec 28 2026');
+  assert.equal(week[0].on,true);
+  assert.equal(week[4].date,'Fri Jan 1 2027');
+  assert.equal(week[4].on,true);
+  assert.equal(week[4].now,true);
+  assert.equal(week[5].date,'Sat Jan 2 2027');
+  assert.equal(week[6].date,'Sun Jan 3 2027');
+  const leap=weekActivityDays({
+    year:2024,month:2,day:29,weekday:3,
+    labels:['L','Ma','Mi','J','V','S','D'],activity:{'Thu Feb 29 2024':true}
+  });
+  assert.equal(leap[3].date,'Thu Feb 29 2024');
+  assert.equal(leap[3].on,true);
+  assert.equal(leap[4].date,'Fri Mar 1 2024');
+});
+
+test('Rust selects lesson-summary copy and screens from accuracy and progress',()=>{
+  const perfect=lessonSummaryCopy({accuracy:100,practice:false});
+  assert.deepEqual(perfect,{
+    perfect:true,accuracyLabel:'INCREÍBLE',
+    title:'¡Lección perfecta!',message:'No tuviste ningún error en esta lección'
+  });
+  const practice=lessonSummaryCopy({accuracy:95,practice:true});
+  assert.equal(practice.title,'¡Práctica completada!');
+  assert.equal(practice.accuracyLabel,'EXCELENTE');
+  assert.equal(practice.message,'Casi perfecto, ¡sigue así!');
+  const low=lessonSummaryCopy({accuracy:60,practice:false});
+  assert.equal(low.accuracyLabel,'MUY BIEN');
+  assert.equal(low.message,'Cada práctica cuenta. ¡Vas mejorando!');
+
+  assert.deepEqual(lessonSummarySteps({
+    score:{from:2,to:3},streak:5,streak0:4,quests:[]
+  }),['result','score','streak','quests']);
+  assert.deepEqual(lessonSummarySteps({
+    score:{from:4,to:4},streak:2,streak0:2,quests:null
+  }),['result']);
 });
 
