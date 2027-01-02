@@ -26,24 +26,24 @@ const modules = {
 
 function assertSerializable(value, path = "$", ancestors = new WeakSet()) {
   if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
-    throw new TypeError(\`Valor no serializable en \${path}\`);
+    throw new TypeError(`Valor no serializable en ${path}`);
   }
   if (!value || typeof value !== "object") return;
-  if (ancestors.has(value)) throw new TypeError(\`Referencia circular en \${path}\`);
+  if (ancestors.has(value)) throw new TypeError(`Referencia circular en ${path}`);
   ancestors.add(value);
   for (const [key, child] of Object.entries(value)) {
-    assertSerializable(child, \`\${path}.\${key}\`, ancestors);
+    assertSerializable(child, `${path}.${key}`, ancestors);
   }
   ancestors.delete(value);
 }
 for (const [id, module] of Object.entries(modules)) {
   if (!module || !Array.isArray(module.units)) {
-    throw new TypeError(\`El módulo \${id} debe exponer units[]\`);
+    throw new TypeError(`El módulo ${id} debe exponer units[]`);
   }
 }
 assertSerializable(modules);
-const content = JSON.stringify(modules, null, 2) + "\\n";
+const content = JSON.stringify(modules, null, 2) + "\n";
 const target = fileURLToPath(new URL("../rust/client-logic/data/curricular-modules.json", import.meta.url));
 await mkdir(dirname(target), { recursive: true });
 await writeFile(target, content, "utf8");
-process.stdout.write(\`Exportados \${Object.keys(modules).length} módulos curriculares (\${Buffer.byteLength(content)} bytes)\\n\`);
+process.stdout.write(`Exportados ${Object.keys(modules).length} módulos curriculares (${Buffer.byteLength(content)} bytes)\n`);
