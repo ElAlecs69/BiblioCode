@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,applyShopAction,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
