@@ -1612,9 +1612,9 @@ test('Rust selects pending sections and their lesson IDs for the section-skip as
     pools:[[{q:'qa'}],[{q:'qb'}],[{q:'qc'}]],
     randomSeed:.1
   });
-  assert.deepEqual(multiple.skippedIndices,[0,1]);
-  assert.deepEqual(multiple.lessonIds,['a','b']);
-  assert.equal(multiple.list.length,2);
+  assert.deepEqual(multiple.skippedIndices,[0,1,2]);
+  assert.deepEqual(multiple.lessonIds,['a','b','c']);
+  assert.equal(multiple.list.length,3);
 });
 
 
