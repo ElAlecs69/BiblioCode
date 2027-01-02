@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,gameClamp,stunBossHero,advanceRunState,resolveRunAnswer,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,stunBossHero,advanceRunState,resolveRunAnswer,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1369,5 +1369,62 @@ test('Rust owns run answer transitions and enemy hit/death timers',()=>{
   assert.equal(wrong.hero.flash,.7);
   assert.equal(wrong.red,.5);
   assert.equal(wrong.enemies[0].lt,2);
+});
+
+
+
+test('Rust owns boss answer bonus, round resume, death, trophy and victory transitions',()=>{
+  const hero=()=>({x:90,y:80,pose:'walk',t0:0,until:0,flash:0});
+  const boss=()=>({x:150,y:80,hp:40,q:1,st:'roar',p:0,bonusAt:null,trophyReady:false});
+
+  const good=resolveBossAnswer({
+    hero:hero(),boss:boss(),mode:'ask',t:3,good:true,red:.2
+  });
+  assert.equal(good.mode,'special');
+  assert.equal(good.hero.pose,'atk');
+  assert.equal(good.boss.bonusAt,3.25);
+
+  const wrong=resolveBossAnswer({
+    hero:hero(),boss:boss(),mode:'ask',t:3,good:false,red:0
+  });
+  assert.equal(wrong.mode,'ask');
+  assert.equal(wrong.hero.pose,'hit');
+  assert.equal(wrong.hero.flash,.7);
+  assert.equal(wrong.red,.5);
+
+  const bonus=advanceBossFinish({
+    mode:'special',boss:good.boss,bossProgress:0,trophy:null,hero:good.hero,
+    dt:0,t:3.25,red:.3
+  });
+  assert.equal(bonus.bonusApplied,true);
+  assert.equal(bonus.boss.hp,35);
+  assert.equal(bonus.boss.flash,.4);
+  assert.equal(bonus.red,0);
+
+  const resumed=resumeBossRound({boss:bonus.boss,t:3.3});
+  assert.equal(resumed.mode,'fight');
+  assert.equal(resumed.boss.q,2);
+  assert.equal(resumed.boss.st,'move');
+  assert.equal(resumed.boss.until,4.7);
+
+  const death=beginBossDeath({boss:resumed.boss,mode:'fight'});
+  assert.equal(death.mode,'dying');
+  assert.equal(death.boss.st,'dying');
+  assert.equal(death.boss.p,0);
+
+  const dissolved=advanceBossFinish({
+    mode:'dying',boss:death.boss,bossProgress:.999,trophy:null,hero:hero(),
+    dt:.01,t:5,red:.1,arenaWidth:192,trophyLand:96
+  });
+  assert.equal(dissolved.mode,'loot');
+  assert.equal(dissolved.dissolved,true);
+  assert.equal(dissolved.trophy.x,96);
+  assert.equal(dissolved.trophy.y,-10);
+
+  const won=finishBossWin({hero:hero(),trophy:dissolved.trophy,t:6});
+  assert.equal(won.mode,'win');
+  assert.equal(won.hero.pose,'win');
+  assert.equal(won.trophy,null);
+  assert.equal(won.wonAt,6);
 });
 

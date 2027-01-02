@@ -179,6 +179,10 @@ const {
   advance_boss_combat_json,
   stun_boss_hero_json,
   advance_boss_finish_json,
+  resolve_boss_answer_json,
+  resume_boss_round_json,
+  begin_boss_death_json,
+  finish_boss_win_json,
   person_sprite_json,
   sky_gradient_json,
   sprite_enemy_box_json,
@@ -1041,6 +1045,22 @@ export function stunBossHero(input) {
 
 export function advanceBossFinish(input) {
   return callJson(advance_boss_finish_json, input);
+}
+
+export function resolveBossAnswer(input) {
+  return callJson(resolve_boss_answer_json, input);
+}
+
+export function resumeBossRound(input) {
+  return callJson(resume_boss_round_json, input);
+}
+
+export function beginBossDeath(input) {
+  return callJson(begin_boss_death_json, input);
+}
+
+export function finishBossWin(input) {
+  return callJson(finish_boss_win_json, input);
 }
 
 export function personSprite(input) {

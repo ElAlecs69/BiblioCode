@@ -26,7 +26,7 @@ Avance del generador docente: la selección de los ejercicios de la Unidad 3 y l
 
 En el modo aventura, el clamp de movimiento y límites numéricos ahora también usa una exportación escalar Rust/WASM, sin serialización JSON por fotograma; la capa JS conserva eventos de entrada, `requestAnimationFrame` y canvas.
 
-Los sprites conservan el pintado y la animación en el canvas; Rust/WASM calcula los hitboxes de enemigos, sombreado RGB y transiciones del modo aventura: movimiento/salto, colisiones, estados de impacto y muerte temporizados, IA del jefe, proyectiles, ataques, daño, stun, retroceso, invulnerabilidad y caída/recogida del trofeo. JavaScript conserva la captura de entrada, `requestAnimationFrame`, canvas, audio/partículas y feedback DOM.
+Los sprites conservan el pintado y la animación en el canvas; Rust/WASM calcula los hitboxes de enemigos, sombreado RGB y transiciones del modo aventura: movimiento/salto, colisiones, estados de impacto y muerte temporizados, IA del jefe, proyectiles, ataques, daño, bonus por respuesta, reanudación de rondas, stun, retroceso, invulnerabilidad, derrota/victoria y caída/recogida del trofeo. JavaScript conserva la captura de entrada, `requestAnimationFrame`, canvas, audio/partículas y feedback DOM.
 
 Validación de la tanda del mundo: compilación WASM, formato y 56 pruebas Rust cliente y 45 pruebas combinadas de cliente/WASM y UI pasaron. `npm test` registró 157 aprobadas, 0 fallidas y 16 integraciones omitidas por falta de `TEST_DATABASE_URL`.
 

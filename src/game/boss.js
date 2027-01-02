@@ -8,11 +8,9 @@ import {drawHero,drawEnemy,drawTrophy,drawShot,bang,enemyBox,shadow} from './spr
 import {buildStage,panel} from './ui.js';
 import {Fx,input,loop,timers,clamp} from './kit.js';
 import {music} from '../core/music.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,renderGameControls,stunBossHero} from '../wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,renderGameControls,resolveBossAnswer,resumeBossRound,stunBossHero} from '../wasm/client-logic.js';
 
 const BOSS_HURTS_HERO=true;   // los golpes del jefe quitan una vida (además de empujar y aturdir)
-const DMG={melee:7,ranged:4,bonus:5};
-const CD={melee:.45,ranged:.55};
 const TOP=64,BOT=102,XMIN=12,XMAX=W-12;
 
 export function mountBoss(root,ctl){
@@ -39,7 +37,6 @@ export function mountBoss(root,ctl){
   ui.hint('Muévete con las flechas / WASD, salta con ESPACIO y ataca con clic izquierdo, J o K (o el botón). Esc pausa el juego. Saltar esquiva sus golpes bajos.');
   ui.banner(B.title,B.name,2200);tm.at(2.2,()=>{mode='fight';boss.st='move';boss.until=t+1.2});
 
-  const setPose=(p,d)=>{hero.pose=p;hero.t0=t;hero.until=t+d};
   const bossBox=()=>({x0:boss.x-bb.w/2,x1:boss.x+bb.w/2});
   function askQ(){
     mode='ask';boss.st='roar';boss.until=t+9;boss.shots=[];hero.shots=[];ui.hint('');tone(110,0,.4,'sawtooth',.12);ui.shake();
@@ -48,24 +45,37 @@ export function mountBoss(root,ctl){
   const show=()=>pn.ask(ctl.ex[boss.q],{name:B.name+' · pregunta '+(boss.q+1)+'/'+n,color:'#ff6b6b',btn:'Responder ⚔',onSubmit:submit,boss:true,onSkip:()=>{ctl.skip(boss.q);tone(300,0,.06,'triangle',.06);tone(450,.06,.08,'triangle',.06);floatText('Otra pregunta',ui.cv);show()}});
   function submit(val){
     const res=ctl.grade(boss.q,val);if(!res)return;
+    const transition=resolveBossAnswer({hero,boss,mode,t,good:!!res.good,red});
+    Object.assign(hero,transition.hero);Object.assign(boss,transition.boss);
+    mode=transition.mode;red=transition.red;
     if(res.good){
-      mode='special';setPose('atk',.5);ui.shake();
-      tm.at(.25,()=>{fx.burst(boss.x,boss.y-bb.h/2,34,['#fff','#ffd23f','#ff9600'],85,70);red=0;boss.flash=.4;tone(660,0,.12,'square',.1);tone(880,.08,.2,'square',.1);
-        boss.hp=Math.max(0,boss.hp-DMG.bonus);ui.boss(B.name,boss.hp/100);ui.prog(1-boss.hp/100)});
-      tm.at(.8,()=>{floatText('−'+DMG.bonus+'%',ui.cv);
+      ui.shake();
+      tm.at(.8,()=>{floatText('−5%',ui.cv);
         pn.feedback({good:1,title:'¡Golpe certero! +'+res.g+' XP',text:res.why,btn:'¡A pelear! ▶',onNext:resume})});
     }else{
-      setPose('hit',.7);hero.flash=.7;red=.5;ui.shake();ui.lives(res.hp);fx.burst(hero.x,hero.y-12,12,['#ff4b4b','#fff'],50,40);
+      ui.shake();ui.lives(res.hp);fx.burst(hero.x,hero.y-12,12,['#ff4b4b','#fff'],50,40);
       tm.at(.55,()=>pn.feedback({good:0,title:res.hp?'¡El jefe te golpea! −1 ❤️':'Sin vidas',
         text:res.hp?(res.hint||'Revisa el concepto implicado y prueba un paso distinto; la pista no revela el resultado.'):'Practica para recuperarlas y vuelve a intentarlo.',
         btn:res.hp?'Reintentar':'Salir',onNext:res.hp?()=>{ctl.retry();show()}:()=>ctl.dead()}));
     }
   }
-  function resume(){boss.q++;pn.hide();mode='fight';boss.st='move';boss.until=t+1.4;if(boss.hp<=0)die()}
-  function die(){mode='dying';boss.st='dying';boss.p=0;pn.hide();ui.hint('');sfx.ach();ui.shake();
+  function resume(){
+    const transition=resumeBossRound({boss,t});
+    Object.assign(boss,transition.boss);mode=transition.mode;pn.hide();
+    if(transition.defeated)die();
+  }
+  function die(){
+    const transition=beginBossDeath({boss,mode});
+    Object.assign(boss,transition.boss);mode=transition.mode;
+    pn.hide();ui.hint('');sfx.ach();ui.shake();
     for(let i=0;i<4;i++)tm.at(i*.35,()=>fx.burst(boss.x+(Math.random()-.5)*bb.w,boss.y-Math.random()*bb.h,22,['#fff',B.pal.body,B.pal.dark,'#ffd23f'],80,70));
-    tm.at(1.6,()=>{mode='loot';trophy={x:W/2,y:-10,vy:0,land:Math.round(LANE-6)};ui.hint('¡Recoge el trofeo!');ui.banner('¡Jefe derrotado!','Recoge tu trofeo',1800)})}
-  function win(){mode='win';won=t;hero.pose='win';trophy=null;ui.hint('');sfx.win();confetti();fx.burst(hero.x,hero.y-30,40,['#ffc800','#fff3a0','#58cc02','#1cb0f6','#ff4b4b'],70,70);tm.at(2.1,()=>ctl.win())}
+  }
+  function win(){
+    const transition=finishBossWin({hero,trophy,t});
+    Object.assign(hero,transition.hero);mode=transition.mode;won=transition.wonAt;trophy=transition.trophy;
+    ui.hint('');sfx.win();confetti();fx.burst(hero.x,hero.y-30,40,['#ffc800','#fff3a0','#58cc02','#1cb0f6','#ff4b4b'],70,70);
+    tm.at(2.1,()=>ctl.win());
+  }
 
   function bossAI(dt){
     const far=Math.abs(hero.x-boss.x)>58;
@@ -116,8 +126,18 @@ export function mountBoss(root,ctl){
     else if(combat.defeated)die();
     if(mode==='fight')bossAI(dt);
     if(mode==='ask'||mode==='special')boss.dir=hero.x<boss.x?-1:1;
-    const finish=advanceBossFinish({mode,bossProgress:boss.p,trophy,hero,dt});
-    boss.p=finish.bossProgress;trophy=finish.trophy;
+    const finish=advanceBossFinish({
+      mode,boss,bossProgress:boss.p,trophy,hero,dt,t,red,
+      arenaWidth:W,trophyLand:Math.round(LANE-6)
+    });
+    Object.assign(boss,finish.boss);
+    boss.p=finish.bossProgress;mode=finish.mode;red=finish.red;trophy=finish.trophy;
+    if(finish.bonusApplied){
+      fx.burst(boss.x,boss.y-bb.h/2,34,['#fff','#ffd23f','#ff9600'],85,70);
+      tone(660,0,.12,'square',.1);tone(880,.08,.2,'square',.1);
+      ui.boss(B.name,boss.hp/100);ui.prog(1-boss.hp/100);
+    }
+    if(finish.dissolved){ui.hint('¡Recoge el trofeo!');ui.banner('¡Jefe derrotado!','Recoge tu trofeo',1800)}
     if(finish.collected)win();
   }
   function draw(){

@@ -5466,17 +5466,118 @@ pub fn stun_boss_hero(input: &Value) -> Value {
 }
 
 /// Avanza la disolución del jefe y la física de caída del trofeo.
+
+
+/// Resuelve una respuesta del combate contra el jefe. El bonus de daño se agenda
+/// y se aplica después desde advance_boss_finish, no desde un timer JavaScript.
+pub fn resolve_boss_answer(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("ask").to_owned();
+    let time = field_number(input, "t");
+    let good = input.get("good").is_some_and(truthy);
+    let mut red = field_number(input, "red");
+
+    if good {
+        mode = "special".to_owned();
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("pose".to_owned(), json!("atk"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.5));
+        }
+        if let Some(object) = boss.as_object_mut() {
+            object.insert("bonusAt".to_owned(), json!(time + 0.25));
+        }
+    } else {
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("pose".to_owned(), json!("hit"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.7));
+            object.insert("flash".to_owned(), json!(0.7));
+        }
+        red = 0.5;
+    }
+    json!({"hero":hero,"boss":boss,"mode":mode,"red":red})
+}
+
+/// Avanza al siguiente reto del jefe y restablece su estado de combate.
+pub fn resume_boss_round(input: &Value) -> Value {
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let time = field_number(input, "t");
+    let next_question = field_number(&boss, "q") + 1.0;
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("q".to_owned(), json!(next_question));
+        object.insert("st".to_owned(), json!("move"));
+        object.insert("until".to_owned(), json!(time + 1.4));
+    }
+    let defeated = field_number(&boss, "hp") <= 0.0;
+    json!({"boss":boss,"mode":"fight","defeated":defeated})
+}
+
+/// Marca el comienzo de la secuencia de derrota del jefe.
+pub fn begin_boss_death(input: &Value) -> Value {
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("st".to_owned(), json!("dying"));
+        object.insert("p".to_owned(), json!(0.0));
+        object.insert("trophyReady".to_owned(), json!(false));
+    }
+    json!({"boss":boss,"mode":"dying"})
+}
+
+/// Finaliza la transición de recogida del trofeo y fija el estado de victoria.
+pub fn finish_boss_win(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let time = field_number(input, "t");
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("pose".to_owned(), json!("win"));
+    }
+    json!({"hero":hero,"mode":"win","trophy":Value::Null,"wonAt":time})
+}
+
+
 pub fn advance_boss_finish(input: &Value) -> Value {
     let dt = field_number(input, "dt");
-    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("");
+    let time = field_number(input, "t");
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("").to_owned();
     let hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
     let mut progress = field_number(input, "bossProgress");
     let mut trophy = input.get("trophy").cloned().unwrap_or(Value::Null);
     let mut collected = false;
+    let mut bonus_applied = false;
+    let mut dissolved = false;
+    let mut red = field_number(input, "red");
+
+    // La bonificación queda programada en el estado del jefe y se aplica una sola vez.
+    if boss.get("bonusAt").and_then(Value::as_f64).is_some_and(|at| time >= at) {
+        let hp = js_max(0.0, field_number(&boss, "hp") - 5.0);
+        if let Some(object) = boss.as_object_mut() {
+            object.insert("hp".to_owned(), json!(hp));
+            object.insert("flash".to_owned(), json!(0.4));
+            object.insert("bonusAt".to_owned(), Value::Null);
+        }
+        bonus_applied = true;
+        red = 0.0;
+    }
 
     if mode == "dying" {
         progress = js_min(1.0, progress + dt / 1.6);
+        if progress >= 1.0 && !truthy(boss.get("trophyReady").unwrap_or(&Value::Null)) {
+            let arena_width = input.get("arenaWidth").map(|v| number(Some(v))).unwrap_or(192.0);
+            let land = input.get("trophyLand").map(|v| number(Some(v))).unwrap_or(96.0);
+            trophy = json!({"x":arena_width / 2.0,"y":-10.0,"vy":0.0,"land":land});
+            mode = "loot".to_owned();
+            dissolved = true;
+            if let Some(object) = boss.as_object_mut() {
+                object.insert("trophyReady".to_owned(), json!(true));
+            }
+        }
     }
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("p".to_owned(), json!(progress));
+    }
+
     if mode == "loot" && !trophy.is_null() {
         let mut x = field_number(&trophy, "x");
         let mut y = field_number(&trophy, "y");
@@ -5497,8 +5598,93 @@ pub fn advance_boss_finish(input: &Value) -> Value {
         }
     }
 
-    json!({"bossProgress":progress,"trophy":trophy,"collected":collected})
+    json!({
+        "bossProgress":progress,"boss":boss,"mode":mode,"red":red,
+        "trophy":trophy,"collected":collected,"bonusApplied":bonus_applied,"dissolved":dissolved
+    })
 }
+
+
+
+#[cfg(test)]
+mod boss_answer_transition_tests {
+    use super::{advance_boss_finish, begin_boss_death, finish_boss_win, resolve_boss_answer, resume_boss_round};
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":90.0,"y":80.0,"pose":"walk","t0":0.0,"until":0.0,"flash":0.0})
+    }
+    fn boss() -> serde_json::Value {
+        json!({"x":150.0,"y":80.0,"hp":40.0,"q":1,"st":"roar","p":0.0,
+            "bonusAt":null,"trophyReady":false})
+    }
+
+    #[test]
+    fn correct_and_wrong_boss_answers_transition_in_rust() {
+        let good = resolve_boss_answer(&json!({
+            "hero":hero(),"boss":boss(),"mode":"ask","t":3.0,"good":true,"red":0.2
+        }));
+        assert_eq!(good["mode"], "special");
+        assert_eq!(good["hero"]["pose"], "atk");
+        assert!((good["hero"]["until"].as_f64().unwrap() - 3.5).abs() < 1e-9);
+        assert!((good["boss"]["bonusAt"].as_f64().unwrap() - 3.25).abs() < 1e-9);
+
+        let wrong = resolve_boss_answer(&json!({
+            "hero":hero(),"boss":boss(),"mode":"ask","t":3.0,"good":false,"red":0.0
+        }));
+        assert_eq!(wrong["mode"], "ask");
+        assert_eq!(wrong["hero"]["pose"], "hit");
+        assert_eq!(wrong["hero"]["flash"], 0.7);
+        assert_eq!(wrong["red"], 0.5);
+    }
+
+    #[test]
+    fn applies_the_scheduled_bonus_once_and_resumes_the_next_round() {
+        let good = resolve_boss_answer(&json!({
+            "hero":hero(),"boss":boss(),"mode":"ask","t":3.0,"good":true,"red":0.0
+        }));
+        let bonus = advance_boss_finish(&json!({
+            "mode":"special","boss":good["boss"],"bossProgress":0.0,"trophy":null,
+            "hero":good["hero"],"dt":0.0,"t":3.25,"red":0.3
+        }));
+        assert_eq!(bonus["bonusApplied"], true);
+        assert_eq!(bonus["boss"]["hp"], 35.0);
+        assert_eq!(bonus["boss"]["flash"], 0.4);
+        assert_eq!(bonus["boss"]["bonusAt"], null);
+        assert_eq!(bonus["red"], 0.0);
+
+        let resumed = resume_boss_round(&json!({"boss":bonus["boss"],"t":3.3}));
+        assert_eq!(resumed["mode"], "fight");
+        assert_eq!(resumed["boss"]["q"], 2);
+        assert_eq!(resumed["boss"]["st"], "move");
+        assert!((resumed["boss"]["until"].as_f64().unwrap() - 4.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn death_dissolve_creates_trophy_and_win_transition_is_owned_by_rust() {
+        let started = begin_boss_death(&json!({"boss":boss(),"mode":"fight"}));
+        assert_eq!(started["mode"], "dying");
+        assert_eq!(started["boss"]["st"], "dying");
+        assert_eq!(started["boss"]["p"], 0.0);
+
+        let dissolved = advance_boss_finish(&json!({
+            "mode":"dying","boss":started["boss"],"bossProgress":0.999,
+            "trophy":null,"hero":hero(),"dt":0.01,"t":5.0,"red":0.1,
+            "arenaWidth":192.0,"trophyLand":96.0
+        }));
+        assert_eq!(dissolved["mode"], "loot");
+        assert_eq!(dissolved["dissolved"], true);
+        assert_eq!(dissolved["trophy"]["x"], 96.0);
+        assert_eq!(dissolved["trophy"]["y"], -10.0);
+
+        let won = finish_boss_win(&json!({"hero":hero(),"trophy":dissolved["trophy"],"t":6.0}));
+        assert_eq!(won["mode"], "win");
+        assert_eq!(won["hero"]["pose"], "win");
+        assert_eq!(won["trophy"], null);
+        assert_eq!(won["wonAt"], 6.0);
+    }
+}
+
 
 #[cfg(test)]
 mod boss_finish_tests {
@@ -14564,6 +14750,36 @@ pub unsafe extern "C" fn stun_boss_hero_json(pointer: u32, length: u32) -> u64 {
 pub unsafe extern "C" fn advance_boss_finish_json(pointer: u32, length: u32) -> u64 {
     output_json(&advance_boss_finish(&input_json(pointer, length)))
 }
+
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn resolve_boss_answer_json(pointer: u32, length: u32) -> u64 {
+    output_json(&resolve_boss_answer(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn resume_boss_round_json(pointer: u32, length: u32) -> u64 {
+    output_json(&resume_boss_round(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn begin_boss_death_json(pointer: u32, length: u32) -> u64 {
+    output_json(&begin_boss_death(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn finish_boss_win_json(pointer: u32, length: u32) -> u64 {
+    output_json(&finish_boss_win(&input_json(pointer, length)))
+}
+
 
 #[no_mangle]
 /// # Safety
