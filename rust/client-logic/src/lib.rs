@@ -12926,6 +12926,98 @@ fn adaptive_rank(exercise: &Value) -> f64 {
     }
 }
 
+
+
+/// Adapta todas las ranuras iniciales de una lección en una transición Rust.
+/// Conserva el ejercicio original si no hay reemplazo y evita repetir preguntas.
+pub fn tune_lesson_exercises(input: &Value) -> Value {
+    let mut session = input.get("session")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let pools = input.get("pools").unwrap_or(&Value::Null);
+    let lesson_id = input.get("lessonId").cloned().unwrap_or(Value::Null);
+    let level = input.get("level").cloned().unwrap_or_else(||json!(2));
+    let seeds = input.get("randomSeeds").and_then(Value::as_array);
+
+    for slot in 0..session.len() {
+        let key = session[slot].get("_lessonId")
+            .filter(|value|truthy(value))
+            .cloned()
+            .unwrap_or_else(||lesson_id.clone());
+        let pool = pools.get(js_property_key(&key))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if pool.is_empty() { continue; }
+        let seed = seeds.and_then(|items|items.get(slot))
+            .cloned().unwrap_or_else(||json!(0));
+        let selection = select_adaptive_exercise(&json!({
+            "session":session,
+            "slot":slot,
+            "exercises":pool,
+            "level":level,
+            "randomSeed":seed
+        }));
+        let Some(index) = selection.as_u64().map(|value|value as usize) else {
+            continue;
+        };
+        let Some(source) = pool.get(index) else { continue };
+        let mut replacement = source.as_object().cloned().unwrap_or_default();
+        let exercise_id = json!(format!("{}:{index}",js_string(&key)));
+        replacement.insert("_lessonId".to_owned(),key);
+        replacement.insert("_exerciseIndex".to_owned(),json!(index));
+        replacement.insert("_exerciseId".to_owned(),exercise_id);
+        session[slot] = Value::Object(replacement);
+    }
+    Value::Array(session)
+}
+
+#[cfg(test)]
+mod tune_lesson_exercises_tests {
+    use super::tune_lesson_exercises;
+    use serde_json::json;
+
+    #[test]
+    fn adapts_each_slot_with_its_own_lesson_pool_and_stable_metadata() {
+        let result = tune_lesson_exercises(&json!({
+            "lessonId":"lesson-a",
+            "level":2,
+            "randomSeeds":[0.2,0.8],
+            "session":[
+                {"q":"old-a","t":"mc","_lessonId":"lesson-a"},
+                {"q":"old-b","t":"type","_lessonId":"lesson-b"}
+            ],
+            "pools":{
+                "lesson-a":[{"q":"old-a","t":"mc"},{"q":"new-a","t":"mc"}],
+                "lesson-b":[{"q":"old-b","t":"type"},{"q":"new-b","t":"type"}]
+            }
+        }));
+        assert_eq!(result[0]["q"],"new-a");
+        assert_eq!(result[0]["_lessonId"],"lesson-a");
+        assert_eq!(result[0]["_exerciseIndex"],1);
+        assert_eq!(result[0]["_exerciseId"],"lesson-a:1");
+        assert_eq!(result[1]["q"],"new-b");
+        assert_eq!(result[1]["_lessonId"],"lesson-b");
+        assert_eq!(result[1]["_exerciseIndex"],1);
+        assert_eq!(result[1]["_exerciseId"],"lesson-b:1");
+    }
+
+    #[test]
+    fn leaves_a_slot_unchanged_when_the_lesson_pool_has_no_safe_candidate() {
+        let result = tune_lesson_exercises(&json!({
+            "lessonId":"lesson-a",
+            "level":2,
+            "randomSeeds":[0.5],
+            "session":[{"q":"current","t":"mc","_lessonId":"lesson-a","_exerciseIndex":7}],
+            "pools":{"lesson-a":[{"q":"current","t":"mc"}]}
+        }));
+        assert_eq!(result[0]["q"],"current");
+        assert_eq!(result[0]["_exerciseIndex"],7);
+    }
+}
+
+
 pub fn select_adaptive_exercise(input: &Value) -> Value {
     let Some(session) = input.get("session").and_then(Value::as_array) else {
         return Value::Null;
@@ -15005,6 +15097,13 @@ pub unsafe extern "C" fn count_theory_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn select_adaptive_exercise_json(pointer: u32, length: u32) -> u64 {
     output_json(&select_adaptive_exercise(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn tune_lesson_exercises_json(pointer: u32, length: u32) -> u64 {
+    output_json(&tune_lesson_exercises(&input_json(pointer, length)))
 }
 
 #[no_mangle]

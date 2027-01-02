@@ -71,6 +71,7 @@ const {
   build_theory_session_json,
   count_theory_json,
   select_adaptive_exercise_json,
+  tune_lesson_exercises_json,
   course_reports_json,
   course_outline_json,
   revision_unit_3_report_json,
@@ -791,6 +792,10 @@ export function selectAdaptiveExercise(input, random=Math.random) {
   if(callJson(select_adaptive_exercise_json,selection)==null)return null;
   selection.randomSeed=random();
   return callJson(select_adaptive_exercise_json,selection);
+}
+
+export function tuneLessonExercises(input={}) {
+  return callJson(tune_lesson_exercises_json,input);
 }
 
 export function matchesCodeOutput(output, expected) {

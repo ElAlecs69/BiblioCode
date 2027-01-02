@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,practiceHomeModel,prepareLessonSession,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,practiceHomeModel,prepareLessonSession,tuneLessonExercises,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1756,5 +1756,37 @@ test('Rust prepares exercise identifiers and interleaves challenge items without
   assert.equal(second._lessonId,'lesson-b');
   assert.equal(second._exerciseIndex,9);
   assert.equal(second._exerciseId,'custom-id');
+});
+
+
+
+test('Rust adapts all initial lesson slots using their matching lesson pools',()=>{
+  const result=tuneLessonExercises({
+    lessonId:'lesson-a',level:2,randomSeeds:[.2,.8],
+    session:[
+      {q:'old-a',t:'mc',_lessonId:'lesson-a'},
+      {q:'old-b',t:'type',_lessonId:'lesson-b'}
+    ],
+    pools:{
+      'lesson-a':[{q:'old-a',t:'mc'},{q:'new-a',t:'mc'}],
+      'lesson-b':[{q:'old-b',t:'type'},{q:'new-b',t:'type'}]
+    }
+  });
+  assert.equal(result[0].q,'new-a');
+  assert.equal(result[0]._lessonId,'lesson-a');
+  assert.equal(result[0]._exerciseIndex,1);
+  assert.equal(result[0]._exerciseId,'lesson-a:1');
+  assert.equal(result[1].q,'new-b');
+  assert.equal(result[1]._lessonId,'lesson-b');
+  assert.equal(result[1]._exerciseIndex,1);
+  assert.equal(result[1]._exerciseId,'lesson-b:1');
+
+  const unchanged=tuneLessonExercises({
+    lessonId:'lesson-a',level:2,randomSeeds:[.5],
+    session:[{q:'current',t:'mc',_lessonId:'lesson-a',_exerciseIndex:7}],
+    pools:{'lesson-a':[{q:'current',t:'mc'}]}
+  });
+  assert.equal(unchanged[0].q,'current');
+  assert.equal(unchanged[0]._exerciseIndex,7);
 });
 
