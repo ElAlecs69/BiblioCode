@@ -7682,6 +7682,148 @@ pub fn score_level(input: &Value) -> Value {
 
 /// Filtra los programas activos del jugador y combina sus metadatos con el nivel
 /// calculado por Rust. El programa actual siempre aparece aunque tenga score cero.
+
+pub fn migrate_course_state(input: &Value) -> Value {
+    fn score_value(scores: &Map<String,Value>, key: &str) -> f64 {
+        scores.get(key).map(|value|number(Some(value))).unwrap_or(0.0)
+    }
+    fn add_score(scores: &mut Map<String,Value>, key: &str, amount: f64) {
+        let current = scores.get(key).map(|value|number(Some(value))).unwrap_or(0.0);
+        scores.insert(key.to_owned(),json!(current + amount));
+    }
+    let mut state = input.get("state").cloned().filter(Value::is_object).unwrap_or_else(||json!({}));
+    let modules = input.get("modules").unwrap_or(&Value::Null);
+    let courses = input.get("courses").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut object = state.as_object().cloned().unwrap_or_default();
+    let mut scores = object.get("sc").and_then(Value::as_object).cloned().unwrap_or_default();
+    let progress = object.get("pl").unwrap_or(&Value::Null);
+    let mut migrated = false;
+    let mut legacy_ing_migrated = false;
+
+    let module_score = |module_id: &str| -> f64 {
+        let Some(module) = modules.get(module_id) else { return 0.0 };
+        let mut ids = HashSet::<String>::new();
+        if let Some(units) = module.get("units").and_then(Value::as_array) {
+            for unit in units {
+                if let Some(nodes) = unit.get("nodes").and_then(Value::as_array) {
+                    for node in nodes {
+                        if let Some(lesson_ids) = node.get("lessons").and_then(Value::as_array) {
+                            for id in lesson_ids {
+                                if truthy(Some(id)) { ids.insert(js_property_key(id)); }
+                            }
+                        } else if let Some(id) = node.get("lessonId").filter(|value|truthy(value)) {
+                            ids.insert(js_property_key(id));
+                        }
+                    }
+                }
+            }
+        }
+        ids.iter().filter(|id|progress.get(id.as_str()).is_some_and(truthy)).count() as f64 * 10.0
+    };
+
+    if scores.contains_key("ing") {
+        let legacy = js_max(0.0,score_value(&scores,"ing"));
+        let pre = module_score("conteo");
+        let systems = module_score("sistemas-numeracion");
+        let observed = pre + systems;
+        let scale = if observed > legacy && observed > 0.0 { legacy / observed } else { 1.0 };
+        let pre_share = js_min(legacy,((pre * scale / 10.0) + 0.5).floor() * 10.0);
+        let systems_share = js_min(js_max(0.0,legacy-pre_share),((systems * scale / 10.0)+0.5).floor()*10.0);
+        let computing_share = js_max(0.0,legacy-pre_share-systems_share);
+        add_score(&mut scores,"preescolar",pre_share);
+        add_score(&mut scores,"primaria",systems_share);
+        if computing_share > 0.0 { add_score(&mut scores,"ingenieria-computacion",computing_share); }
+        scores.remove("ing");
+        migrated = true;
+        legacy_ing_migrated = true;
+    }
+
+    if !legacy_ing_migrated {
+        let computing = js_max(0.0,score_value(&scores,"ingenieria-computacion"));
+        let systems = module_score("sistemas-numeracion");
+        let moved = js_min(computing,systems);
+        if moved > 0.0 {
+            let remainder = computing-moved;
+            if remainder == 0.0 { scores.remove("ingenieria-computacion"); }
+            else { scores.insert("ingenieria-computacion".to_owned(),json!(remainder)); }
+            add_score(&mut scores,"primaria",moved);
+            migrated = true;
+        }
+    }
+    if scores.contains_key("calc") {
+        let legacy = score_value(&scores,"calc");
+        add_score(&mut scores,"ingenieria-computacion",legacy);
+        scores.remove("calc");
+        migrated = true;
+    }
+
+    let mut current_id = object.get("cr").cloned().unwrap_or(Value::Null);
+    match current_id.as_str() {
+        Some("ing") => { current_id=json!("preescolar"); migrated=true; }
+        Some("calc") => { current_id=json!("ingenieria-computacion"); migrated=true; }
+        _ => {}
+    }
+    if !courses.iter().any(|course|course.get("id")==Some(&current_id)) {
+        current_id = courses.first().and_then(|course|course.get("id")).cloned().unwrap_or(Value::Null);
+        migrated = true;
+    }
+    object.insert("sc".to_owned(),Value::Object(scores));
+    object.insert("cr".to_owned(),current_id);
+    state=Value::Object(object);
+    json!({"state":state,"migrated":migrated})
+}
+
+#[cfg(test)]
+mod course_state_migration_tests {
+    use super::migrate_course_state;
+    use serde_json::json;
+    fn modules()->serde_json::Value {
+        json!({
+            "conteo":{"units":[{"nodes":[{"lessons":["c1","c2"]},{"lessonId":"c1"}]}]},
+            "sistemas-numeracion":{"units":[{"nodes":[{"lessons":["n1","n2"]}]}]}
+        })
+    }
+    fn courses()->serde_json::Value {
+        json!([{"id":"preescolar"},{"id":"ingenieria-computacion"},{"id":"primaria"}])
+    }
+    #[test]
+    fn distributes_legacy_score_using_completed_lessons_and_maps_course_id() {
+        let r=migrate_course_state(&json!({
+            "state":{"cr":"ing","pl":{"c1":true,"c2":true,"n1":true},
+                "sc":{"ing":40,"preescolar":5,"primaria":1,"ingenieria-computacion":2}},
+            "modules":modules(),"courses":courses()
+        }));
+        assert_eq!(r["state"]["cr"],"preescolar");
+        assert_eq!(r["state"]["sc"]["preescolar"],25.0);
+        assert_eq!(r["state"]["sc"]["primaria"],11.0);
+        assert_eq!(r["state"]["sc"]["ingenieria-computacion"],12.0);
+        assert_eq!(r["state"]["sc"].get("ing"),None);
+        assert_eq!(r["migrated"],true);
+    }
+    #[test]
+    fn relocates_numeration_score_and_merges_calc_legacy_score() {
+        let r=migrate_course_state(&json!({
+            "state":{"cr":"calc","pl":{"n1":true,"n2":true},
+                "sc":{"ingenieria-computacion":100,"calc":15}},
+            "modules":modules(),"courses":courses()
+        }));
+        assert_eq!(r["state"]["cr"],"ingenieria-computacion");
+        assert_eq!(r["state"]["sc"]["primaria"],20.0);
+        assert_eq!(r["state"]["sc"]["ingenieria-computacion"],95.0);
+        assert_eq!(r["state"]["sc"].get("calc"),None);
+    }
+    #[test]
+    fn falls_back_to_first_course_and_preserves_other_state() {
+        let r=migrate_course_state(&json!({
+            "state":{"cr":"missing","sc":{},"pl":{},"locale":"es-MX"},
+            "modules":modules(),"courses":courses()
+        }));
+        assert_eq!(r["state"]["cr"],"preescolar");
+        assert_eq!(r["state"]["locale"],"es-MX");
+        assert_eq!(r["migrated"],true);
+    }
+}
+
 pub fn my_courses(input: &Value) -> Value {
     let courses = input.get("courses").and_then(Value::as_array).cloned().unwrap_or_default();
     let scores = input.get("scores").unwrap_or(&Value::Null);
@@ -16135,6 +16277,13 @@ pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn my_courses_json(pointer: u32, length: u32) -> u64 {
     output_json(&my_courses(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn migrate_course_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&migrate_course_state(&input_json(pointer, length)))
 }
 
 #[no_mangle]

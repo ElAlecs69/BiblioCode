@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,practiceHomeModel,prepareLessonSession,tuneLessonExercises,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,migrateCourseState,gradeTheorySession,practiceHomeModel,prepareLessonSession,tuneLessonExercises,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1788,5 +1788,44 @@ test('Rust adapts all initial lesson slots using their matching lesson pools',()
   });
   assert.equal(unchanged[0].q,'current');
   assert.equal(unchanged[0]._exerciseIndex,7);
+});
+
+
+
+test('Rust migrates historical course IDs and redistributes score from completed module lessons',()=>{
+  const modules={
+    conteo:{units:[{nodes:[{lessons:['c1','c2']},{lessonId:'c1'}]}]},
+    'sistemas-numeracion':{units:[{nodes:[{lessons:['n1','n2']}]}]}
+  };
+  const courses=[{id:'preescolar'},{id:'ingenieria-computacion'},{id:'primaria'}];
+  const legacy=migrateCourseState({
+    state:{
+      cr:'ing',pl:{c1:true,c2:true,n1:true},
+      sc:{ing:40,preescolar:5,primaria:1,'ingenieria-computacion':2}
+    },modules,courses
+  });
+  assert.equal(legacy.migrated,true);
+  assert.equal(legacy.state.cr,'preescolar');
+  assert.equal(legacy.state.sc.preescolar,25);
+  assert.equal(legacy.state.sc.primaria,11);
+  assert.equal(legacy.state.sc['ingenieria-computacion'],12);
+  assert.equal(Object.hasOwn(legacy.state.sc,'ing'),false);
+
+  const calc=migrateCourseState({
+    state:{
+      cr:'calc',pl:{n1:true,n2:true},
+      sc:{'ingenieria-computacion':100,calc:15}
+    },modules,courses
+  });
+  assert.equal(calc.state.cr,'ingenieria-computacion');
+  assert.equal(calc.state.sc.primaria,20);
+  assert.equal(calc.state.sc['ingenieria-computacion'],95);
+  assert.equal(Object.hasOwn(calc.state.sc,'calc'),false);
+
+  const invalid=migrateCourseState({
+    state:{cr:'missing',sc:{},pl:{},locale:'es-MX'},modules,courses
+  });
+  assert.equal(invalid.state.cr,'preescolar');
+  assert.equal(invalid.state.locale,'es-MX');
 });
 

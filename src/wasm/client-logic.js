@@ -209,6 +209,7 @@ const {
   score_level_json,
   update_score_json,
   my_courses_json,
+  migrate_course_state_json,
   mark_lessons_done_json,
   settle_lesson_json,
   evaluate_skip_log_json,
@@ -1296,6 +1297,10 @@ export function updateScore(score, amount) {
 
 export function scoreMyCourses(input={}) {
   return callJson(my_courses_json, input);
+}
+
+export function migrateCourseState(input={}) {
+  return callJson(migrate_course_state_json,input);
 }
 
 // Return null until CI rebuilds the checked-in WASM with the new exports.
