@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1502,5 +1502,46 @@ test('Rust selects lesson-summary copy and screens from accuracy and progress',(
   assert.deepEqual(lessonSummarySteps({
     score:{from:4,to:4},streak:2,streak0:2,quests:null
   }),['result']);
+});
+
+
+
+test('Rust owns placement question selection, stopping rules and recommendation text',()=>{
+  const plan=createPlacementPlan([
+    [{q:'a1'},{q:'a2'},{q:'a3'},{q:'a1'}],
+    [{q:'b1'},{q:'b2'},{q:'b3'}]
+  ],2,.25);
+  assert.deepEqual(plan.counts,[2,2]);
+  assert.equal(plan.total,4);
+  assert.equal(plan.plan[0].length,2);
+  assert.equal(plan.plan[1].length,2);
+  assert.notEqual(plan.plan[0][0].q,plan.plan[0][1].q);
+
+  const next=placementProgress({counts:[2,2,2],log:[{ok:true}]});
+  assert.equal(next.finished,false);
+  assert.equal(next.unit,0);
+  assert.equal(next.question,1);
+  const failed=placementProgress({
+    counts:[2,2,2],log:[{ok:true},{ok:true},{ok:false},{ok:true}]
+  });
+  assert.equal(failed.finished,true);
+  assert.equal(failed.passed,1);
+  assert.equal(failed.failedAt,1);
+
+  const all=placementProgress({counts:[2,1],log:[{ok:true},{ok:true},{ok:true}]});
+  assert.equal(all.finished,true);
+  assert.equal(all.passed,2);
+
+  const units=[
+    {title:'Fundamentos',n:1,section:'A',nodes:[{lessons:['l1','l2']},{lessonId:'l3'}]},
+    {title:'Álgebra',n:2,section:'B',nodes:[{lessonId:'l4'}]}
+  ];
+  const summary=placementSummary({passed:1,units});
+  assert.equal(summary.title,'¡Ya sabes bastante!');
+  assert.equal(summary.text,'Como ya dominas «Fundamentos», deberías empezar por la Unidad 2, Sección B: Álgebra.');
+  assert.deepEqual(summary.lessonIds,['l1','l2','l3']);
+  const complete=placementSummary({passed:2,units});
+  assert.equal(complete.title,'¡Dominas todo el programa!');
+  assert.deepEqual(complete.lessonIds,['l1','l2','l3','l4']);
 });
 

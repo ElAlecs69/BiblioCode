@@ -209,6 +209,9 @@ const {
   non_revealing_hint_json,
   hint_does_not_expose_explanation_json,
   pick_questions_json,
+  create_placement_plan_json,
+  placement_progress_json,
+  placement_summary_json,
   section_skip_plan_json,
   duel_expression_json,
 } = instance.exports;
@@ -1330,6 +1333,18 @@ export function markLessonsDone(input={}) {
 
 export function pickQuestions(questions, limit, randomSeed=Math.random()) {
   return callJson(pick_questions_json, {questions, limit, randomSeed});
+}
+
+export function createPlacementPlan(pools, limit=2, randomSeed=Math.random()) {
+  return callJson(create_placement_plan_json, {pools,limit,randomSeed});
+}
+
+export function placementProgress(input={}) {
+  return callJson(placement_progress_json, input);
+}
+
+export function placementSummary(input={}) {
+  return callJson(placement_summary_json, input);
 }
 
 export function sectionSkipPlan(pools, randomSeed=Math.random()) {

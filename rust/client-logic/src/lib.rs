@@ -8314,6 +8314,120 @@ mod replacement_exercise_tests {
 }
 
 
+
+
+pub fn create_placement_plan(input: &Value) -> Value {
+    let pools = input.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let limit = number(input.get("limit")).max(0.0).trunc() as usize;
+    let mut state = field_number(input, "randomSeed").to_bits();
+    if state == 0 { state = 0x9e37_79b9_7f4a_7c15; }
+    let plan = pools.iter().map(|pool| {
+        let mut values = pool.as_array().cloned().unwrap_or_default()
+            .into_iter().map(|q| (random_unit(&mut state), q)).collect::<Vec<_>>();
+        values.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut seen = HashSet::<String>::new();
+        values.into_iter().map(|(_,q)| q)
+            .filter(|q| seen.insert(question_key(q))).take(limit).collect::<Vec<_>>()
+    }).collect::<Vec<_>>();
+    let counts = plan.iter().map(Vec::len).collect::<Vec<_>>();
+    let total = counts.iter().sum::<usize>();
+    json!({"plan":plan,"counts":counts,"total":total})
+}
+
+pub fn placement_progress(input: &Value) -> Value {
+    let counts = input.get("counts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let log = input.get("log").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut cursor = 0usize;
+    for (unit, count_value) in counts.iter().enumerate() {
+        let count = number(Some(count_value)).max(0.0).trunc() as usize;
+        for question in 0..count {
+            match log.get(cursor) {
+                None => return json!({"finished":false,"passed":unit,"unit":unit,"question":question,"tag":unit}),
+                Some(answer) if !truthy(answer.get("ok").unwrap_or(&Value::Null)) =>
+                    return json!({"finished":true,"passed":unit,"failedAt":unit,"unit":null,"question":null,"tag":null}),
+                Some(_) => cursor += 1
+            }
+        }
+    }
+    json!({"finished":true,"passed":counts.len(),"failedAt":null,"unit":null,"question":null,"tag":null})
+}
+
+pub fn placement_summary(input: &Value) -> Value {
+    let units = input.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+    let passed = (field_number(input, "passed").max(0.0) as usize).min(units.len());
+    let mut lesson_ids = Vec::new();
+    for unit in units.iter().take(passed) {
+        if let Some(nodes) = unit.get("nodes").and_then(Value::as_array) {
+            for node in nodes {
+                if let Some(ids) = node.get("lessons").and_then(Value::as_array) {
+                    lesson_ids.extend(ids.iter().cloned());
+                } else if let Some(id) = node.get("lessonId") { lesson_ids.push(id.clone()); }
+            }
+        }
+    }
+    let (mood,title,message) = if passed == 0 {
+        ("talk","Empezaremos desde el principio","Todavía no hay ninguna unidad aprobada, y está bien: vamos paso a paso.".to_owned())
+    } else if let Some(next) = units.get(passed) {
+        let previous = &units[passed-1];
+        let previous_title = previous.get("title").and_then(Value::as_str).unwrap_or("");
+        let next_number = next.get("n").map(js_string).unwrap_or_default();
+        let next_section = next.get("section").map(js_string).unwrap_or_default();
+        let next_title = next.get("title").and_then(Value::as_str).unwrap_or("");
+        ("happy","¡Ya sabes bastante!",format!("Como ya dominas «{}», deberías empezar por la Unidad {}, Sección {}: {}.",previous_title,next_number,next_section,next_title))
+    } else {
+        ("happy","¡Dominas todo el programa!","Puedes repasar cuando quieras o retar a los jefes.".to_owned())
+    };
+    json!({"passed":passed,"mood":mood,"title":title,"text":message,"lessonIds":lesson_ids})
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::{create_placement_plan, placement_progress, placement_summary};
+    use serde_json::json;
+
+    #[test]
+    fn selects_unique_questions_per_unit() {
+        let plan = create_placement_plan(&json!({
+            "limit":2,"randomSeed":0.25,
+            "pools":[[{"q":"a1"},{"q":"a2"},{"q":"a3"},{"q":"a1"}],[{"q":"b1"},{"q":"b2"},{"q":"b3"}]]
+        }));
+        assert_eq!(plan["counts"], json!([2,2]));
+        assert_eq!(plan["total"], 4);
+        assert_ne!(plan["plan"][0][0]["q"], plan["plan"][0][1]["q"]);
+    }
+
+    #[test]
+    fn stops_at_first_failed_unit_and_advances_in_unit_order() {
+        let counts = json!([2,2,2]);
+        let next = placement_progress(&json!({"counts":counts,"log":[{"ok":true}]}));
+        assert_eq!(next["finished"], false);
+        assert_eq!(next["unit"], 0);
+        assert_eq!(next["question"], 1);
+        let failed = placement_progress(&json!({
+            "counts":counts,"log":[{"ok":true},{"ok":true},{"ok":false},{"ok":true}]
+        }));
+        assert_eq!(failed["finished"], true);
+        assert_eq!(failed["passed"], 1);
+        assert_eq!(failed["failedAt"], 1);
+    }
+
+    #[test]
+    fn summarizes_recommendation_and_completed_lesson_ids() {
+        let units = json!([
+            {"title":"Fundamentos","n":1,"section":"A","nodes":[{"lessons":["l1","l2"]},{"lessonId":"l3"}]},
+            {"title":"Álgebra","n":2,"section":"B","nodes":[{"lessonId":"l4"}]}
+        ]);
+        let summary = placement_summary(&json!({"passed":1,"units":units}));
+        assert_eq!(summary["title"], "¡Ya sabes bastante!");
+        assert_eq!(summary["text"], "Como ya dominas «Fundamentos», deberías empezar por la Unidad 2, Sección B: Álgebra.");
+        assert_eq!(summary["lessonIds"], json!(["l1","l2","l3"]));
+        let all = placement_summary(&json!({"passed":2,"units":units}));
+        assert_eq!(all["title"], "¡Dominas todo el programa!");
+        assert_eq!(all["lessonIds"], json!(["l1","l2","l3","l4"]));
+    }
+}
+
+
 pub fn pick_questions(input: &Value) -> Value {
     let questions = input
         .get("questions")
@@ -15271,6 +15385,27 @@ pub unsafe extern "C" fn mark_lessons_done_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn pick_questions_json(pointer: u32, length: u32) -> u64 {
     output_json(&pick_questions(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn create_placement_plan_json(pointer: u32, length: u32) -> u64 {
+    output_json(&create_placement_plan(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn placement_progress_json(pointer: u32, length: u32) -> u64 {
+    output_json(&placement_progress(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn placement_summary_json(pointer: u32, length: u32) -> u64 {
+    output_json(&placement_summary(&input_json(pointer, length)))
 }
 
 #[no_mangle]
