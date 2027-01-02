@@ -103,6 +103,7 @@ const {
   shop_catalog_json,
   shop_item_json,
   shop_item_view_json,
+  shop_store_view_json,
   shop_reward_json,
   shop_rotation_json,
   shop_pass_view_json,
@@ -321,6 +322,10 @@ export function shopItem(id) {
 
 export function shopItemView(input) {
   return callJson(shop_item_view_json, input);
+}
+
+export function shopStoreView(input) {
+  return callJson(shop_store_view_json, input);
 }
 
 export function shopReward(level, premium) {

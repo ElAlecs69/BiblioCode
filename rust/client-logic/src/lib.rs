@@ -634,6 +634,93 @@ fn rotate_shop_items(items: &[Value], date: &str, suffix: &str, count: usize) ->
 
 /// Selecciona la skin destacada y las seis ofertas diarias con la misma semilla
 /// determinista de la versión anterior, sin calcular el orden en JavaScript.
+
+
+/// Calcula los indicadores y la disponibilidad de las ofertas de salud y mejoras
+/// de la tienda. El host conserva textos adicionales, iconos y reloj visible.
+pub fn shop_store_view(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let gems = field_number(state, "g");
+    let hp = field_number(state, "hp");
+    let max_hp = input.get("maxHp").map(|value| number(Some(value))).unwrap_or(5.0);
+    let protection = field_number(state, "prot");
+    let now = field_number(input, "now");
+    let multiplier_until = field_number(state, "mult");
+    let multiplier_remaining = js_max(0.0, multiplier_until - now);
+    let multiplier_active = multiplier_remaining > 0.0;
+    let infinite = state
+        .get("bp")
+        .and_then(|pass| pass.get("prem"))
+        .is_some_and(truthy);
+    let catalog = shop_catalog();
+    let health_price = field_number(&catalog, "healthPrice");
+    let protection_price = field_number(&catalog, "protectionPrice");
+    let multiplier_price = field_number(&catalog, "multiplierPrice");
+
+    json!({
+        "healthFull":hp >= max_hp,
+        "healthPrice":health_price,
+        "healthDisplayPrice":if hp >= max_hp { Value::String(String::new()) } else { json!(health_price) },
+        "healthButtonText":if hp >= max_hp { "LLENAS" } else { "OBTENER POR" },
+        "healthDisabled":hp >= max_hp || gems < health_price,
+        "infiniteLives":infinite,
+        "infiniteLivesDisabled":infinite,
+        "protectionCount":protection,
+        "protectionExtra":format!("{} / 2 EQUIPADOS", protection),
+        "protectionMaxed":protection >= 2.0,
+        "protectionButtonText":if protection >= 2.0 { "EQUIPADO" } else { "COMPRAR" },
+        "protectionDisplayPrice":if protection >= 2.0 { Value::String(String::new()) } else { json!(protection_price) },
+        "protectionDisabled":protection >= 2.0 || gems < protection_price,
+        "protectionButtonClass":if protection >= 2.0 { "sbtn" } else { "sbtn buy" },
+        "multiplierActive":multiplier_active,
+        "multiplierRemaining":multiplier_remaining,
+        "multiplierButtonText":if multiplier_active { "AÑADIR" } else { "OBTENER" },
+        "multiplierPrice":multiplier_price,
+        "multiplierDisabled":gems < multiplier_price
+    })
+}
+
+#[cfg(test)]
+mod shop_store_view_tests {
+    use super::shop_store_view;
+    use serde_json::json;
+
+    #[test]
+    fn models_health_protection_and_multiplier_availability() {
+        let active = shop_store_view(&json!({
+            "state":{"g":500,"hp":2,"prot":1,"mult":61000,"bp":{"prem":true}},
+            "now":1000,"maxHp":5
+        }));
+        assert_eq!(active["healthFull"], false);
+        assert_eq!(active["healthPrice"], 350.0);
+        assert_eq!(active["healthButtonText"], "OBTENER POR");
+        assert_eq!(active["healthDisabled"], false);
+        assert_eq!(active["infiniteLives"], true);
+        assert_eq!(active["infiniteLivesDisabled"], true);
+        assert_eq!(active["protectionExtra"], "1 / 2 EQUIPADOS");
+        assert_eq!(active["protectionButtonText"], "COMPRAR");
+        assert_eq!(active["protectionDisabled"], false);
+        assert_eq!(active["multiplierActive"], true);
+        assert_eq!(active["multiplierRemaining"], 60000.0);
+        assert_eq!(active["multiplierButtonText"], "AÑADIR");
+
+        let exhausted = shop_store_view(&json!({
+            "state":{"g":10,"hp":5,"prot":2,"mult":0,"bp":{"prem":false}},
+            "now":1000,"maxHp":5
+        }));
+        assert_eq!(exhausted["healthButtonText"], "LLENAS");
+        assert_eq!(exhausted["healthDisplayPrice"], "");
+        assert_eq!(exhausted["healthDisabled"], true);
+        assert_eq!(exhausted["infiniteLives"], false);
+        assert_eq!(exhausted["protectionButtonText"], "EQUIPADO");
+        assert_eq!(exhausted["protectionDisplayPrice"], "");
+        assert_eq!(exhausted["protectionDisabled"], true);
+        assert_eq!(exhausted["multiplierActive"], false);
+        assert_eq!(exhausted["multiplierDisabled"], true);
+    }
+}
+
+
 pub fn shop_rotation(input: &Value) -> Value {
     let date = input.get("date").map(js_string).unwrap_or_else(|| "undefined".to_owned());
     let catalog = shop_catalog();
@@ -16493,6 +16580,13 @@ pub unsafe extern "C" fn shop_item_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn shop_item_view_json(pointer: u32, length: u32) -> u64 {
     output_json(&shop_item_view(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_store_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_store_view(&input_json(pointer, length)))
 }
 
 #[no_mangle]

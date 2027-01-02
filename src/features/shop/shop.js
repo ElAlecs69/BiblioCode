@@ -1,4 +1,4 @@
-import {st,save,MAX_HP,pass,infinite} from '../../core/store.js';
+import {st,save,MAX_HP,pass} from '../../core/store.js';
 import {isGuest} from '../auth/session.js';
 import {gateHtml,bindGate} from '../auth/gate.js';
 import {RAR,TYPE,CAT,SELL,item,LV,XPL,PASS_PRICE,PROT_PRICE,MULT_PRICE,HP_PRICE,MULT_MIN,reward} from '../../data/shop.js';
@@ -6,7 +6,7 @@ import {MONTHS} from '../../data/challenges.js';
 import {avatar,me,navAvatar,pushAvatar} from '../profile/profile.js';
 import {toast} from '../../ui/toast.js';
 import {sfx} from '../../core/audio.js';
-import {renderShop as renderShopHtml,shopApplyAction,shopItemView,shopPassView,shopRotation} from '../../wasm/client-logic.js';
+import {renderShop as renderShopHtml,shopApplyAction,shopItemView,shopPassView,shopRotation,shopStoreView} from '../../wasm/client-logic.js';
 
 const F={tab:'t'};
 const own=id=>!!st.own[id];
@@ -53,16 +53,19 @@ function passTab(){
   };
 }
 const storeData=()=>{
-  const full=st.hp>=MAX_HP,inf=infinite(),on=mleft()>0,pr=st.prot||0;
+  const view=shopStoreView({
+    state:{g:st.g,hp:st.hp,prot:st.prot,mult:st.mult,bp:pass()},
+    now:Date.now(),maxHp:MAX_HP
+  });
   return {
     month:MONTHS[new Date().getMonth()],
     lifeRows:[
-      {icon:'❤️',title:'Recupera tus vidas',text:'Recarga tu set de vidas y aumenta las posibilidades de terminar una lección.',action:'hp',buttonText:full?'LLENAS':'OBTENER POR',price:full?'':HP_PRICE,disabled:full||st.g<HP_PRICE},
-      {icon:'💜',title:'Vidas ilimitadas',text:'¡Con el Pase Élite no te quedarás sin vidas!',action:'pass-tab',active:inf,disabled:inf}
+      {icon:'❤️',title:'Recupera tus vidas',text:'Recarga tu set de vidas y aumenta las posibilidades de terminar una lección.',action:'hp',buttonText:view.healthButtonText,price:view.healthDisplayPrice,disabled:view.healthDisabled},
+      {icon:'💜',title:'Vidas ilimitadas',text:'¡Con el Pase Élite no te quedarás sin vidas!',action:'pass-tab',active:view.infiniteLives,disabled:view.infiniteLivesDisabled}
     ],
     boostRows:[
-      {icon:'🧊',title:'Protector de racha',text:'Mantiene tu racha si te saltas un día.',extra:`${pr} / 2 EQUIPADOS`,action:'prot',buttonText:pr>=2?'EQUIPADO':'COMPRAR',price:pr>=2?'':PROT_PRICE,disabled:pr>=2||st.g<PROT_PRICE,buttonClass:pr>=2?'sbtn':'sbtn buy'},
-      {icon:'🧪',title:'Multiplicador de EXP',text:`Duplica los EXP de tus lecciones por los próximos ${MULT_MIN} minutos.`,extra:on?`⏳ ${clock(mleft())}`:'',clock:on,action:'mult',buttonText:on?'AÑADIR':'OBTENER',price:MULT_PRICE,disabled:st.g<MULT_PRICE}
+      {icon:'🧊',title:'Protector de racha',text:'Mantiene tu racha si te saltas un día.',extra:view.protectionExtra,action:'prot',buttonText:view.protectionButtonText,price:view.protectionDisplayPrice,disabled:view.protectionDisabled,buttonClass:view.protectionButtonClass},
+      {icon:'🧪',title:'Multiplicador de EXP',text:`Duplica los EXP de tus lecciones por los próximos ${MULT_MIN} minutos.`,extra:view.multiplierActive?`⏳ ${clock(view.multiplierRemaining)}`:'',clock:view.multiplierActive,action:'mult',buttonText:view.multiplierButtonText,price:view.multiplierPrice,disabled:view.multiplierDisabled}
     ]
   };
 };

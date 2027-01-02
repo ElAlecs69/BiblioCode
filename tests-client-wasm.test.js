@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -2007,5 +2007,40 @@ test('Rust determines shop skin ownership, equip state and availability',()=>{
   assert.equal(shopItemView({
     itemId:'unknown',state:{g:2000,own:{},me:{}}
   }),null);
+});
+
+
+
+test('Rust builds shop health, unlimited-life, protection and multiplier availability',()=>{
+  const active=shopStoreView({
+    state:{g:500,hp:2,prot:1,mult:61000,bp:{prem:true}},
+    now:1000,maxHp:5
+  });
+  assert.equal(active.healthFull,false);
+  assert.equal(active.healthPrice,350);
+  assert.equal(active.healthButtonText,'OBTENER POR');
+  assert.equal(active.healthDisabled,false);
+  assert.equal(active.infiniteLives,true);
+  assert.equal(active.infiniteLivesDisabled,true);
+  assert.equal(active.protectionExtra,'1 / 2 EQUIPADOS');
+  assert.equal(active.protectionButtonText,'COMPRAR');
+  assert.equal(active.protectionDisabled,false);
+  assert.equal(active.multiplierActive,true);
+  assert.equal(active.multiplierRemaining,60000);
+  assert.equal(active.multiplierButtonText,'AÑADIR');
+
+  const exhausted=shopStoreView({
+    state:{g:10,hp:5,prot:2,mult:0,bp:{prem:false}},
+    now:1000,maxHp:5
+  });
+  assert.equal(exhausted.healthButtonText,'LLENAS');
+  assert.equal(exhausted.healthDisplayPrice,'');
+  assert.equal(exhausted.healthDisabled,true);
+  assert.equal(exhausted.infiniteLives,false);
+  assert.equal(exhausted.protectionButtonText,'EQUIPADO');
+  assert.equal(exhausted.protectionDisplayPrice,'');
+  assert.equal(exhausted.protectionDisabled,true);
+  assert.equal(exhausted.multiplierActive,false);
+  assert.equal(exhausted.multiplierDisabled,true);
 });
 
