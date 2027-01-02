@@ -9271,6 +9271,85 @@ pub fn achievement_condition(input: &Value) -> Value {
     ))
 }
 
+
+
+/// Calcula valor, condición de desbloqueo y barra de progreso de un logro.
+pub fn achievement_status(input: &Value) -> Value {
+    let achievement = input.get("achievement").unwrap_or(&Value::Null);
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let context = input.get("context").unwrap_or(&Value::Null);
+    let count = input.get("achievementCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let stats = input.get("stats")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| achievement_stats(&json!({
+            "state":state,
+            "leagueIndex":input.get("leagueIndex").cloned().unwrap_or(json!(0))
+        })));
+    let key = achievement.get("key")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_str);
+    let value = key.map(|key| number(stats.get(key))).unwrap_or(0.0);
+    let target = number(achievement.get("n"));
+    let done = if let Some(rule) = achievement.get("rule").filter(|value| truthy(value)) {
+        achievement_condition_matches(rule,state,context,count)
+    } else {
+        value >= target
+    };
+    let progress = if key.is_some() {
+        json!({"v":js_min(value,target),"n":target})
+    } else {
+        Value::Null
+    };
+    json!({"value":value,"done":done,"progress":progress})
+}
+
+#[cfg(test)]
+mod achievement_status_tests {
+    use super::achievement_status;
+    use serde_json::json;
+
+    #[test]
+    fn calculates_key_based_value_completion_and_progress() {
+        let result = achievement_status(&json!({
+            "achievement":{"key":"les","n":10},
+            "stats":{"les":8},
+            "state":{},
+            "context":{}
+        }));
+        assert_eq!(result["value"], 8.0);
+        assert_eq!(result["done"], false);
+        assert_eq!(result["progress"], json!({"v":8.0,"n":10.0}));
+
+        let complete = achievement_status(&json!({
+            "achievement":{"key":"xp","n":20},
+            "stats":{"xp":25},
+            "state":{},
+            "context":{}
+        }));
+        assert_eq!(complete["done"], true);
+        assert_eq!(complete["progress"], json!({"v":20.0,"n":20.0}));
+    }
+
+    #[test]
+    fn uses_special_rule_for_completion_without_changing_numeric_progress() {
+        let result = achievement_status(&json!({
+            "achievement":{
+                "key":"les","n":10,
+                "rule":{"path":"ach","keysGte":"allButOne"}
+            },
+            "stats":{"les":8},
+            "state":{"ach":{"one":1,"two":1}},
+            "context":{},
+            "achievementCount":3
+        }));
+        assert_eq!(result["done"], true);
+        assert_eq!(result["value"], 8.0);
+        assert_eq!(result["progress"], json!({"v":8.0,"n":10.0}));
+    }
+}
+
+
 pub fn evaluate_achievements(input: &Value) -> Value {
     let mut state = input
         .get("state")
@@ -14565,6 +14644,13 @@ pub unsafe extern "C" fn initialize_local_state_json(pointer: u32, length: u32) 
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn achievement_condition_json(pointer: u32, length: u32) -> u64 {
     output_json(&achievement_condition(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn achievement_status_json(pointer: u32, length: u32) -> u64 {
+    output_json(&achievement_status(&input_json(pointer, length)))
 }
 
 #[no_mangle]

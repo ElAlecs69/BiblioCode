@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {st} from './src/core/store.js';
 import {ACH} from './src/data/achievements.js';
 import {evaluate,isDone} from './src/features/achievements/engine.js';
-import {achievementCondition,achievementStats,filterAchievements} from './src/wasm/client-logic.js';
+import {achievementCondition,achievementStats,achievementStatus,filterAchievements} from './src/wasm/client-logic.js';
 
 test('Rust aggregates the achievement counters and league-week statistics',()=>{
   const stats=achievementStats({
@@ -100,3 +100,28 @@ test('achievement evaluation sees gems granted earlier in the same catalog pass'
     else globalThis.CustomEvent=oldCustomEvent;
   }
 });
+
+
+test('Rust calculates achievement value, completion condition and numeric progress together',()=>{
+  const partial=achievementStatus({
+    achievement:{key:'les',n:10},stats:{les:8},state:{},context:{}
+  });
+  assert.equal(partial.value,8);
+  assert.equal(partial.done,false);
+  assert.deepEqual(partial.progress,{v:8,n:10});
+
+  const completed=achievementStatus({
+    achievement:{key:'xp',n:20},stats:{xp:25},state:{},context:{}
+  });
+  assert.equal(completed.value,25);
+  assert.equal(completed.done,true);
+  assert.deepEqual(completed.progress,{v:20,n:20});
+
+  const special=achievementStatus({
+    achievement:{key:'les',n:10,rule:{path:'ach',keysGte:'allButOne'}},
+    stats:{les:8},state:{ach:{one:1,two:1}},context:{},achievementCount:3
+  });
+  assert.equal(special.done,true);
+  assert.deepEqual(special.progress,{v:8,n:10});
+});
+

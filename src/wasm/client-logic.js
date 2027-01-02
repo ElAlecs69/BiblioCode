@@ -43,6 +43,7 @@ const {
   achievement_stats_json,
   filter_achievements_json,
   achievement_condition_json,
+  achievement_status_json,
   evaluate_achievements_json,
   initialize_local_state_json,
   normalize_preferences_json,
@@ -398,6 +399,10 @@ export function filterAchievements(input) {
 
 export function achievementCondition(input) {
   return callJson(achievement_condition_json, input);
+}
+
+export function achievementStatus(input) {
+  return callJson(achievement_status_json, input);
 }
 
 export function evaluateAchievements(input) {

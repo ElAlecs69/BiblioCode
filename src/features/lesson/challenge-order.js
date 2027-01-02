@@ -4,8 +4,5 @@
 import {interleaveChallenges as interleaveChallengesWasm} from '../../wasm/client-logic.js';
 
 export function interleaveChallenges(items, random = Math.random) {
-  const regular = items.filter(item => !item.challengeKind);
-  const special = items.filter(item => item.challengeKind);
-  if (!special.length || regular.length < 2) return items;
   return interleaveChallengesWasm(items, random());
 }
