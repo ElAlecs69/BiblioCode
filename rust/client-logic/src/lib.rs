@@ -8589,16 +8589,16 @@ pub fn section_skip_progress_plan(input: &Value) -> Value {
 
     for (index, unit) in units.iter().enumerate() {
         let nodes = unit.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut unit_ids = Vec::new();
         let mut done = true;
         for node in &nodes {
-            let ids = node.get("lessons").and_then(Value::as_array);
-            if let Some(ids) = ids {
+            if let Some(ids) = node.get("lessons").and_then(Value::as_array) {
                 for id in ids {
-                    lesson_ids.push(id.clone());
+                    unit_ids.push(id.clone());
                     if !progress.get(js_property_key(id)).is_some_and(truthy) { done = false; }
                 }
             } else if let Some(id) = node.get("lessonId") {
-                lesson_ids.push(id.clone());
+                unit_ids.push(id.clone());
                 if !progress.get(js_property_key(id)).is_some_and(truthy) { done = false; }
             } else {
                 done = false;
@@ -8606,15 +8606,8 @@ pub fn section_skip_progress_plan(input: &Value) -> Value {
         }
         if !done {
             skipped_indices.push(index);
+            lesson_ids.extend(unit_ids);
             if let Some(pool) = pools.get(index) { selected_pools.push(pool.clone()); }
-        } else {
-            // This unit is not part of the skipped content.
-            let ids = nodes.iter().flat_map(|node| {
-                node.get("lessons").and_then(Value::as_array).cloned()
-                    .unwrap_or_else(|| node.get("lessonId").cloned().into_iter().collect())
-            }).collect::<Vec<_>>();
-            let remove_count = ids.len();
-            lesson_ids.truncate(lesson_ids.len().saturating_sub(remove_count));
         }
     }
 
