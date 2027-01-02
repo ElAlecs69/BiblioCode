@@ -3973,13 +3973,13 @@ pub fn week_activity_days(input: &Value) -> Value {
     let (monday_year, monday_month, monday_day) =
         calendar_shift_date(year, month, day, -(weekday as i32));
 
-    let days = (0..7)
+    let days = (0usize..7)
         .map(|index| {
             let (date_year, date_month, date_day) = calendar_shift_date(
                 monday_year,
                 monday_month,
                 monday_day,
-                index,
+                index as i32,
             );
             let key = calendar_date_key(date_year, date_month, date_day, index);
             let label = labels
