@@ -5579,7 +5579,7 @@ pub fn advance_boss_finish(input: &Value) -> Value {
     }
 
     if mode == "loot" && !trophy.is_null() {
-        let mut x = field_number(&trophy, "x");
+        let x = field_number(&trophy, "x");
         let mut y = field_number(&trophy, "y");
         let mut vy = field_number(&trophy, "vy");
         let land = field_number(&trophy, "land");
@@ -5650,7 +5650,7 @@ mod boss_answer_transition_tests {
         assert_eq!(bonus["bonusApplied"], true);
         assert_eq!(bonus["boss"]["hp"], 35.0);
         assert_eq!(bonus["boss"]["flash"], 0.4);
-        assert_eq!(bonus["boss"]["bonusAt"], null);
+        assert_eq!(bonus["boss"]["bonusAt"], Value::Null);
         assert_eq!(bonus["red"], 0.0);
 
         let resumed = resume_boss_round(&json!({"boss":bonus["boss"],"t":3.3}));
@@ -5680,7 +5680,7 @@ mod boss_answer_transition_tests {
         let won = finish_boss_win(&json!({"hero":hero(),"trophy":dissolved["trophy"],"t":6.0}));
         assert_eq!(won["mode"], "win");
         assert_eq!(won["hero"]["pose"], "win");
-        assert_eq!(won["trophy"], null);
+        assert_eq!(won["trophy"], Value::Null);
         assert_eq!(won["wonAt"], 6.0);
     }
 }
