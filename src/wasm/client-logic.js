@@ -149,6 +149,7 @@ const {
   render_league_group_json,
   league_group_model_json,
   render_league_board_json,
+  league_board_model_json,
   render_clans_json,
   clan_member_ranking_json,
   render_clan_chat_shell_json,
@@ -923,6 +924,10 @@ export function leagueGroupModel(input) {
 
 export function renderLeagueBoard(input) {
   return callJson(render_league_board_json, input);
+}
+
+export function leagueBoardModel(input) {
+  return callJson(league_board_model_json, input);
 }
 
 export function renderClans(input) {

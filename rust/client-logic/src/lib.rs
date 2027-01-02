@@ -3390,6 +3390,115 @@ fn render_rank_row(row: &Value) -> String {
     )
 }
 
+
+
+/// Prepara la vista de una clasificación mundial o por país. Rust decide si
+/// el jugador debe aparecer fuera del corte y qué medalla corresponde a cada puesto.
+pub fn league_board_model(input: &Value) -> Value {
+    let board = input.get("board").unwrap_or(&Value::Null);
+    let rows = board.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+    let me = board.get("me").unwrap_or(&Value::Null);
+    let me_rank = field_number(me, "rank");
+    let has_rank = me_rank > 0.0;
+    let cut = has_rank && !rows.iter().any(|row| {
+        row.get("p").and_then(|person| person.get("me")).is_some_and(truthy)
+    });
+    let prepared = rows.iter().map(|row| {
+        let person = row.get("p").unwrap_or(&Value::Null);
+        let rank = field_number(row, "rank");
+        let medal = match rank as usize {
+            1 => "🥇",
+            2 => "🥈",
+            3 => "🥉",
+            _ => ""
+        };
+        json!({
+            "id":person.get("id").cloned().unwrap_or(Value::Null),
+            "name":person.get("name").cloned().unwrap_or(Value::Null),
+            "me":person.get("me").is_some_and(truthy),
+            "rank":rank,
+            "medal":medal,
+            "country":person.get("country").cloned().unwrap_or(Value::Null),
+            "value":field_number(row,"val")
+        })
+    }).collect::<Vec<_>>();
+    let cut_row = if cut {
+        json!({
+            "id":"me","name":"Tú","me":true,
+            "rank":me_rank,"value":field_number(me,"xp")
+        })
+    } else {
+        Value::Null
+    };
+    json!({
+        "rows":prepared,
+        "hasRank":has_rank,
+        "meRank":me_rank,
+        "capped":truthy(me.get("capped").unwrap_or(&Value::Null)),
+        "cut":cut,
+        "cutRow":cut_row,
+        "error":truthy(board.get("error").unwrap_or(&Value::Null)),
+        "hasMore":truthy(board.get("hasMore").unwrap_or(&Value::Null))
+    })
+}
+
+#[cfg(test)]
+mod league_board_model_tests {
+    use super::league_board_model;
+    use serde_json::json;
+
+    #[test]
+    fn assigns_medals_and_keeps_server_rank_values() {
+        let model=league_board_model(&json!({
+            "board":{"rows":[
+                {"p":{"id":"a","name":"A","me":false,"country":"MX"},"rank":1,"val":900},
+                {"p":{"id":"b","name":"B","me":false,"country":"ES"},"rank":2,"val":800},
+                {"p":{"id":"c","name":"C","me":false,"country":"CO"},"rank":3,"val":700},
+                {"p":{"id":"d","name":"D","me":true,"country":"MX"},"rank":4,"val":600}
+            ],"me":{"rank":4,"xp":600,"capped":true},"error":false,"hasMore":true}
+        }));
+        assert_eq!(model["rows"][0]["medal"],"🥇");
+        assert_eq!(model["rows"][1]["medal"],"🥈");
+        assert_eq!(model["rows"][2]["medal"],"🥉");
+        assert_eq!(model["rows"][3]["medal"],"");
+        assert_eq!(model["rows"][3]["rank"],4.0);
+        assert_eq!(model["hasRank"],true);
+        assert_eq!(model["capped"],true);
+        assert_eq!(model["cut"],false);
+        assert_eq!(model["hasMore"],true);
+    }
+
+    #[test]
+    fn appends_the_player_outside_the_page_cut_when_ranked_but_not_present() {
+        let model=league_board_model(&json!({
+            "board":{"rows":[
+                {"p":{"id":"a","name":"A","me":false,"country":"MX"},"rank":1,"val":900}
+            ],"me":{"rank":72,"xp":320,"capped":false},"error":false,"hasMore":true}
+        }));
+        assert_eq!(model["cut"],true);
+        assert_eq!(model["cutRow"]["id"],"me");
+        assert_eq!(model["cutRow"]["rank"],72.0);
+        assert_eq!(model["cutRow"]["value"],320.0);
+        assert_eq!(model["capped"],false);
+    }
+
+    #[test]
+    fn does_not_append_an_unranked_player_or_duplicate_a_visible_player() {
+        let unranked=league_board_model(&json!({
+            "board":{"rows":[],"me":{"rank":0,"xp":0},"error":false,"hasMore":false}
+        }));
+        assert_eq!(unranked["cut"],false);
+        assert_eq!(unranked["cutRow"],serde_json::Value::Null);
+        let visible=league_board_model(&json!({
+            "board":{"rows":[
+                {"p":{"id":"me","name":"Yo","me":true},"rank":1,"val":300}
+            ],"me":{"rank":1,"xp":300},"error":false,"hasMore":false}
+        }));
+        assert_eq!(visible["cut"],false);
+    }
+}
+
+
 pub fn render_league_board(input: &Value) -> Value {
     let world = input.get("world").is_some_and(truthy);
     let mut html = String::from("<div class=\"lgsel\" role=\"group\" aria-label=\"Elegir liga\">");
@@ -16793,6 +16902,13 @@ pub unsafe extern "C" fn league_group_model_json(pointer: u32, length: u32) -> u
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_league_board_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_league_board(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_board_model_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_board_model(&input_json(pointer, length)))
 }
 
 #[no_mangle]

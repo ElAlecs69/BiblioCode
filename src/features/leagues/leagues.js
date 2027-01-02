@@ -8,7 +8,7 @@ import {renderGate} from '../auth/gate.js';
 import {badge} from './badges.js';
 import {standing} from './standing.js';
 import {fmt,ava,fl} from '../social/ui.js';
-import {renderLeagues as renderLeaguesHtml,renderLeagueGroup,renderLeagueBoard,leagueGroupModel} from '../../wasm/client-logic.js';
+import {renderLeagues as renderLeaguesHtml,renderLeagueGroup,renderLeagueBoard,leagueBoardModel,leagueGroupModel} from '../../wasm/client-logic.js';
 
 // Estado de la clasificación: pestaña (group|world|country), liga elegida, país, métrica y cuántas filas se ven.
 const R={tab:'group',li:null,country:null,metric:'total',n:50};
@@ -28,26 +28,26 @@ const group=()=>{
 };
 function ranking(myLi){
   const li=R.li??myLi,country=R.country||myCountry(),world=R.tab==='world';
-  const B=board(),rows=B.rows,L=LEAGUES[li],mine=B.me&&B.me.rank?{rank:B.me.rank+(B.me.capped?0:0)}:null;
-  const cut=mine&&!rows.some(r=>r.p.me);
+  const B=board(),model=leagueBoardModel({board:B}),L=LEAGUES[li];
   return renderLeagueBoard({
     world,metric:R.metric,countryName:countryOf(country).name,countryFlagHtml:flag(country),
-    league:L.name,hasRank:!!B.me?.rank,meRank:B.me?.rank?fmt(B.me.rank):'',
-    capped:!!B.me?.capped,myLeague:li===myLi,
+    league:L.name,hasRank:model.hasRank,meRank:model.hasRank?fmt(model.meRank):'',
+    capped:model.capped,myLeague:li===myLi,
     leagues:LEAGUES.map((league,i)=>({name:league.name,index:i,selected:i===li,badgeHtml:badge(league,i,46)})),
     countries:COUNTRIES.map(item=>({code:item.code,name:item.name,selected:item.code===country,flagHtml:flag(item.code)})),
-    rows:rows.map(r=>({
-      id:r.p.id,name:r.p.name,me:!!r.p.me,
-      rankLabel:r.rank<=3?['🥇','🥈','🥉'][r.rank-1]:fmt(r.rank),
-      avatarHtml:ava(r.p.name),flagHtml:fl(r.p.country),value:fmt(r.val)
+    rows:model.rows.map(row=>({
+      id:row.id,name:row.name,me:!!row.me,
+      rankLabel:row.medal||fmt(row.rank),
+      avatarHtml:ava(row.name),flagHtml:fl(row.country),value:fmt(row.value)
     })),
     emptyText:`Nadie en esta liga todavía${world?'':' en este país'}`,
-    cut:!!cut,
-    cutRow:cut?{
-      id:'me',name:'Tú',me:true,rankLabel:fmt(mine.rank),
-      avatarHtml:ava('Tú'),flagHtml:fl(myCountry()),value:fmt(B.me.xp)
+    cut:model.cut,
+    cutRow:model.cutRow?{
+      id:model.cutRow.id,name:model.cutRow.name,me:true,
+      rankLabel:fmt(model.cutRow.rank),avatarHtml:ava('Tú'),
+      flagHtml:fl(myCountry()),value:fmt(model.cutRow.value)
     }:null,
-    error:!!B.error,hasMore:!!B.hasMore
+    error:model.error,hasMore:model.hasMore
   });
 }
 export async function renderLeagues(root){

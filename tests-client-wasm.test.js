@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,clanMemberRanking,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,leagueGroupModel,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,shopStoreView,clanMemberRanking,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,leagueBoardModel,leagueGroupModel,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -2075,5 +2075,42 @@ test('Rust prepares league-group rows by filtering blocks and synchronizing week
   assert.deepEqual(fallback.rows,[{id:'me',n:'Tú',xp:70,me:true}]);
   assert.equal(fallback.promote,5);
   assert.equal(fallback.demote,3);
+});
+
+
+
+test('Rust builds global/country ranking medals and the player cut row',()=>{
+  const model=leagueBoardModel({
+    board:{
+      rows:[
+        {p:{id:'a',name:'A',me:false,country:'MX'},rank:1,val:900},
+        {p:{id:'b',name:'B',me:false,country:'ES'},rank:2,val:800},
+        {p:{id:'c',name:'C',me:false,country:'CO'},rank:3,val:700},
+        {p:{id:'d',name:'D',me:true,country:'MX'},rank:4,val:600}
+      ],
+      me:{rank:4,xp:600,capped:true},error:false,hasMore:true
+    }
+  });
+  assert.deepEqual(model.rows.map(row=>row.medal),['🥇','🥈','🥉','']);
+  assert.equal(model.rows[3].rank,4);
+  assert.equal(model.hasRank,true);
+  assert.equal(model.capped,true);
+  assert.equal(model.cut,false);
+  assert.equal(model.hasMore,true);
+
+  const cut=leagueBoardModel({
+    board:{rows:[{p:{id:'a',name:'A',me:false},rank:1,val:900}],
+      me:{rank:72,xp:320,capped:false},error:false,hasMore:true}
+  });
+  assert.equal(cut.cut,true);
+  assert.equal(cut.cutRow.id,'me');
+  assert.equal(cut.cutRow.rank,72);
+  assert.equal(cut.cutRow.value,320);
+
+  const missing=leagueBoardModel({
+    board:{rows:[],me:{rank:0,xp:0},error:false,hasMore:false}
+  });
+  assert.equal(missing.cut,false);
+  assert.equal(missing.cutRow,null);
 });
 
