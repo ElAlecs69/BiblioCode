@@ -210,6 +210,7 @@ const {
   update_score_json,
   my_courses_json,
   migrate_course_state_json,
+  compose_curriculum_json,
   mark_lessons_done_json,
   settle_lesson_json,
   evaluate_skip_log_json,
@@ -1301,6 +1302,12 @@ export function scoreMyCourses(input={}) {
 
 export function migrateCourseState(input={}) {
   return callJson(migrate_course_state_json,input);
+}
+
+export function composeCurriculum(input={}) {
+  const result=callJson(compose_curriculum_json,input);
+  if(result.missingModules?.length)throw new Error(`Módulo curricular inexistente: ${result.missingModules.join(', ')}`);
+  return result;
 }
 
 // Return null until CI rebuilds the checked-in WASM with the new exports.

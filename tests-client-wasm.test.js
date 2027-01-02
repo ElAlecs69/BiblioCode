@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,migrateCourseState,gradeTheorySession,practiceHomeModel,prepareLessonSession,tuneLessonExercises,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,migrateCourseState,composeCurriculum,gradeTheorySession,practiceHomeModel,prepareLessonSession,tuneLessonExercises,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1827,5 +1827,39 @@ test('Rust migrates historical course IDs and redistributes score from completed
   });
   assert.equal(invalid.state.cr,'preescolar');
   assert.equal(invalid.state.locale,'es-MX');
+});
+
+
+
+test('Rust composes curriculum modules into unit, section and stage metadata',()=>{
+  const result=composeCurriculum({
+    modules:{
+      counting:{id:'conteo',name:'Conteo',units:[
+        {id:'c1',title:'Conteo básico'},
+        {id:'c2',title:'Conteo avanzado'}
+      ]},
+      calculus:{id:'calculo',name:'Cálculo',units:[{id:'d1',title:'Derivadas'}]},
+      linear:{id:'algebra-lineal',name:'Álgebra Lineal',units:[{id:'l1',title:'Sistemas'}]}
+    },
+    programs:[
+      {id:'preschool',name:'Preescolar',moduleIds:['counting']},
+      {id:'engineering',name:'Ingeniería',moduleIds:['calculus','linear'],stages:[
+        {n:1,name:'Etapa 1',moduleIds:['calculus']},
+        {n:2,name:'Etapa 2',moduleIds:['linear'],about:'Vectores'}
+      ]}
+    ],
+    upcomingPrograms:[{id:'primary',status:'Próximamente'}]
+  });
+  assert.equal(result.courses[0].units[0].n,1);
+  assert.equal(result.courses[0].units[1].section,2);
+  assert.equal(result.courses[0].units[0].subjectId,'conteo');
+  assert.deepEqual(result.courses[0].plannedModules,[]);
+  assert.equal(result.courses[1].units[0].n,1);
+  assert.equal(result.courses[1].units[0].etapa,1);
+  assert.equal(result.courses[1].units[1].n,1);
+  assert.equal(result.courses[1].units[1].etapa,2);
+  assert.equal(result.courses[1].units[1].etapaAbout,'Vectores');
+  assert.equal(result.programCatalog.length,3);
+  assert.deepEqual(result.missingModules,[]);
 });
 

@@ -7683,6 +7683,126 @@ pub fn score_level(input: &Value) -> Value {
 /// Filtra los programas activos del jugador y combina sus metadatos con el nivel
 /// calculado por Rust. El programa actual siempre aparece aunque tenga score cero.
 
+
+
+/// Materializa los programas curriculares a partir de módulos compartidos.
+/// Rust asigna números de unidad/sección, metadatos de materia y etapas;
+/// los contenidos de cada módulo se suministran como datos JSON desde el host.
+pub fn compose_curriculum(input: &Value) -> Value {
+    let modules = input.get("modules").unwrap_or(&Value::Null);
+    let definitions = input.get("programs").and_then(Value::as_array).cloned().unwrap_or_default();
+    let upcoming = input.get("upcomingPrograms").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut courses = Vec::new();
+    let mut missing_modules = Vec::new();
+
+    for definition in definitions {
+        let module_ids = definition.get("moduleIds").and_then(Value::as_array).cloned().unwrap_or_default();
+        let stages = definition.get("stages").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut units = Vec::new();
+
+        for (module_index,module_id) in module_ids.iter().enumerate() {
+            let module_key = js_property_key(module_id);
+            let Some(module) = modules.get(&module_key) else {
+                missing_modules.push(module_id.clone());
+                continue;
+            };
+            let module_units = module.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+            let stage = stages.iter().find(|stage| {
+                stage.get("moduleIds").and_then(Value::as_array)
+                    .is_some_and(|ids|ids.iter().any(|id|id==module_id))
+            });
+            let unit_number = stage
+                .and_then(|stage|stage.get("moduleIds").and_then(Value::as_array))
+                .and_then(|ids|ids.iter().position(|id|id==module_id))
+                .unwrap_or(module_index) + 1;
+
+            for (section_index,unit) in module_units.iter().enumerate() {
+                let mut composed = unit.as_object().cloned().unwrap_or_default();
+                composed.insert("n".to_owned(),json!(unit_number));
+                composed.insert("section".to_owned(),json!(section_index+1));
+                if let Some(value)=module.get("id") { composed.insert("subjectId".to_owned(),value.clone()); }
+                if let Some(value)=module.get("name") { composed.insert("subjectName".to_owned(),value.clone()); }
+                composed.insert("etapa".to_owned(),stage.and_then(|value|value.get("n")).cloned().unwrap_or(Value::Null));
+                composed.insert("etapaName".to_owned(),stage.and_then(|value|value.get("name")).cloned().unwrap_or(Value::Null));
+                composed.insert("etapaAbout".to_owned(),stage.and_then(|value|value.get("about")).cloned().unwrap_or(Value::Null));
+                units.push(Value::Object(composed));
+            }
+        }
+
+        let mut program = definition.as_object().cloned().unwrap_or_default();
+        if !program.contains_key("plannedModules") { program.insert("plannedModules".to_owned(),json!([])); }
+        if !program.contains_key("stages") { program.insert("stages".to_owned(),json!([])); }
+        program.insert("units".to_owned(),Value::Array(units));
+        courses.push(Value::Object(program));
+    }
+
+    let mut catalog = courses.clone();
+    catalog.extend(upcoming.iter().cloned());
+    json!({
+        "courses":courses,
+        "upcomingPrograms":upcoming,
+        "programCatalog":catalog,
+        "missingModules":missing_modules
+    })
+}
+
+#[cfg(test)]
+mod curriculum_composition_tests {
+    use super::compose_curriculum;
+    use serde_json::json;
+
+    #[test]
+    fn composes_shared_modules_into_program_units_and_sections() {
+        let result=compose_curriculum(&json!({
+            "modules":{
+                "counting":{"id":"conteo","name":"Conteo","units":[
+                    {"id":"c1","title":"Conteo básico"},
+                    {"id":"c2","title":"Conteo avanzado"}
+                ]},
+                "calculus":{"id":"calculo","name":"Cálculo","units":[
+                    {"id":"d1","title":"Derivadas"}
+                ]},
+                "linear":{"id":"algebra-lineal","name":"Álgebra Lineal","units":[
+                    {"id":"l1","title":"Sistemas"}
+                ]}
+            },
+            "programs":[
+                {"id":"preschool","name":"Preescolar","moduleIds":["counting"]},
+                {"id":"engineering","name":"Ingeniería","moduleIds":["calculus","linear"],
+                    "stages":[
+                        {"n":1,"name":"Etapa 1","moduleIds":["calculus"]},
+                        {"n":2,"name":"Etapa 2","moduleIds":["linear"],"about":"Vectores"}
+                    ]}
+            ],
+            "upcomingPrograms":[{"id":"primary","status":"Próximamente"}]
+        }));
+        assert_eq!(result["courses"][0]["units"][0]["n"],1);
+        assert_eq!(result["courses"][0]["units"][1]["section"],2);
+        assert_eq!(result["courses"][0]["units"][0]["subjectId"],"conteo");
+        assert_eq!(result["courses"][0]["plannedModules"],json!([]));
+        assert_eq!(result["courses"][1]["units"][0]["n"],1);
+        assert_eq!(result["courses"][1]["units"][0]["section"],1);
+        assert_eq!(result["courses"][1]["units"][0]["etapa"],1);
+        assert_eq!(result["courses"][1]["units"][1]["n"],1);
+        assert_eq!(result["courses"][1]["units"][1]["etapa"],2);
+        assert_eq!(result["courses"][1]["units"][1]["etapaAbout"],"Vectores");
+        assert_eq!(result["programCatalog"].as_array().unwrap().len(),3);
+        assert_eq!(result["missingModules"],json!([]));
+    }
+
+    #[test]
+    fn reports_missing_module_ids_instead_of_silently_failing() {
+        let result=compose_curriculum(&json!({
+            "modules":{},
+            "programs":[{"id":"x","moduleIds":["missing"]}],
+            "upcomingPrograms":[]
+        }));
+        assert_eq!(result["missingModules"],json!(["missing"]));
+        assert_eq!(result["courses"][0]["units"],json!([]));
+    }
+}
+
+
 pub fn migrate_course_state(input: &Value) -> Value {
     fn score_value(scores: &Map<String,Value>, key: &str) -> f64 {
         scores.get(key).map(|value|number(Some(value))).unwrap_or(0.0)
@@ -16284,6 +16404,13 @@ pub unsafe extern "C" fn my_courses_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn migrate_course_state_json(pointer: u32, length: u32) -> u64 {
     output_json(&migrate_course_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn compose_curriculum_json(pointer: u32, length: u32) -> u64 {
+    output_json(&compose_curriculum(&input_json(pointer, length)))
 }
 
 #[no_mangle]
