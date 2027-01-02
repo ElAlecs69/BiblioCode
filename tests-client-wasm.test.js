@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1615,5 +1615,24 @@ test('Rust selects pending sections and their lesson IDs for the section-skip as
   assert.deepEqual(multiple.skippedIndices,[0,1]);
   assert.deepEqual(multiple.lessonIds,['a','b']);
   assert.equal(multiple.list.length,2);
+});
+
+
+
+test('Rust filters active score programs and preserves the current program',()=>{
+  const result=scoreMyCourses({
+    currentId:'course-a',
+    scores:{'course-b':10,'course-c':0,'course-d':-2},
+    courses:[
+      {id:'course-a',name:'A',badge:'A'},
+      {id:'course-b',name:'B',badge:'B'},
+      {id:'course-c',name:'C',badge:'C'},
+      {id:'course-d',name:'D',badge:'D'}
+    ]
+  });
+  assert.deepEqual(result.map(course=>course.id),['course-a','course-b']);
+  assert.equal(result[0].score,0);
+  assert.equal(result[1].score,10);
+  assert.equal(result[1].lvl,1);
 });
 

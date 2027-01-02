@@ -7541,6 +7541,62 @@ pub fn score_level(input: &Value) -> Value {
     })
 }
 
+
+
+/// Filtra los programas activos del jugador y combina sus metadatos con el nivel
+/// calculado por Rust. El programa actual siempre aparece aunque tenga score cero.
+pub fn my_courses(input: &Value) -> Value {
+    let courses = input.get("courses").and_then(Value::as_array).cloned().unwrap_or_default();
+    let scores = input.get("scores").unwrap_or(&Value::Null);
+    let current_id = input.get("currentId").unwrap_or(&Value::Null);
+    let mut result = Vec::new();
+    for course in courses {
+        let id = course.get("id").unwrap_or(&Value::Null);
+        let raw_score = scores.get(js_property_key(id))
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(|| json!(0));
+        if id != current_id && number(Some(&raw_score)) <= 0.0 { continue; }
+        let level = score_level(&json!({"score":raw_score}));
+        let mut row = Map::new();
+        for key in ["id","name","badge"] {
+            if let Some(value) = course.get(key) { row.insert(key.to_owned(),value.clone()); }
+        }
+        for key in ["score","lvl","into","need","pct"] {
+            if let Some(value) = level.get(key) { row.insert(key.to_owned(),value.clone()); }
+        }
+        result.push(Value::Object(row));
+    }
+    Value::Array(result)
+}
+
+#[cfg(test)]
+mod my_courses_tests {
+    use super::my_courses;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_current_course_and_courses_with_positive_score() {
+        let result = my_courses(&json!({
+            "currentId":"course-a",
+            "scores":{"course-b":10,"course-c":0,"course-d":-2},
+            "courses":[
+                {"id":"course-a","name":"A","badge":"A"},
+                {"id":"course-b","name":"B","badge":"B"},
+                {"id":"course-c","name":"C","badge":"C"},
+                {"id":"course-d","name":"D","badge":"D"}
+            ]
+        }));
+        assert_eq!(result.as_array().unwrap().len(),2);
+        assert_eq!(result[0]["id"],"course-a");
+        assert_eq!(result[0]["score"],0);
+        assert_eq!(result[1]["id"],"course-b");
+        assert_eq!(result[1]["score"],10);
+        assert_eq!(result[1]["lvl"],1);
+    }
+}
+
+
 pub fn update_score(input: &Value) -> Value {
     let previous = input
         .get("score")
@@ -15626,6 +15682,13 @@ pub unsafe extern "C" fn score_level_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
     output_json(&update_score(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn my_courses_json(pointer: u32, length: u32) -> u64 {
+    output_json(&my_courses(&input_json(pointer, length)))
 }
 
 #[no_mangle]
