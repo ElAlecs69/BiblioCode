@@ -7690,8 +7690,14 @@ pub fn score_level(input: &Value) -> Value {
 /// los contenidos de cada módulo se suministran como datos JSON desde el host.
 pub fn compose_curriculum(input: &Value) -> Value {
     let modules = input.get("modules").unwrap_or(&Value::Null);
-    let definitions = input.get("programs").and_then(Value::as_array).cloned().unwrap_or_default();
-    let upcoming = input.get("upcomingPrograms").and_then(Value::as_array).cloned().unwrap_or_default();
+    let definitions = input.get("programs").and_then(Value::as_array).cloned()
+        .or_else(||serde_json::from_str::<Value>(include_str!("../data/program-definitions.json")).ok()
+            .and_then(|value|value.as_array().cloned()))
+        .unwrap_or_default();
+    let upcoming = input.get("upcomingPrograms").and_then(Value::as_array).cloned()
+        .or_else(||serde_json::from_str::<Value>(include_str!("../data/upcoming-programs.json")).ok()
+            .and_then(|value|value.as_array().cloned()))
+        .unwrap_or_default();
     let mut courses = Vec::new();
     let mut missing_modules = Vec::new();
 

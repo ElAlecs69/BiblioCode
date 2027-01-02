@@ -1863,3 +1863,27 @@ test('Rust composes curriculum modules into unit, section and stage metadata',()
   assert.deepEqual(result.missingModules,[]);
 });
 
+
+
+test('Rust loads the program and upcoming-program catalogues from embedded JSON files',()=>{
+  const modules={
+    conteo:{id:'conteo',name:'Conteo',units:[{id:'counting',title:'Sentido numérico'}]},
+    calculo:{id:'calculo',name:'Cálculo',units:[{id:'newton',title:'Derivadas'}]},
+    'algebra-superior':{id:'algebra-superior',name:'Álgebra Superior',units:[{id:'logic',title:'Lógica'}]},
+    'ingeniero-sociedad':{id:'ingeniero-sociedad',name:'Ingeniería y sociedad',units:[{id:'society',title:'Profesión'}]},
+    'geometria-analitica':{id:'geometria-analitica',name:'Geometría Analítica',units:[{id:'geometry',title:'Vectores'}]},
+    fisica:{id:'fisica',name:'Física',units:[{id:'physics',title:'Mecánica'}]},
+    'programacion-1':{id:'programacion-1',name:'Programación I',units:[{id:'programming',title:'Fundamentos'}]},
+    'algebra-lineal':{id:'algebra-lineal',name:'Álgebra Lineal',units:[{id:'linear',title:'Sistemas'}]}
+  };
+  const catalog=composeCurriculum({modules});
+  assert.deepEqual(catalog.courses.map(course=>course.id),['preescolar','ingenieria-computacion']);
+  assert.equal(catalog.courses[0].units[0].subjectId,'conteo');
+  assert.equal(catalog.courses[1].units[0].n,1);
+  assert.equal(catalog.courses[1].units[catalog.courses[1].units.length-1].etapa,2);
+  assert.equal(catalog.courses[1].units[catalog.courses[1].units.length-1].etapaName,'Etapa 2');
+  assert.equal(catalog.upcomingPrograms.length,6);
+  assert.equal(catalog.programCatalog.length,8);
+  assert.deepEqual(catalog.missingModules,[]);
+});
+
