@@ -7689,7 +7689,9 @@ pub fn score_level(input: &Value) -> Value {
 /// Rust asigna números de unidad/sección, metadatos de materia y etapas;
 /// los contenidos de cada módulo se suministran como datos JSON desde el host.
 pub fn compose_curriculum(input: &Value) -> Value {
-    let modules = input.get("modules").unwrap_or(&Value::Null);
+    let embedded_modules = serde_json::from_str::<Value>(include_str!("../data/curricular-modules.json"))
+        .unwrap_or_else(|_|json!({}));
+    let modules = input.get("modules").filter(|value|value.is_object()).unwrap_or(&embedded_modules);
     let definitions = input.get("programs").and_then(Value::as_array).cloned()
         .or_else(||serde_json::from_str::<Value>(include_str!("../data/program-definitions.json")).ok()
             .and_then(|value|value.as_array().cloned()))
@@ -7818,7 +7820,9 @@ pub fn migrate_course_state(input: &Value) -> Value {
         scores.insert(key.to_owned(),json!(current + amount));
     }
     let mut state = input.get("state").cloned().filter(Value::is_object).unwrap_or_else(||json!({}));
-    let modules = input.get("modules").unwrap_or(&Value::Null);
+    let embedded_modules = serde_json::from_str::<Value>(include_str!("../data/curricular-modules.json"))
+        .unwrap_or_else(|_|json!({}));
+    let modules = input.get("modules").filter(|value|value.is_object()).unwrap_or(&embedded_modules);
     let courses = input.get("courses").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut object = state.as_object().cloned().unwrap_or_default();
     let mut scores = object.get("sc").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -7897,6 +7901,16 @@ pub fn migrate_course_state(input: &Value) -> Value {
     object.insert("cr".to_owned(),current_id);
     state=Value::Object(object);
     json!({"state":state,"migrated":migrated})
+
+    #[test]
+    fn loads_embedded_curriculum_when_the_host_does_not_supply_modules() {
+        let result = compose_curriculum(&json!({}));
+        assert_eq!(result["courses"].as_array().unwrap().len(), 2);
+        assert!(!result["courses"][0]["units"].as_array().unwrap().is_empty());
+        assert_eq!(result["upcomingPrograms"].as_array().unwrap().len(), 6);
+        assert_eq!(result["missingModules"], json!([]));
+    }
+
 }
 
 #[cfg(test)]

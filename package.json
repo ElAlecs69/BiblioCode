@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test tests-*.test.js server/test/*.test.js",
     "build:client-wasm": "cargo run --release -p bibliocode-wasm-builder",
+    "export:curriculum": "node scripts/export-curricular-modules.mjs",
     "ia": "cargo run --release --manifest-path ai-rs/Cargo.toml",
     "tutor": "cargo run --release --manifest-path rust/server/Cargo.toml --bin tutor",
     "start": "cargo run --release --manifest-path rust/server/Cargo.toml --bin bibliocode-server",
