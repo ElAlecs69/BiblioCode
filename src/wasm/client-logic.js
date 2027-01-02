@@ -102,6 +102,7 @@ const {
   monthly_challenges_catalog_json,
   shop_catalog_json,
   shop_item_json,
+  shop_item_view_json,
   shop_reward_json,
   shop_rotation_json,
   shop_pass_view_json,
@@ -316,6 +317,10 @@ export function shopCatalog() {
 
 export function shopItem(id) {
   return callJson(shop_item_json, {id});
+}
+
+export function shopItemView(input) {
+  return callJson(shop_item_view_json, input);
 }
 
 export function shopReward(level, premium) {

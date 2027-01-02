@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopPassView,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,shopApplyAction as applyShopAction,shopItemView,shopPassView,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1972,5 +1972,40 @@ test('Rust builds the battle-pass progress and reward claim states',()=>{
   assert.equal(complete.rows[29].cells[0].claim,true);
   assert.equal(complete.rows[29].cells[1].state,'wait');
   assert.equal(complete.rows[29].cells[1].mark,'🔒');
+});
+
+
+
+test('Rust determines shop skin ownership, equip state and availability',()=>{
+  const owned=shopItemView({
+    itemId:'gorra',state:{g:1000,own:{gorra:1},me:{acc:0}}
+  });
+  assert.equal(owned.status,'owned');
+  assert.equal(owned.owned,true);
+  assert.equal(owned.equipped,false);
+  assert.equal(owned.disabled,false);
+  assert.equal(owned.price,400);
+
+  const equipped=shopItemView({
+    itemId:'gorra',state:{g:0,own:{gorra:1},me:{acc:2}}
+  });
+  assert.equal(equipped.status,'equipped');
+  assert.equal(equipped.equipped,true);
+  assert.equal(equipped.disabled,true);
+
+  const available=shopItemView({
+    itemId:'halo',state:{g:2000,own:{},me:{acc:0}}
+  });
+  assert.equal(available.status,'buy');
+  assert.equal(available.disabled,false);
+
+  const premium=shopItemView({
+    itemId:'p_halo',state:{g:5000,own:{},me:{acc:0}}
+  });
+  assert.equal(premium.status,'pass');
+  assert.equal(premium.pass,true);
+  assert.equal(shopItemView({
+    itemId:'unknown',state:{g:2000,own:{},me:{}}
+  }),null);
 });
 

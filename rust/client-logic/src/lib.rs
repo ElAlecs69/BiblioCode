@@ -483,6 +483,98 @@ pub fn shop_item(input: &Value) -> Value {
         .unwrap_or(Value::Null)
 }
 
+
+
+/// Resuelve el estado de propiedad/equipamiento de una skin y su disponibilidad
+/// con el saldo actual. Los nombres, rareza e imágenes los prepara la capa visual.
+pub fn shop_item_view(input: &Value) -> Value {
+    let item_id = input.get("itemId").and_then(Value::as_str).unwrap_or("");
+    let item = shop_item(&json!({"id":item_id}));
+    if item.is_null() {
+        return Value::Null;
+    }
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let owned = state
+        .get("own")
+        .and_then(|owned| owned.get(item_id))
+        .is_some_and(truthy);
+    let profile = state.get("me").unwrap_or(&Value::Null);
+    let equipped = item
+        .get("set")
+        .and_then(Value::as_object)
+        .is_some_and(|set| set.iter().all(|(key, value)| profile.get(key) == Some(value)));
+    let pass_item = truthy(item.get("pass").unwrap_or(&Value::Null));
+    let gems = field_number(state, "g");
+    let price = field_number(&item, "price");
+    let status = if equipped {
+        "equipped"
+    } else if owned {
+        "owned"
+    } else if pass_item {
+        "pass"
+    } else {
+        "buy"
+    };
+    json!({
+        "id":item_id,
+        "status":status,
+        "owned":owned,
+        "equipped":equipped,
+        "pass":pass_item,
+        "disabled":gems < price,
+        "price":price
+    })
+}
+
+#[cfg(test)]
+mod shop_item_view_tests {
+    use super::shop_item_view;
+    use serde_json::json;
+
+    #[test]
+    fn distinguishes_available_owned_equipped_and_pass_items() {
+        let owned = shop_item_view(&json!({
+            "itemId":"gorra",
+            "state":{"g":1000,"own":{"gorra":1},"me":{"acc":0}}
+        }));
+        assert_eq!(owned["status"], "owned");
+        assert_eq!(owned["owned"], true);
+        assert_eq!(owned["equipped"], false);
+        assert_eq!(owned["disabled"], false);
+        assert_eq!(owned["price"], 400.0);
+
+        let equipped = shop_item_view(&json!({
+            "itemId":"gorra",
+            "state":{"g":0,"own":{"gorra":1},"me":{"acc":2}}
+        }));
+        assert_eq!(equipped["status"], "equipped");
+        assert_eq!(equipped["equipped"], true);
+        assert_eq!(equipped["disabled"], true);
+
+        let available = shop_item_view(&json!({
+            "itemId":"halo",
+            "state":{"g":2000,"own":{},"me":{"acc":0}}
+        }));
+        assert_eq!(available["status"], "buy");
+        assert_eq!(available["disabled"], false);
+
+        let pass_item = shop_item_view(&json!({
+            "itemId":"p_halo",
+            "state":{"g":5000,"own":{},"me":{"acc":0}}
+        }));
+        assert_eq!(pass_item["status"], "pass");
+        assert_eq!(pass_item["pass"], true);
+    }
+
+    #[test]
+    fn rejects_unknown_items() {
+        assert!(shop_item_view(&json!({
+            "itemId":"not-a-skin","state":{"g":1000,"own":{},"me":{}}
+        })).is_null());
+    }
+}
+
+
 pub fn shop_reward(input: &Value) -> Value {
     let level = input
         .get("level")
@@ -16394,6 +16486,13 @@ pub unsafe extern "C" fn shop_catalog_json(_pointer: u32, _length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn shop_item_json(pointer: u32, length: u32) -> u64 {
     output_json(&shop_item(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_item_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_item_view(&input_json(pointer, length)))
 }
 
 #[no_mangle]

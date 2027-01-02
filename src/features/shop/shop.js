@@ -6,24 +6,24 @@ import {MONTHS} from '../../data/challenges.js';
 import {avatar,me,navAvatar,pushAvatar} from '../profile/profile.js';
 import {toast} from '../../ui/toast.js';
 import {sfx} from '../../core/audio.js';
-import {renderShop as renderShopHtml,shopApplyAction,shopPassView,shopRotation} from '../../wasm/client-logic.js';
+import {renderShop as renderShopHtml,shopApplyAction,shopItemView,shopPassView,shopRotation} from '../../wasm/client-logic.js';
 
 const F={tab:'t'};
 const own=id=>!!st.own[id];
 const lvl=()=>Math.min(LV,Math.floor((st.xp-pass().base)/XPL));
-const worn=it=>Object.entries(it.set).every(([k,v])=>me()[k]===v);
 const mleft=()=>Math.max(0,(st.mult||0)-Date.now());
 const clock=ms=>String(Math.floor(ms/6e4)).padStart(2,'0')+':'+String(Math.floor(ms/1e3)%60).padStart(2,'0');
 const lab=r=>r.t==='gem'?['💎','+'+r.n]:r.t==='hp'?['❤️','Vidas']:r.t==='prot'?['🧊','Protector']:r.t==='mult'?['🧪','EXP 2×']
   :[avatar({...me(),...item(r.id).set},44),item(r.id).name];
 
 const cardData=it=>{
-  const r=RAR[it.r],o=own(it.id),w=worn(it);
+  const r=RAR[it.r],view=shopItemView({
+    itemId:it.id,state:{g:st.g,own:st.own||{},me:me()}
+  });
   return {
-    id:it.id,name:it.name,rarityName:r.n,rarityColor:r.c,
+    id:view.id,name:it.name,rarityName:r.n,rarityColor:r.c,
     avatarHtml:avatar({...me(),...it.set},112),type:TYPE[it.t],
-    state:w?'equipped':o?'owned':it.pass?'pass':'buy',
-    disabled:st.g<it.price,price:it.price
+    state:view.status,disabled:view.disabled,price:view.price
   };
 };
 function skinsData(){
