@@ -1084,6 +1084,143 @@ fn practice_percent(value: Option<&Value>) -> u64 {
     (value.clamp(0.0, 1.0) * 100.0).round() as u64
 }
 
+
+
+/// Construye el modelo de presentación de Practicar a partir del dominio del estudiante.
+/// La capa web aporta solo señales del navegador (vidas, invitado, duelo y estado de carga).
+pub fn practice_home_model(input: &Value) -> Value {
+    let topics = input.get("topics").and_then(Value::as_array).cloned().unwrap_or_default();
+    let weak = input.get("weak").and_then(Value::as_array).cloned().unwrap_or_default();
+    let summary = input.get("summary").unwrap_or(&Value::Null);
+    let theory = input.get("theory").unwrap_or(&Value::Null);
+    let report = input.get("report").unwrap_or(&Value::Null);
+    let has_weaknesses = !weak.is_empty();
+    let active = !topics.is_empty()
+        || (field_number(report,"activeSubjects") > 0.0 && field_number(input,"planCount") > 0.0);
+    let low_health = truthy(input.get("lowHealth").unwrap_or(&Value::Null));
+
+    let title = if has_weaknesses {
+        "Refuerza tus puntos débiles"
+    } else if active {
+        "¡Vas muy bien!"
+    } else {
+        "Aún no hay nada que reforzar"
+    };
+    let subtitle = if has_weaknesses {
+        let topic = weak[0].get("title").map(js_string).unwrap_or_else(||"undefined".to_owned());
+        format!("Hoy toca: {}{}",topic,if low_health {" · y recupera vidas"} else {""})
+    } else if active {
+        "No detectamos puntos débiles. Haz un repaso rápido.".to_owned()
+    } else {
+        "Completa una lección en Aprender y vuelve aquí".to_owned()
+    };
+
+    let weak_view = weak.into_iter().map(|topic| {
+        let issue = topic.get("weakness").and_then(Value::as_str).unwrap_or("");
+        let (explanation,icon) = match issue {
+            "errors" => ("Fallas seguido al primer intento","🎯"),
+            "forgetting" => ("Ya se te está olvidando","⏰"),
+            "slow" => ("Aciertas, pero con mucho esfuerzo","🐢"),
+            "hints" => ("Dependes de las pistas","💡"),
+            "declining" => ("Vas bajando últimamente","📉"),
+            "unsure" => ("Aún hay pocos datos: practica más","🔎"),
+            _ => ("","")
+        };
+        let mut view = topic.as_object().cloned().unwrap_or_default();
+        view.insert("explanation".to_owned(),json!(explanation));
+        view.insert("icon".to_owned(),json!(icon));
+        Value::Object(view)
+    }).collect::<Vec<_>>();
+
+    let cached_plan = input.get("cachedPlanText").filter(|value|truthy(value));
+    let local_plan = input.get("localPlanText").filter(|value|truthy(value));
+    let plan_text = if active {
+        cached_plan.or(local_plan).cloned().unwrap_or_else(||json!(""))
+    } else {
+        json!("")
+    };
+    let retained_now = summary.get("retainedNow").filter(|value|!value.is_null());
+    let retained_in_7 = summary.get("retainedIn7").filter(|value|!value.is_null());
+
+    json!({
+        "title":title,
+        "subtitle":subtitle,
+        "hasWeaknesses":has_weaknesses,
+        "active":active,
+        "lowHealth":low_health,
+        "guest":input.get("guest").is_some_and(truthy),
+        "duelEnabled":input.get("duelEnabled").is_some_and(truthy),
+        "theoryTotal":theory.get("total").cloned().unwrap_or_else(||json!(0)),
+        "theoryDue":theory.get("due").cloned().unwrap_or_else(||json!(0)),
+        "theoryFresh":theory.get("fresh").cloned().unwrap_or_else(||json!(0)),
+        "planText":plan_text,
+        "showRetention":retained_now.is_some(),
+        "retainedNow":retained_now.cloned().unwrap_or_else(||json!(0)),
+        "retainedIn7":retained_in_7.cloned().unwrap_or_else(||json!(0)),
+        "coachBusy":input.get("coachBusy").is_some_and(truthy),
+        "aiPlan":input.get("cachedAiPlan").is_some_and(truthy),
+        "weak":weak_view
+    })
+}
+
+#[cfg(test)]
+mod practice_home_model_tests {
+    use super::practice_home_model;
+    use serde_json::json;
+
+    #[test]
+    fn composes_weakness_copy_retention_and_cached_coach_plan() {
+        let model = practice_home_model(&json!({
+            "topics":[{"title":"Álgebra"}],
+            "weak":[{"title":"Álgebra","weakness":"errors","priority":0.9}],
+            "summary":{"retainedNow":0.86,"retainedIn7":0.62},
+            "theory":{"total":12,"due":3,"fresh":2},
+            "report":{"activeSubjects":1},
+            "planCount":1,
+            "lowHealth":true,"guest":false,"duelEnabled":true,
+            "coachBusy":true,"cachedPlanText":"• Plan guardado","cachedAiPlan":true,
+            "localPlanText":"• Plan local"
+        }));
+        assert_eq!(model["title"],"Refuerza tus puntos débiles");
+        assert_eq!(model["subtitle"],"Hoy toca: Álgebra · y recupera vidas");
+        assert_eq!(model["active"],true);
+        assert_eq!(model["hasWeaknesses"],true);
+        assert_eq!(model["weak"][0]["explanation"],"Fallas seguido al primer intento");
+        assert_eq!(model["weak"][0]["icon"],"🎯");
+        assert_eq!(model["planText"],"• Plan guardado");
+        assert_eq!(model["showRetention"],true);
+        assert_eq!(model["retainedNow"],0.86);
+        assert_eq!(model["retainedIn7"],0.62);
+        assert_eq!(model["theoryDue"],3);
+        assert_eq!(model["coachBusy"],true);
+        assert_eq!(model["aiPlan"],true);
+    }
+
+    #[test]
+    fn uses_local_plan_for_active_students_and_empty_state_when_no_activity_exists() {
+        let active = practice_home_model(&json!({
+            "topics":[{"title":"A"}],"weak":[],"summary":{"retainedNow":null},
+            "theory":{"total":0,"due":0,"fresh":0},"report":{"activeSubjects":1},
+            "planCount":1,"localPlanText":"• Plan local"
+        }));
+        assert_eq!(active["title"],"¡Vas muy bien!");
+        assert_eq!(active["subtitle"],"No detectamos puntos débiles. Haz un repaso rápido.");
+        assert_eq!(active["planText"],"• Plan local");
+        assert_eq!(active["showRetention"],false);
+
+        let empty = practice_home_model(&json!({
+            "topics":[],"weak":[],"summary":{},"theory":{},
+            "report":{"activeSubjects":0},"planCount":0,
+            "localPlanText":"Este texto no debe mostrarse"
+        }));
+        assert_eq!(empty["title"],"Aún no hay nada que reforzar");
+        assert_eq!(empty["subtitle"],"Completa una lección en Aprender y vuelve aquí");
+        assert_eq!(empty["active"],false);
+        assert_eq!(empty["planText"],"");
+    }
+}
+
+
 pub fn render_practice_home(input: &Value) -> Value {
     let has = input.get("hasWeaknesses").is_some_and(truthy);
     let active = input.get("active").is_some_and(truthy);
@@ -15155,6 +15292,13 @@ pub unsafe extern "C" fn render_previous_stage_json(pointer: u32, length: u32) -
     output_json(&render_previous_stage(
         input.get("stage").unwrap_or(&Value::Null),
     ))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn practice_home_model_json(pointer: u32, length: u32) -> u64 {
+    output_json(&practice_home_model(&input_json(pointer, length)))
 }
 
 #[no_mangle]

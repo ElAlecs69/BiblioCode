@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,practiceHomeModel,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1669,5 +1669,53 @@ test('Rust advances spaced-theory session queue, one-time repetition and complet
   assert.equal(empty.done,3);
   assert.equal(empty.counts['1'],2);
   assert.equal(empty.card,null);
+});
+
+
+
+test('Rust builds the Practicar home view model from study state and browser flags',()=>{
+  const model=practiceHomeModel({
+    topics:[{title:'Álgebra'}],
+    weak:[{title:'Álgebra',weakness:'errors',priority:.9}],
+    summary:{retainedNow:.86,retainedIn7:.62},
+    theory:{total:12,due:3,fresh:2},
+    report:{activeSubjects:1},planCount:1,
+    lowHealth:true,guest:false,duelEnabled:true,
+    coachBusy:true,cachedPlanText:'• Plan guardado',cachedAiPlan:true,
+    localPlanText:'• Plan local'
+  });
+  assert.equal(model.title,'Refuerza tus puntos débiles');
+  assert.equal(model.subtitle,'Hoy toca: Álgebra · y recupera vidas');
+  assert.equal(model.active,true);
+  assert.equal(model.hasWeaknesses,true);
+  assert.equal(model.weak[0].explanation,'Fallas seguido al primer intento');
+  assert.equal(model.weak[0].icon,'🎯');
+  assert.equal(model.planText,'• Plan guardado');
+  assert.equal(model.showRetention,true);
+  assert.equal(model.retainedNow,.86);
+  assert.equal(model.retainedIn7,.62);
+  assert.equal(model.theoryDue,3);
+  assert.equal(model.coachBusy,true);
+  assert.equal(model.aiPlan,true);
+
+  const active=practiceHomeModel({
+    topics:[{title:'A'}],weak:[],summary:{retainedNow:null},
+    theory:{total:0,due:0,fresh:0},report:{activeSubjects:1},
+    planCount:1,localPlanText:'• Plan local'
+  });
+  assert.equal(active.title,'¡Vas muy bien!');
+  assert.equal(active.subtitle,'No detectamos puntos débiles. Haz un repaso rápido.');
+  assert.equal(active.planText,'• Plan local');
+  assert.equal(active.showRetention,false);
+
+  const empty=practiceHomeModel({
+    topics:[],weak:[],summary:{},theory:{},
+    report:{activeSubjects:0},planCount:0,
+    localPlanText:'Este texto no debe mostrarse'
+  });
+  assert.equal(empty.title,'Aún no hay nada que reforzar');
+  assert.equal(empty.subtitle,'Completa una lección en Aprender y vuelve aquí');
+  assert.equal(empty.active,false);
+  assert.equal(empty.planText,'');
 });
 

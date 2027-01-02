@@ -120,6 +120,7 @@ const {
   render_path_unit_json,
   render_next_stage_json,
   render_previous_stage_json,
+  practice_home_model_json,
   render_practice_home_json,
   render_challenges_json,
   render_achievements_shell_json,
@@ -1233,6 +1234,10 @@ export function renderNextStage(input) {
 
 export function renderPreviousStage(stage) {
   return callJson(render_previous_stage_json, {stage});
+}
+
+export function practiceHomeModel(input={}) {
+  return callJson(practice_home_model_json,input);
 }
 
 export function renderPracticeHome(input) {

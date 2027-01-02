@@ -6,9 +6,9 @@ import {course} from '../../data/course.js';
 import {buildSubjectPracticeSet,buildLessonsPracticeSet,getCourseSubjectReport,buildPracticePlan} from '../../services/learning-analytics.js';
 import {buildTopics,weakTopics,summarize,composeSession} from '../../services/mastery.js';
 import {countTheory} from '../../services/theory.js';
-import {coachFacts,coachPlan,localPlan,WHY_TEXT,WHY_ICON} from '../../services/study-coach.js';
+import {coachFacts,coachPlan,localPlan} from '../../services/study-coach.js';
 import {isGuest} from '../auth/session.js';
-import {isDuelCourse,practiceHeartSet,renderPracticeHome} from '../../wasm/client-logic.js';
+import {isDuelCourse,practiceHeartSet,practiceHomeModel,renderPracticeHome} from '../../wasm/client-logic.js';
 import {renderTheory} from './theory.js';
 import {renderDuel,stopDuel} from '../duel/duel.js';
 
@@ -21,9 +21,7 @@ export function renderPractice(root,onStart){
 
   const events=st.learning?.events||[],topics=buildTopics(course,lessons,events),weak=weakTopics(topics,5),sum=summarize(course,lessons,events);
   const theory=countTheory(course,lessons),report=getCourseSubjectReport(course),plan=buildPracticePlan(course,lessons,1);
-  const inf=infinite(),low=!inf&&st.hp<MAX_HP,has=weak.length>0,active=topics.length>0||(report.activeSubjects>0&&plan.length>0);
-  const title=has?'Refuerza tus puntos débiles':active?'¡Vas muy bien!':'Aún no hay nada que reforzar';
-  const sub=has?`Hoy toca: ${weak[0].title}${low?' · y recupera vidas':''}`:active?'No detectamos puntos débiles. Haz un repaso rápido.':'Completa una lección en Aprender y vuelve aquí';
+  const inf=infinite(),low=!inf&&st.hp<MAX_HP;
   const guest=isGuest(),duelOk=!guest&&isDuelCourse(course.id);
   // Con vidas incompletas siempre hay una práctica disponible, aunque todavía no haya nada que reforzar.
   const hearts=()=>{
@@ -34,21 +32,13 @@ export function renderPractice(root,onStart){
     });
   };
   const facts=coachFacts(topics,sum,theory),cached=st.coach?.day===dkey()?st.coach:null;
-  const planText=cached?.text||null;
-
-  root.innerHTML=renderPracticeHome({
-    title,subtitle:sub,hasWeaknesses:has,active,lowHealth:low,guest,duelEnabled:duelOk,
-    theoryTotal:theory.total,theoryDue:theory.due,theoryFresh:theory.fresh,
-    planText:active?(planText||localPlan(facts)):'',
-    showRetention:sum.retainedNow!=null,
-    retainedNow:sum.retainedNow??0,retainedIn7:sum.retainedIn7??0,
-    coachBusy,aiPlan:cached?.source==='ai',
-    weak:weak.map(topic=>({
-      ...topic,
-      explanation:WHY_TEXT[topic.weakness]||'',
-      icon:WHY_ICON[topic.weakness]||''
-    }))
+  const viewModel=practiceHomeModel({
+    topics,weak,summary:sum,theory,report,planCount:plan.length,
+    lowHealth:low,guest,duelEnabled:duelOk,coachBusy,
+    cachedPlanText:cached?.text,cachedAiPlan:cached?.source==='ai',
+    localPlanText:localPlan(facts)
   });
+  root.innerHTML=renderPracticeHome(viewModel);
 
   const run=set=>{if(set.length)onStart(set[0]._lessonId,{practice:true,exerciseSet:set})};
   const adaptive=()=>{
