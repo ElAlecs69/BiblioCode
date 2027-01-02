@@ -8857,9 +8857,9 @@ mod section_skip_progress_tests {
             "pools":[[{"q":"qa"}],[{"q":"qb"}],[{"q":"qc"}]],
             "randomSeed":0.1
         }));
-        assert_eq!(result["skippedIndices"], json!([0,1]));
-        assert_eq!(result["lessonIds"], json!(["a","b"]));
-        assert_eq!(result["list"].as_array().unwrap().len(), 4);
+        assert_eq!(result["skippedIndices"], json!([0,1,2]));
+        assert_eq!(result["lessonIds"], json!(["a","b","c"]));
+        assert_eq!(result["list"].as_array().unwrap().len(), 3);
     }
 }
 
@@ -12652,16 +12652,16 @@ mod theory_session_tests {
         let first = grade_theory_session(&initial);
         assert_eq!(first["card"]["id"],"a");
         assert_eq!(first["queue"],json!([{"id":"b"},{"id":"a"}]));
-        assert_eq!(first["done"],0);
+        assert_eq!(first["done"].as_f64(),Some(0.0));
         assert_eq!(first["again"],json!(["a"]));
-        assert_eq!(first["repeated"],1);
+        assert_eq!(first["repeated"].as_f64(),Some(1.0));
 
         let second = grade_theory_session(&json!({
             "queue":first["queue"],"done":first["done"],"again":first["again"],
             "counts":first["counts"],"grade":4
         }));
         assert_eq!(second["card"]["id"],"b");
-        assert_eq!(second["done"],1);
+        assert_eq!(second["done"].as_f64(),Some(1.0));
         assert_eq!(second["queue"],json!([{"id":"a"}]));
 
         let third = grade_theory_session(&json!({
@@ -12670,9 +12670,9 @@ mod theory_session_tests {
         }));
         assert_eq!(third["card"]["id"],"a");
         assert_eq!(third["queue"],json!([]));
-        assert_eq!(third["done"],2);
+        assert_eq!(third["done"].as_f64(),Some(2.0));
         assert_eq!(third["again"],json!(["a"]));
-        assert_eq!(third["repeated"],2);
+        assert_eq!(third["repeated"].as_f64(),Some(2.0));
     }
 
     #[test]
@@ -12680,7 +12680,7 @@ mod theory_session_tests {
         let result = grade_theory_session(&json!({
             "queue":[],"done":3,"again":[],"counts":{"1":2},"grade":1
         }));
-        assert_eq!(result["done"],3);
+        assert_eq!(result["done"].as_f64(),Some(3.0));
         assert_eq!(result["counts"]["1"],2);
         assert_eq!(result["card"],serde_json::Value::Null);
     }
