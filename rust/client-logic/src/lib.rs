@@ -8169,9 +8169,18 @@ mod curriculum_composition_tests {
         assert_eq!(result["missingModules"],json!(["missing"]));
         assert_eq!(result["courses"][0]["units"],json!([]));
     }
+
+    #[test]
+    fn loads_embedded_curriculum_when_the_host_does_not_supply_modules() {
+        let result = compose_curriculum(&json!({}));
+        assert_eq!(result["courses"].as_array().unwrap().len(), 2);
+        assert!(!result["courses"][0]["units"].as_array().unwrap().is_empty());
+        assert_eq!(result["upcomingPrograms"].as_array().unwrap().len(), 6);
+        assert_eq!(result["missingModules"], json!([]));
+    }
+
 }
-
-
+    
 pub fn migrate_course_state(input: &Value) -> Value {
     fn score_value(scores: &Map<String,Value>, key: &str) -> f64 {
         scores.get(key).map(|value|number(Some(value))).unwrap_or(0.0)
@@ -8262,16 +8271,6 @@ pub fn migrate_course_state(input: &Value) -> Value {
     object.insert("cr".to_owned(),current_id);
     state=Value::Object(object);
     json!({"state":state,"migrated":migrated})
-
-    #[test]
-    fn loads_embedded_curriculum_when_the_host_does_not_supply_modules() {
-        let result = compose_curriculum(&json!({}));
-        assert_eq!(result["courses"].as_array().unwrap().len(), 2);
-        assert!(!result["courses"][0]["units"].as_array().unwrap().is_empty());
-        assert_eq!(result["upcomingPrograms"].as_array().unwrap().len(), 6);
-        assert_eq!(result["missingModules"], json!([]));
-    }
-
 }
 
 #[cfg(test)]
