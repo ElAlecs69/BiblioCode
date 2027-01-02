@@ -518,6 +518,367 @@ pub fn shop_reward(input: &Value) -> Value {
     }
 }
 
+
+
+fn shop_seed(value: &str) -> u32 {
+    value.chars().fold(7u32, |hash, character| {
+        hash.wrapping_mul(31).wrapping_add(character as u32)
+    })
+}
+
+fn rotate_shop_items(items: &[Value], date: &str, suffix: &str, count: usize) -> Vec<Value> {
+    let mut ranked = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let id = item.get("id").map(js_string).unwrap_or_default();
+            let key = shop_seed(&format!("{date}{suffix}{id}")) % 9973;
+            (key, index, item.get("id").cloned().unwrap_or(Value::Null))
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by_key(|(key, index, _)| (*key, *index));
+    ranked.into_iter().take(count).map(|(_, _, id)| id).collect()
+}
+
+/// Selecciona la skin destacada y las seis ofertas diarias con la misma semilla
+/// determinista de la versión anterior, sin calcular el orden en JavaScript.
+pub fn shop_rotation(input: &Value) -> Value {
+    let date = input.get("date").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+    let catalog = shop_catalog();
+    let sell = catalog.get("sell").and_then(Value::as_array).cloned().unwrap_or_default();
+    let featured_pool = sell
+        .iter()
+        .filter(|item| field_number(item, "r") >= 3.0)
+        .cloned()
+        .collect::<Vec<_>>();
+    let featured = rotate_shop_items(&featured_pool, &date, "f", 1);
+    let featured_id = featured.first().cloned().unwrap_or(Value::Null);
+    let daily_pool = sell
+        .iter()
+        .filter(|item| item.get("id") != Some(&featured_id))
+        .cloned()
+        .collect::<Vec<_>>();
+    let daily = rotate_shop_items(&daily_pool, &date, "d", 6);
+    json!({"featured":featured_id,"daily":daily})
+}
+
+fn shop_charge(gems: &mut f64, price: f64) -> bool {
+    if *gems < price || price < 0.0 {
+        return false;
+    }
+    *gems -= price;
+    true
+}
+
+/// Aplica acciones de la tienda como una transición atómica: valida saldo,
+/// propiedad y desbloqueos, actualiza el estado y devuelve el efecto visual.
+pub fn apply_shop_action(input: &Value) -> Value {
+    let mut state = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    if !state.is_object() {
+        state = json!({});
+    }
+    let mut bp = state.get("bp").cloned().unwrap_or_else(|| json!({"base":0,"prem":false,"got":{}}));
+    if !bp.is_object() {
+        bp = json!({"base":0,"prem":false,"got":{}});
+    }
+    let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+    let now = field_number(input, "now");
+    let max_hp = input.get("maxHp").map(|value| number(Some(value))).unwrap_or(5.0);
+    let catalog = shop_catalog();
+    let mut gems = field_number(&state, "g");
+    let mut accepted = false;
+    let mut reason = Value::Null;
+    let mut effect = Value::Null;
+    let mut item_result = Value::Null;
+    let mut reward_result = Value::Null;
+
+    match action {
+        "hp" => {
+            let price = field_number(&catalog, "healthPrice");
+            if shop_charge(&mut gems, price) {
+                shop_store_number(&mut state, "hp", max_hp);
+                accepted = true;
+                effect = json!("hp");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "prot" => {
+            let current = field_number(&state, "prot");
+            if current >= 2.0 {
+                reason = json!("protection_limit");
+            } else if shop_charge(&mut gems, field_number(&catalog, "protectionPrice")) {
+                shop_store_number(&mut state, "prot", current + 1.0);
+                accepted = true;
+                effect = json!("prot");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "mult" => {
+            if shop_charge(&mut gems, field_number(&catalog, "multiplierPrice")) {
+                let current = field_number(&state, "mult");
+                let duration = field_number(&catalog, "multiplierMinimum") * 60_000.0;
+                shop_store_number(&mut state, "mult", js_max(now, current) + duration);
+                accepted = true;
+                effect = json!("mult");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "passbuy" => {
+            if truthy(bp.get("prem").unwrap_or(&Value::Null)) {
+                reason = json!("already_premium");
+            } else if shop_charge(&mut gems, field_number(&catalog, "passPrice")) {
+                shop_store_number(&mut bp, "prem", 1.0);
+                accepted = true;
+                effect = json!("passbuy");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "reset" => {
+            let mut me = state.get("me").and_then(Value::as_object).cloned().unwrap_or_default();
+            me.insert("acc".to_owned(), json!(0));
+            me.insert("aura".to_owned(), json!(""));
+            shop_store_object(&mut state, "me", me);
+            accepted = true;
+            effect = json!("reset");
+        }
+        "buy" | "equip" => {
+            let item_id = input.get("itemId").and_then(Value::as_str).unwrap_or("");
+            let item = shop_item(&json!({"id":item_id}));
+            if item.is_null() {
+                reason = json!("unknown_item");
+            } else {
+                let mut owned = state.get("own").and_then(Value::as_object).cloned().unwrap_or_default();
+                let is_owned = owned.get(item_id).is_some_and(truthy);
+                if action == "buy" {
+                    if is_owned {
+                        reason = json!("already_owned");
+                    } else if truthy(item.get("pass").unwrap_or(&Value::Null)) {
+                        reason = json!("pass_item");
+                    } else if shop_charge(&mut gems, field_number(&item, "price")) {
+                        owned.insert(item_id.to_owned(), json!(1));
+                        shop_store_object(&mut state, "own", owned);
+                        accepted = true;
+                        effect = json!("buy");
+                        item_result = item;
+                    } else {
+                        reason = json!("insufficient_gems");
+                    }
+                } else if !is_owned {
+                    reason = json!("not_owned");
+                } else {
+                    let mut me = state.get("me").and_then(Value::as_object).cloned().unwrap_or_default();
+                    if let Some(set) = item.get("set").and_then(Value::as_object) {
+                        for (key, value) in set {
+                            me.insert(key.clone(), value.clone());
+                        }
+                    }
+                    shop_store_object(&mut state, "me", me);
+                    accepted = true;
+                    effect = json!("equip");
+                    item_result = item;
+                }
+            }
+        }
+        "claim" => {
+            let claim_key = input.get("claimKey").and_then(Value::as_str).unwrap_or("");
+            let bytes = claim_key.as_bytes();
+            let premium = bytes.first() == Some(&b'p');
+            let valid_prefix = premium || bytes.first() == Some(&b'f');
+            let level_number = std::str::from_utf8(bytes.get(1..).unwrap_or_default())
+                .ok()
+                .and_then(|value| value.parse::<i64>().ok())
+                .unwrap_or(0);
+            let xp = field_number(&state, "xp");
+            let base = field_number(&bp, "base");
+            let xp_per_level = field_number(&catalog, "xpPerLevel").max(1.0);
+            let max_level = field_number(&catalog, "levels") as i64;
+            let level = (((xp - base) / xp_per_level).floor() as i64).clamp(0, max_level);
+            let already_claimed = bp
+                .get("got")
+                .and_then(|got| got.get(claim_key))
+                .is_some_and(truthy);
+            if !valid_prefix || level_number < 1 || level_number > max_level {
+                reason = json!("invalid_claim");
+            } else if level_number > level {
+                reason = json!("level_locked");
+            } else if premium && !truthy(bp.get("prem").unwrap_or(&Value::Null)) {
+                reason = json!("premium_locked");
+            } else if already_claimed {
+                reason = json!("already_claimed");
+            } else {
+                let reward = shop_reward(&json!({"level":level_number,"premium":premium}));
+                if let Some(got) = bp.as_object_mut() {
+                    if !got.get("got").is_some_and(Value::is_object) {
+                        got.insert("got".to_owned(), json!({}));
+                    }
+                    if let Some(claims) = got.get_mut("got").and_then(Value::as_object_mut) {
+                        claims.insert(claim_key.to_owned(), json!(1));
+                    }
+                }
+                let reward_type = reward.get("t").and_then(Value::as_str).unwrap_or("");
+                match reward_type {
+                    "gem" => {
+                        let amount = field_number(&reward, "n");
+                        gems += amount;
+                        let mut counters = state.get("c").and_then(Value::as_object).cloned().unwrap_or_default();
+                        let current = counters.get("gem").map(|value| number(Some(value))).unwrap_or(0.0);
+                        counters.insert("gem".to_owned(), json!(current + amount));
+                        shop_store_object(&mut state, "c", counters);
+                    }
+                    "hp" => shop_store_number(&mut state, "hp", max_hp),
+                    "prot" => {
+                        let current = field_number(&state, "prot");
+                        shop_store_number(&mut state, "prot", current + 1.0);
+                    }
+                    "mult" => {
+                        let current = field_number(&state, "mult");
+                        let duration = field_number(&catalog, "multiplierMinimum") * 60_000.0;
+                        shop_store_number(&mut state, "mult", js_max(now, current) + duration);
+                    }
+                    "skin" => {
+                        if let Some(id) = reward.get("id").and_then(Value::as_str) {
+                            let mut owned = state.get("own").and_then(Value::as_object).cloned().unwrap_or_default();
+                            owned.insert(id.to_owned(), json!(1));
+                            shop_store_object(&mut state, "own", owned);
+                        }
+                    }
+                    _ => {}
+                }
+                bp = bp.clone();
+                accepted = true;
+                effect = json!("claim");
+                reward_result = reward;
+            }
+        }
+        _ => reason = json!("unknown_action"),
+    }
+
+    if accepted {
+        shop_store_number(&mut state, "g", gems);
+        shop_store_object(
+            &mut state,
+            "bp",
+            bp.as_object().cloned().unwrap_or_default(),
+        );
+    }
+    json!({
+        "accepted":accepted,"reason":reason,"effect":effect,
+        "item":item_result,"reward":reward_result,"state":state
+    })
+}
+
+fn shop_store_number(state: &mut Value, key: &str, value: f64) {
+    if let Some(object) = state.as_object_mut() {
+        object.insert(key.to_owned(), json!(value));
+    }
+}
+
+fn shop_store_object(state: &mut Value, key: &str, value: serde_json::Map<String, Value>) {
+    if let Some(object) = state.as_object_mut() {
+        object.insert(key.to_owned(), Value::Object(value));
+    }
+}
+
+#[cfg(test)]
+mod shop_action_tests {
+    use super::{apply_shop_action, shop_rotation};
+    use serde_json::json;
+
+    #[test]
+    fn purchases_and_equips_items_as_atomic_state_transitions() {
+        let initial = json!({
+            "g":1000,"hp":2,"prot":0,"mult":0,"xp":0,
+            "own":{},"me":{"shirt":"#111","acc":0},"bp":{"base":0,"prem":false,"got":{}},"c":{}
+        });
+        let bought = apply_shop_action(&json!({
+            "action":"buy","state":initial,"itemId":"gorra","now":1000,"maxHp":5
+        }));
+        assert_eq!(bought["accepted"], true);
+        assert_eq!(bought["state"]["g"].as_f64(), Some(600.0));
+        assert_eq!(bought["state"]["own"]["gorra"], 1);
+        assert_eq!(bought["item"]["id"], "gorra");
+
+        let equipped = apply_shop_action(&json!({
+            "action":"equip","state":bought["state"],"itemId":"gorra","now":1000,"maxHp":5
+        }));
+        assert_eq!(equipped["accepted"], true);
+        assert_eq!(equipped["state"]["me"]["acc"], 2);
+        assert_eq!(equipped["state"]["me"]["shirt"], "#111");
+        assert_eq!(equipped["state"]["g"], 600.0);
+    }
+
+    #[test]
+    fn rejects_insufficient_funds_and_protected_items() {
+        let state = json!({"g":100,"own":{},"me":{},"bp":{"base":0,"prem":false,"got":{}}});
+        let poor = apply_shop_action(&json!({
+            "action":"buy","state":state,"itemId":"gorra","now":1000,"maxHp":5
+        }));
+        assert_eq!(poor["accepted"], false);
+        assert_eq!(poor["reason"], "insufficient_gems");
+        assert_eq!(poor["state"]["g"], 100.0);
+
+        let pass_item = apply_shop_action(&json!({
+            "action":"buy","state":{"g":10000,"own":{},"me":{}},
+            "itemId":"p_halo","now":1000,"maxHp":5
+        }));
+        assert_eq!(pass_item["accepted"], false);
+        assert_eq!(pass_item["reason"], "pass_item");
+    }
+
+    #[test]
+    fn claims_rewards_once_and_updates_battle_pass_and_counters() {
+        let state = json!({
+            "g":0,"hp":1,"prot":0,"mult":0,"xp":500,
+            "own":{},"me":{},"c":{},
+            "bp":{"base":0,"prem":true,"got":{}}
+        });
+        let claimed = apply_shop_action(&json!({
+            "action":"claim","state":state,"claimKey":"p5","now":1000,"maxHp":5
+        }));
+        assert_eq!(claimed["accepted"], true);
+        assert_eq!(claimed["state"]["own"]["p_halo"], 1);
+        assert_eq!(claimed["state"]["bp"]["got"]["p5"], 1);
+        assert_eq!(claimed["reward"]["id"], "p_halo");
+
+        let repeated = apply_shop_action(&json!({
+            "action":"claim","state":claimed["state"],"claimKey":"p5","now":1000,"maxHp":5
+        }));
+        assert_eq!(repeated["accepted"], false);
+        assert_eq!(repeated["reason"], "already_claimed");
+    }
+
+    #[test]
+    fn applies_health_protection_and_multiplier_purchases() {
+        let initial = json!({"g":1000,"hp":1,"prot":0,"mult":500000,"bp":{"base":0,"prem":false,"got":{}}});
+        let hp = apply_shop_action(&json!({"action":"hp","state":initial,"now":1000,"maxHp":5}));
+        assert_eq!(hp["state"]["hp"], 5.0);
+        assert_eq!(hp["state"]["g"], 650.0);
+
+        let prot = apply_shop_action(&json!({"action":"prot","state":hp["state"],"now":1000,"maxHp":5}));
+        assert_eq!(prot["state"]["prot"], 1.0);
+        assert_eq!(prot["state"]["g"], 450.0);
+
+        let mult = apply_shop_action(&json!({"action":"mult","state":prot["state"],"now":1000,"maxHp":5}));
+        assert_eq!(mult["state"]["mult"], 1400000.0);
+        assert_eq!(mult["state"]["g"], 300.0);
+    }
+
+    #[test]
+    fn daily_shop_rotation_is_deterministic_and_excludes_the_featured_item() {
+        let first = shop_rotation(&json!({"date":"2027-01-01"}));
+        let second = shop_rotation(&json!({"date":"2027-01-01"}));
+        assert_eq!(first, second);
+        assert_eq!(first["daily"].as_array().unwrap().len(), 6);
+        let featured = first["featured"].as_str().unwrap();
+        assert!(!first["daily"].as_array().unwrap().iter().any(|id| id == featured));
+    }
+}
+
+
 pub fn secret_gem_reward() -> Value {
     json!(5)
 }
@@ -15911,6 +16272,20 @@ pub unsafe extern "C" fn shop_item_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn shop_reward_json(pointer: u32, length: u32) -> u64 {
     output_json(&shop_reward(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_rotation_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_rotation(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn apply_shop_action_json(pointer: u32, length: u32) -> u64 {
+    output_json(&apply_shop_action(&input_json(pointer, length)))
 }
 
 #[no_mangle]

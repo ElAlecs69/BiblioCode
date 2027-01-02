@@ -103,6 +103,8 @@ const {
   shop_catalog_json,
   shop_item_json,
   shop_reward_json,
+  shop_rotation_json,
+  apply_shop_action_json,
   secret_gem_reward_json,
   secret_discovery_json,
   render_stats_json,
@@ -317,6 +319,14 @@ export function shopItem(id) {
 
 export function shopReward(level, premium) {
   return callJson(shop_reward_json, {level, premium});
+}
+
+export function shopRotation(input) {
+  return callJson(shop_rotation_json, input);
+}
+
+export function shopApplyAction(input) {
+  return callJson(apply_shop_action_json, input);
 }
 
 export function secretGemReward() {

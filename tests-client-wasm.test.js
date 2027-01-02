@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gradeExercise,norm} from './src/services/validate.js';
-import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
+import {advanceBossAi,advanceBossCombat,advanceBossFinish,advanceBossHero,applyShopAction,beginBossDeath,finishBossWin,gameClamp,resolveBossAnswer,resumeBossRound,shopRotation,stunBossHero,advanceRunState,resolveRunAnswer,pathNodeStatus,weekActivityDays,lessonSummaryCopy,lessonSummarySteps,gameFxBurst,gameFxStep,isoMixComponent,isoSmoothstep,personSprite,skyGradient,spriteEnemyBox,spriteShadeChannel} from './src/wasm/client-logic.js';
 import {mix,sm,box as isoBox} from './src/world/iso.js';
 import {THEMES} from './src/game/themes.js';
 import {lineChart} from './src/features/social/chart.js';
@@ -1885,5 +1885,58 @@ test('Rust loads the program and upcoming-program catalogues from embedded JSON 
   assert.equal(catalog.upcomingPrograms.length,6);
   assert.equal(catalog.programCatalog.length,8);
   assert.deepEqual(catalog.missingModules,[]);
+});
+
+
+
+test('Rust owns shop purchases, equipment, rewards and daily featured rotation',()=>{
+  const state={
+    g:1000,hp:2,prot:0,mult:0,xp:0,
+    own:{},me:{shirt:'#111',acc:0},
+    bp:{base:0,prem:false,got:{}},c:{}
+  };
+  const bought=applyShopAction({
+    action:'buy',state,itemId:'gorra',now:1000,maxHp:5
+  });
+  assert.equal(bought.accepted,true);
+  assert.equal(bought.state.g,600);
+  assert.equal(bought.state.own.gorra,1);
+  assert.equal(bought.item.id,'gorra');
+
+  const equipped=applyShopAction({
+    action:'equip',state:bought.state,itemId:'gorra',now:1000,maxHp:5
+  });
+  assert.equal(equipped.accepted,true);
+  assert.equal(equipped.state.me.acc,2);
+  assert.equal(equipped.state.me.shirt,'#111');
+
+  const health=applyShopAction({
+    action:'hp',state:{g:500,hp:1},now:1000,maxHp:5
+  });
+  assert.equal(health.accepted,true);
+  assert.equal(health.state.hp,5);
+  assert.equal(health.state.g,150);
+
+  const premium={
+    g:0,hp:1,prot:0,mult:0,xp:500,own:{},me:{},c:{},
+    bp:{base:0,prem:true,got:{}}
+  };
+  const claim=applyShopAction({
+    action:'claim',state:premium,claimKey:'p5',now:1000,maxHp:5
+  });
+  assert.equal(claim.accepted,true);
+  assert.equal(claim.state.own.p_halo,1);
+  assert.equal(claim.state.bp.got.p5,1);
+  assert.equal(claim.reward.id,'p_halo');
+  const repeated=applyShopAction({
+    action:'claim',state:claim.state,claimKey:'p5',now:1000,maxHp:5
+  });
+  assert.equal(repeated.accepted,false);
+  assert.equal(repeated.reason,'already_claimed');
+
+  const rotation=shopRotation({date:'2027-01-01'});
+  assert.equal(rotation.daily.length,6);
+  assert.ok(!rotation.daily.includes(rotation.featured));
+  assert.deepEqual(rotation,shopRotation({date:'2027-01-01'}));
 });
 
