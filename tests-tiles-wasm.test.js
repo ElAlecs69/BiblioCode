@@ -7,7 +7,7 @@ const {instance}=await WebAssembly.instantiate(bytes,{});
 const wasm=instance.exports;
 
 test('the Rust tiles module exports rendering, adaptive level and notebook functions',()=>{
-  for(const name of ['memory','reserve','tiles','next_level','pad_clear','pad_line','pad_ptr']){
+  for(const name of ['memory','reserve','tiles','tile_coords','next_level','pad_clear','pad_line','pad_ptr']){
     assert.ok(wasm[name],`missing WASM export: ${name}`);
   }
   assert.ok(wasm.memory instanceof WebAssembly.Memory);
@@ -42,3 +42,26 @@ test('the Rust notebook canvas can be cleared and drawn',()=>{
   const pixels=new Uint32Array(wasm.memory.buffer,ptr,480*640);
   assert.ok(pixels.some(pixel=>pixel!==0xffffffff),'expected the pencil stroke to change canvas pixels');
 });
+
+
+test('Rust generates the isometric visible tile coordinates in stable row-major order',()=>{
+  const width=40,d0=0,d1=0,kmax=(width>>4)+2;
+  const capacity=(d1-d0+1)*(2*kmax+1)*6;
+  const out=wasm.reserve(capacity*4);
+  const count=wasm.tile_coords(width,d0,d1,out);
+  const values=Array.from(new Int32Array(wasm.memory.buffer,out,count*6));
+  assert.equal(count,3);
+  assert.deepEqual(values,[
+    0,-2,4,3,-1,1,
+    0,0,20,3,0,0,
+    0,2,36,3,1,-1
+  ]);
+
+  const next=wasm.reserve(2* (2*kmax+1)*6*4);
+  const count2=wasm.tile_coords(width,0,1,next);
+  assert.equal(count2,7);
+  const coords=new Int32Array(wasm.memory.buffer,next,count2*6);
+  assert.deepEqual(Array.from(coords.slice(18,24)),[1,-3,-4,7,-1,2]);
+  assert.deepEqual(Array.from(coords.slice(-6)),[1,3,44,7,2,-1]);
+});
+

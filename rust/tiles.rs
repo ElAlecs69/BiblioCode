@@ -55,6 +55,42 @@ pub unsafe extern "C" fn tiles(list: *const i32, n: usize, buf: *mut u32, w: i32
     }
 }
 
+/// Genera las coordenadas enteras de la cuadrícula isométrica visible.
+/// Cada registro es [d, k, sx, sy, gx, gy]; el host conserva la elección del bioma
+/// y la pintura de canvas, pero no recalcula el layout geométrico por fotograma.
+#[no_mangle]
+pub unsafe extern "C" fn tile_coords(width: i32, d0: i32, d1: i32, out: *mut i32) -> usize {
+    if out.is_null() || width <= 0 || d1 < d0 {
+        return 0;
+    }
+    let ox = width >> 1;
+    let kmax = (width >> 4) + 2;
+    let mut count = 0usize;
+    for d in d0..=d1 {
+        let sy = d * 4 + 3;
+        for k in -kmax..=kmax {
+            if (k + d) & 1 != 0 {
+                continue;
+            }
+            let sx = ox + k * 8;
+            if sx < -10 || sx > width + 10 {
+                continue;
+            }
+            let gx = (d + k) / 2;
+            let gy = (d - k) / 2;
+            let base = out.add(count * 6);
+            *base.add(0) = d;
+            *base.add(1) = k;
+            *base.add(2) = sx;
+            *base.add(3) = sy;
+            *base.add(4) = gx;
+            *base.add(5) = gy;
+            count += 1;
+        }
+    }
+    count
+}
+
 /// Dificultad adaptativa: 1 (mínima) a 3 (máxima).
 #[no_mangle]
 pub extern "C" fn next_level(level: i32, good: i32, first: i32, ms: i32, limit: i32, lives: i32) -> i32 {
