@@ -3,7 +3,7 @@ import {normalizeCodeOutput, matchesCodeOutput} from '../wasm/client-logic.js';
 const c=(m)=>`// ${m}\n`;
 export const LANGUAGES={
   python:['Python','python','print("Hola")'],
-  javascript:['JavaScript','browser','console.log("Hola");'],
+  javascript:['JavaScript','node','console.log("Hola");'],
   typescript:['TypeScript','typescript','const msg: string = "Hola";\nconsole.log(msg);'],
   java:['Java','java','public class Main {\n  public static void main(String[] args) {\n    System.out.println("Hola");\n  }\n}'],
   c:['C','c','#include <stdio.h>\nint main(void) {\n  printf("Hola\\n");\n  return 0;\n}'],

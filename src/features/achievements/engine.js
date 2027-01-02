@@ -1,9 +1,13 @@
 import {st,save} from '../../core/store.js';
 import {ACH,DIFFS} from '../../data/achievements.js';
-import {STATS,statsFor} from './stats.js';
-import {achievementCondition,evaluateAchievements} from '../../wasm/client-logic.js';
+import {statsFor} from './stats.js';
+import {achievementStatus,evaluateAchievements} from '../../wasm/client-logic.js';
 
-export const valueOf=(a,stats)=>a.key?(stats?stats[a.key]:STATS[a.key](st)):0;
+const statusFor=(a,ctx={},stats)=>achievementStatus({
+  achievement:a,stats:stats||statsFor(st),state:st,context:contextFor(ctx),
+  achievementCount:ACH.length
+});
+export const valueOf=(a,stats)=>a.key?statusFor(a,{},stats).value:0;
 const contextFor=ctx=>{
   const context={...ctx};
   if(ctx.now instanceof Date){
@@ -15,12 +19,8 @@ const contextFor=ctx=>{
   }
   return context;
 };
-export const isDone=(a,ctx={},stats)=>{
-  if(!a.rule)return valueOf(a,stats)>=a.n;
-  const context=contextFor(ctx);
-  return achievementCondition({rule:a.rule,state:st,context,achievementCount:ACH.length});
-};
-export const progressOf=(a,stats)=>a.key?{v:Math.min(valueOf(a,stats),a.n),n:a.n}:null;
+export const isDone=(a,ctx={},stats)=>statusFor(a,ctx,stats).done;
+export const progressOf=(a,stats)=>a.key?statusFor(a,{},stats).progress:null;
 
 const catalog=ACH.map(({id,key,n,rule,d})=>({id,key,n,rule,d}));
 const byId=new Map(ACH.map(achievement=>[achievement.id,achievement]));

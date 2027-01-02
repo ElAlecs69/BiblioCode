@@ -4,6 +4,16 @@ export const ready=(async()=>{
   try{const bytes=await (await fetch(new URL('./tiles.wasm',import.meta.url))).arrayBuffer();wasm=(await WebAssembly.instantiate(bytes)).instance.exports}catch{}
 })();
 export const available=()=>!!wasm;
+// Registros [d,k,sx,sy,gx,gy], producidos por Rust y usados sin serialización JSON.
+export function tileCoordinates(width,d0,d1){
+  if(!wasm||d1<d0||width<=0)return null;
+  const kmax=(width>>4)+2;
+  const capacity=(d1-d0+1)*(2*kmax+1)*6;
+  const base=wasm.reserve(capacity*4);
+  if(!base)return null;
+  const count=wasm.tile_coords(width,d0,d1,base);
+  return new Int32Array(wasm.memory.buffer,base,count*6);
+}
 // list: [x,y,r,g,b,…] con y relativa al borde superior de la franja.
 export function paintTiles(g,list,W,top,H){
   const n=list.length/5,bytes=W*H*4,base=wasm.reserve(bytes+list.length*4);

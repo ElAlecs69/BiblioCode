@@ -6,9 +6,9 @@ import {confetti,floatText} from '../ui/effects.js';
 import {makeScene,W,H,LANE} from './scene.js';
 import {drawHero,drawEnemy,drawTrophy,bang} from './sprites.js';
 import {buildStage,panel} from './ui.js';
-import {Fx,input,loop,timers,clamp} from './kit.js';
+import {Fx,input,loop,timers} from './kit.js';
 import {music} from '../core/music.js';
-import {renderGameControls} from '../wasm/client-logic.js';
+import {advanceRunState,renderGameControls,resolveRunAnswer} from '../wasm/client-logic.js';
 
 export function mountRun(root,ctl){
   const ui=buildStage(root,{unit:ctl.unit}),g=ui.cv.getContext('2d');g.imageSmoothingEnabled=false;
@@ -17,26 +17,29 @@ export function mountRun(root,ctl){
   const trophyX=210+(n-1)*GAP+140;
   const hero={x:26,dir:1,fr:0,ft:0,pose:'idle',until:0,t0:0,flash:0,atk:0,jz:0,jv:0};
   let idx=0,mode='walk',cam=0,red=0,t=0,moved=false,won=0;
-  const inp=input(ui.root,{canvas:ui.cv,onAct:a=>{if(a==='jump')jump()}});
+  let jumpRequested=false;
+  const inp=input(ui.root,{canvas:ui.cv,onAct:a=>{if(a==='jump')jumpRequested=true}});
   ui.ctl.innerHTML=renderGameControls({kind:'run'});inp.bind(ui.ctl);
   ui.lives(ctl.hp());ui.prog(0);ui.hint('Mantén ▶ (o la flecha →) para avanzar y pulsa ESPACIO para saltar. Cada enemigo te hará una pregunta.');
 
-  // salto del héroe (Espacio o botón): arco corto
-  function jump(){if(hero.jz>0||mode==='win')return;hero.jv=92;hero.jz=.01;tone(380,0,.07,'triangle',.07);tone(520,.05,.07,'triangle',.05)}
   const setPose=(p,d)=>{hero.pose=p;hero.t0=t;hero.until=t+d};
   const startAsk=()=>{mode='ask';en[idx].st='ask';ctl.focus(idx);tone(330,0,.08,'square',.06);tone(440,.08,.1,'square',.06);show()};
   const show=()=>{const e=en[idx];pn.ask(ctl.ex[idx],{name:e.def.name+' · '+(idx+1)+'/'+n,color:th.sun==='#fff3c4'?'#ffb347':'#ffd23f',onSubmit:submit,onSkip:skip})};
   function submit(val){
     const res=ctl.grade(idx,val);if(!res)return;const e=en[idx];
+    const transition=resolveRunAnswer({
+      hero,enemies:en.map(({x,st,p,lunge,lt,hitAt,deadAt})=>({x,st,p,lunge,lt,hitAt,deadAt})),
+      idx,t,good:!!res.good,red
+    });
+    if(!transition.accepted)return;
+    Object.assign(hero,transition.hero);
+    transition.enemies.forEach((state,index)=>Object.assign(en[index],state));
+    mode=transition.mode;red=transition.red;
     if(res.good){
-      mode='good';setPose('atk',.45);
-      tm.at(.28,()=>{e.st='hit';fx.burst(e.x-8,LANE-10,14,['#fff',e.def.pal.body,e.def.pal.dark],55,40);tone(220,0,.08,'square',.1)});
-      tm.at(.6,()=>{e.st='dead';e.p=0;fx.burst(e.x,LANE-12,26,[e.def.pal.body,e.def.pal.light||e.def.pal.belly||'#fff','#ffd23f'],45,60)});
       tm.at(.7,()=>{floatText('+'+res.g+' XP',ui.cv);
         pn.feedback({good:1,title:'+'+res.g+' XP'+(res.bonus?' · Combo ×'+res.combo:''),text:res.why,btn:'Seguir ▶',onNext:next})});
     }else{
-      mode='bad';e.lt=t;setPose('hit',.7);hero.flash=.7;red=.5;ui.shake();fx.burst(hero.x,LANE-12,12,['#ff4b4b','#fff'],50,40);
-      hero.x-=14;ui.lives(res.hp);
+      ui.shake();fx.burst(hero.x,LANE-12,12,['#ff4b4b','#fff'],50,40);ui.lives(res.hp);
       tm.at(.55,()=>pn.feedback({good:0,title:res.hp?'¡Auch! −1 ❤️':'Sin vidas',
         text:res.hp?(res.hint||'Revisa los datos y prueba un paso distinto; la pista no revela el resultado.'):'Practica para recuperarlas y vuelve a intentarlo.',
         btn:res.hp?'Reintentar':'Salir',onNext:res.hp?retry:()=>ctl.dead()}));
@@ -50,22 +53,25 @@ export function mountRun(root,ctl){
     ui.banner('¡Trofeo conseguido!','Lección completada',2000);tm.at(2.1,()=>ctl.win())};
 
   function update(dt){
-    tm.tick(t);fx.step(dt);if(hero.jz>0){hero.jv-=260*dt;hero.jz+=hero.jv*dt;if(hero.jz<=0){hero.jz=0;hero.jv=0;fx.burst(hero.x,LANE-1,5,['#e8d9b0','#fff'],18,8)}}
-    hero.flash=Math.max(0,hero.flash-dt);red=Math.max(0,red-dt*1.6);
-    if(hero.until&&t>=hero.until){hero.until=0;hero.pose='idle'}
-    if(hero.pose==='atk')hero.atk=clamp((t-hero.t0)/.45,0,1);
-    const e=en[idx];
-    if(mode==='walk'){
-      const v=inp.s.r-inp.s.l;
-      if(v){hero.dir=v>0?1:-1;hero.x=Math.max(14,hero.x+v*58*dt);hero.ft+=dt*9;hero.fr=Math.floor(hero.ft)%4;if(!hero.until)hero.pose='walk';if(!moved){moved=true;ui.hint('')}}
-      else if(!hero.until)hero.pose='idle';
-      if(e&&hero.x>=e.x-STOP){hero.x=e.x-STOP;hero.dir=1;startAsk()}
-      else if(!e&&hero.x>=trophyX-8){hero.x=trophyX-8;startWin()}
-    }else if(mode==='ask'||mode==='bad'||mode==='good'){
-      hero.dir=1;if(e&&hero.x<e.x-STOP)hero.x=Math.min(e.x-STOP,hero.x+90*dt);
-    }
-    en.forEach(x=>{if(x.st==='dead'&&x.p<1)x.p+=dt/.7;x.lunge=(t-x.lt<.5)?Math.sin((t-x.lt)/.5*Math.PI)*13:0});
-    cam+=(clamp(hero.x-70,0,trophyX+60-W)-cam)*Math.min(1,dt*8);
+    tm.tick(t);fx.step(dt);
+    const transition=advanceRunState({
+      hero,
+      enemies:en.map(({x,st,p,lunge,lt,hitAt,deadAt})=>({x,st,p,lunge,lt,hitAt,deadAt})),
+      idx,mode,cam,red,moved,t,dt,
+      left:inp.s.l,right:inp.s.r,jump:jumpRequested,
+      trophyX,width:W,stop:STOP
+    });
+    jumpRequested=false;
+    if(transition.jumped){tone(380,0,.07,'triangle',.07);tone(520,.05,.07,'triangle',.05)}
+    Object.assign(hero,transition.hero);
+    transition.enemies.forEach((state,index)=>Object.assign(en[index],state));
+    mode=transition.mode;cam=transition.cam;red=transition.red;moved=transition.moved;
+    if(transition.landed)fx.burst(hero.x,LANE-1,5,['#e8d9b0','#fff'],18,8);
+    for(const i of transition.enemyHit||[]){const e=en[i];fx.burst(e.x-8,LANE-10,14,['#fff',e.def.pal.body,e.def.pal.dark],55,40);tone(220,0,.08,'square',.1)}
+    for(const i of transition.enemyDead||[]){const e=en[i];fx.burst(e.x,LANE-12,26,[e.def.pal.body,e.def.pal.light||e.def.pal.belly||'#fff','#ffd23f'],45,60)}
+    if(transition.justMoved)ui.hint('');
+    if(transition.ask)startAsk();
+    else if(transition.win)startWin();
   }
   function draw(){
     const c=Math.round(cam);sc.draw(g,c,t);

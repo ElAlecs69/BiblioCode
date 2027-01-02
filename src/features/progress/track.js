@@ -7,13 +7,11 @@ import {evaluate} from '../achievements/engine.js';
 import {rankings} from '../leagues/leagues.js';
 import {trackProgress as trackProgressWasm} from '../../wasm/client-logic.js';
 
-const inc=(k,n=1,o=st.c)=>{o[k]=(o[k]||0)+n};
-const both=(k,n=1)=>{inc(k,n);inc(k,n,st.dc)};
-const peak=(k,v)=>{st.c[k]=Math.max(st.c[k]||0,v)};
 const settle=ctx=>{syncQuests();evaluate(ctx);save()};
+export const applyRustProgressState=state=>{Object.assign(st,state||{});settle()};
 const update=(action,fields={})=>{
   const result=trackProgressWasm({
-    state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen},
+    state:{c:st.c,dc:st.dc,cmb:st.cmb,la:st.la,seen:st.seen,s:st.s,bs:st.bs,last:st.last,cw:st.cw,wid:st.wid,cm:st.cm,act:st.act,wr:st.wr},
     ...fields,action
   });
   Object.assign(st,result.state);
@@ -31,24 +29,35 @@ export const track={
   ask(){update('ask');settle()},
   lesson(o){
     const now=new Date(),h=now.getHours(),newDay=st.last!==today;
-    {const a=st.act||(st.act={});a[today]=1;const k=Object.keys(a);if(k.length>60)delete a[k[0]]}   // días con actividad (semana de la racha)
-    both('les');if(o.practice){both('prac');if(o.hpBefore<5)inc('refill');if(!o.hpBefore)inc('revive')}else inc('path');
-    if(o.perfect){both('perf');st.c.ps=(st.c.ps||0)+1;peak('bps',st.c.ps);if(o.ms<30000)inc('sprint')}else st.c.ps=0;
-    if(o.flash)inc('flash');
-    if(!o.practice&&st.hp===1)inc('thread');
-    if(isMuted())inc('muted');
-    if(o.bonus)both('bonus',o.bonus);
-    if(h>=4&&h<7)inc('dawn');if(h>=23||h<4)inc('night');
-    if(newDay){
-      const gap=st.last?Math.round((Date.parse(today)-Date.parse(st.last))/864e5):0;
-      if(gap>=7)inc('back7');if(gap>=30)inc('back30');
-      st.s++;st.bs=Math.max(st.bs||0,st.s);st.last=today;inc('days');
-      if([0,6].includes(now.getDay()))inc('wknd');
-    }
-    if(st.cw!==st.wid){st.cw=st.wid;inc('wkc')}
-    const mk=monthKey(now);if(st.cm!==mk){st.cm=mk;inc('mo')}
-    peak('bd',st.xt);peak('bw',st.wk);peak('bl',st.dc.les||0);
-    const idx=rankings().findIndex(r=>r.me);st.wr[st.wid]=Math.min(st.wr[st.wid]??99,idx);
+    update('lesson_counters',{
+      practice:o.practice,
+      hpBefore:o.hpBefore,
+      perfect:o.perfect,
+      ms:o.ms,
+      flash:o.flash,
+      hp:st.hp,
+      muted:isMuted(),
+      bonus:o.bonus,
+      hour:h
+    });
+    const gapDays=st.last?Math.round((Date.parse(today)-Date.parse(st.last))/864e5):0;
+    update('lesson_calendar',{
+      newDay,
+      gapDays,
+      today,
+      weekend:[0,6].includes(now.getDay()),
+      weekId:st.wid,
+      monthKey:monthKey(now),
+      xt:st.xt,
+      wk:st.wk,
+      dailyLessons:st.dc.les||0
+    });
+    update('lesson_activity',{
+      today,
+      activityKeys:Object.keys(st.act||{}),
+      weekId:st.wid,
+      rank:rankings().findIndex(r=>r.me)
+    });
     settle({ev:'lesson',now,ms:o.ms,hp:st.hp,practice:o.practice});
   },
   view(v){if(update('view',{view:v}).changed)settle()},

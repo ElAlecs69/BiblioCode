@@ -46,7 +46,9 @@ test('la traducción de una pregunta abarca los campos visibles y conserva la cl
 
 test('las pistas de juego no usan la explicación correcta tras el segundo error',async()=>{
   const run=await read('./src/game/run.js'),boss=await read('./src/game/boss.js'),lesson=await read('./src/features/lesson/lesson.js'),tutor=await read('./src/features/tutor/tutor.js');
-  assert.match(lesson,/hint:nonRevealingHint\(e,S\.tries\)/);
+  assert.match(lesson,/gradeLessonAnswer\(\{/);
+  assert.match(lesson,/hint:effect\.hint/);
+  assert.doesNotMatch(lesson,/nonRevealingHint/);
   assert.match(run,/text:res\.hp\?\(res\.hint/);
   assert.match(boss,/text:res\.hp\?\(res\.hint/);
   assert.doesNotMatch(run,/res\.tries>1\?'Pista: '\+res\.why/);

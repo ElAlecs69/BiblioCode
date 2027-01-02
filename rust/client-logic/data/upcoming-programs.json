@@ -1,0 +1,84 @@
+[
+  {
+    "id": "primaria",
+    "name": "Primaria",
+    "badge": "✏️",
+    "level": "Educación básica",
+    "stage": "Escolar",
+    "status": "Próximamente",
+    "plannedModules": [
+      "sistemas-numeracion",
+      "aritmetica",
+      "geometria",
+      "medicion",
+      "estadistica-basica"
+    ]
+  },
+  {
+    "id": "secundaria",
+    "name": "Secundaria",
+    "badge": "📘",
+    "level": "Educación básica",
+    "stage": "Escolar",
+    "status": "Próximamente",
+    "plannedModules": [
+      "aritmetica",
+      "algebra",
+      "geometria"
+    ]
+  },
+  {
+    "id": "preparatoria",
+    "name": "Preparatoria",
+    "badge": "🎓",
+    "level": "Educación media superior",
+    "stage": "Escolar",
+    "status": "Próximamente",
+    "plannedModules": [
+      "algebra",
+      "geometria-analitica",
+      "calculo",
+      "probabilidad-estadistica"
+    ]
+  },
+  {
+    "id": "derecho",
+    "name": "Derecho",
+    "badge": "⚖️",
+    "level": "Licenciatura",
+    "stage": "Carrera",
+    "status": "Próximamente",
+    "plannedModules": [
+      "introduccion-derecho",
+      "derecho-constitucional",
+      "derecho-civil"
+    ]
+  },
+  {
+    "id": "fisica",
+    "name": "Física",
+    "badge": "🪐",
+    "level": "Licenciatura",
+    "stage": "Carrera",
+    "status": "Próximamente",
+    "plannedModules": [
+      "calculo",
+      "algebra-lineal",
+      "mecanica"
+    ]
+  },
+  {
+    "id": "economia",
+    "name": "Economía",
+    "badge": "📈",
+    "level": "Licenciatura",
+    "stage": "Carrera",
+    "status": "Próximamente",
+    "plannedModules": [
+      "calculo",
+      "estadistica",
+      "microeconomia",
+      "macroeconomia"
+    ]
+  }
+]

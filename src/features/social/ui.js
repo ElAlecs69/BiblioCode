@@ -1,11 +1,10 @@
-// Utilidades de interfaz compartidas por ligas, perfiles y clanes.
-import {flag} from '../../data/countries.js';
-export const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-export const fmt=n=>Math.floor(n).toLocaleString('es-MX');
-export const hue=s=>[...s].reduce((a,c)=>a+c.charCodeAt(0)*17,0)%360;
-export const ava=name=>`<span class="av" style="background:hsl(${hue(name)} 55% 45%)">${esc(name[0]||'?')}</span>`;
-export const fl=code=>`<i class="fg" title="${code}">${flag(code)}</i>`;
-// Nombre tocable: abre el perfil de esa persona (lo maneja main.js con [data-player]).
-export const who=(id,name)=>`<button class="plk" data-player="${esc(id)}">${esc(name)}</button>`;
-// Ventana modal genérica (reutiliza .pm/.pmc del perfil).
-export const modal=(title,body,label)=>`<div class="pm" role="dialog" aria-modal="true" aria-label="${esc(label||title)}"><div class="pmc"><h2>${esc(title)}</h2>${body}</div></div>`;
+// Utilidades HTML y de identidad social implementadas en Rust/WASM.
+import {socialUi} from '../../wasm/client-logic.js';
+
+export const esc=s=>socialUi({action:'escape',value:s});
+export const fmt=n=>socialUi({action:'format',value:n});
+export const hue=s=>socialUi({action:'hue',name:s});
+export const ava=name=>socialUi({action:'avatar',name});
+export const fl=code=>socialUi({action:'flag',code});
+export const who=(id,name)=>socialUi({action:'who',id,name});
+export const modal=(title,body,label)=>socialUi({action:'modal',title,body,label});

@@ -3,13 +3,13 @@ import {lessons} from '../../data/exercises.js';
 import {mountWorld} from '../../world/engine.js';
 import {closeTalk} from '../../world/talk.js';
 import {nodeDesc} from '../../data/nodeInfo.js';
-import {pathStageView,renderPathPop,renderPathSkip,renderPathUnit,renderNextStage,renderPreviousStage} from '../../wasm/client-logic.js';
+import {pathNodeStatus,pathStageView,renderPathPop,renderPathSkip,renderPathUnit,renderNextStage,renderPreviousStage} from '../../wasm/client-logic.js';
 const closePop=root=>root.querySelectorAll('.pop').forEach(p=>p.remove());
 // Ventana flotante bajo el nodo: título, "Lección k de N" y botón de empezar.
-const ids=n=>n.lessons||[n.lessonId],doneN=n=>ids(n).every(i=>st.pl[i]),nextId=n=>ids(n).find(i=>!st.pl[i])||ids(n)[0];
+const nodeStatus=n=>pathNodeStatus({node:n,progress:st.pl}),doneN=n=>nodeStatus(n).done;
 function openPop(root,w,u,n,k,onStart,onIntro,locked){
   const same=root.querySelector('.pop')?.dataset.id===n.id;closePop(root);if(same)return;
-  const L=ids(n),c=L.filter(i=>st.pl[i]).length,done=doneN(n),nid=nextId(n),introNode=n.kind==='intro',introUnseen=!!(n.intro&&!st.pl[n.intro.lessonId]);
+  const status=nodeStatus(n),L=status.lessonIds,c=status.completedCount,done=status.done,nid=status.nextId,introNode=n.kind==='intro',introUnseen=!!(n.intro&&!st.pl[n.intro.lessonId]);
   const holder=document.createElement('div');
   holder.innerHTML=renderPathPop({
     locked,title:n.title,id:n.id,description:locked?nodeDesc(n):'',
@@ -35,7 +35,7 @@ function openPop(root,w,u,n,k,onStart,onIntro,locked){
 function skipControl(root,section,onSkip){
   const {u,first,firstEntry}=section;
   const ui=section.ui,curId=section.curId;
-  const needs=ui>0&&!doneN(first)&&first.id!==curId;
+  const needs=ui>0&&!nodeStatus(first).done&&first.id!==curId;
   if(!needs){section.skipWrap?.remove();section.skipWrap=null;return}
   if(section.skipWrap)return;
   const holder=document.createElement('div');
@@ -50,18 +50,20 @@ function skipControl(root,section,onSkip){
 function paintProgress(root){
   const model=root._pathModel;if(!model)return;
   const {units,sections}=model;
-  const all=units.flatMap(u=>u.nodes),curId=(all.find(n=>!doneN(n))||{}).id;
+  const all=units.flatMap(u=>u.nodes);
+  const statuses=new Map(all.map(n=>[n.id,nodeStatus(n)]));
+  const curId=(all.find(n=>!statuses.get(n.id)?.done)||{}).id;
   model.curId=curId;
   sections.forEach(section=>{
     section.curId=curId;
     skipControl(root,section,model.callbacks.onSkip);
     section.entries.forEach(({u,n,k,w,b})=>{
-      const done=doneN(n),cur=n.id===curId,open=done||cur;
+      const status=statuses.get(n.id)||nodeStatus(n),done=status.done,cur=n.id===curId,open=done||cur;
       w.className='nw'+(cur?' cur':'');
-      w.style.setProperty('--p',n.lessons?Math.min(ids(n).filter(i=>st.pl[i]).length+1,n.lessons.length)/n.lessons.length:1);
+      w.style.setProperty('--p',status.lessonCount?Math.min(status.completedCount+1,status.lessonCount)/status.lessonCount:1);
       b.className='node '+(done?'done':cur?'':'lock')+(n.kind==='boss'?' boss':'');
       b.textContent=done?'✓':n.icon;
-      const c=ids(n).filter(i=>st.pl[i]).length;
+      const c=status.completedCount;
       if(n.lessons&&c&&!done){const badge=document.createElement('span');badge.className='cnt';badge.textContent=c+'/'+n.lessons.length;b.appendChild(badge)}
       b.setAttribute('aria-label',open?n.title:'Cerrado: '+n.title);
       let start=w.querySelector('.start');
@@ -100,7 +102,8 @@ export function renderPath(root,allUnits,{onStart,onUnit,onIntro,onSkip}){
   closeTalk(root);root.innerHTML='';
   const cv=document.createElement('canvas');cv.setAttribute('aria-hidden','true');root.appendChild(cv);
   if(!root._pop){root._pop=1;document.addEventListener('click',e=>{if(!e.target.closest('.pop,.node'))closePop(root)});document.addEventListener('keydown',e=>e.key==='Escape'&&closePop(root))}
-  const all=units.flatMap(u=>u.nodes),curId=(all.find(n=>!doneN(n))||{}).id;   // la primera lección sin completar
+  const all=units.flatMap(u=>u.nodes),statuses=new Map(all.map(n=>[n.id,nodeStatus(n)])),
+    curId=(all.find(n=>!statuses.get(n.id)?.done)||{}).id;   // la primera lección sin completar
   const unitObserver=new IntersectionObserver(([e])=>{if(e.isIntersecting)onUnit(e.target._unitData)} ,{rootMargin:'-10% 0px -75% 0px'});
   root._unitObserver=unitObserver;
   if(prev!==null){

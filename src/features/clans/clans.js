@@ -7,7 +7,7 @@ import {toast} from '../../ui/toast.js';
 import {setRole} from '../../services/clan-extras.js';
 import {mountChat,mountWar,stopPanels} from './panels.js';
 import {fmt,ava,fl} from '../social/ui.js';
-import {renderClans as renderClansHtml} from '../../wasm/client-logic.js';
+import {clanMemberRanking,renderClans as renderClansHtml} from '../../wasm/client-logic.js';
 
 const EMOJIS=['🛡️','🐂','🔥','📐','∫','🧮','🌙','⚡','🦛','🍎','🏺','🚀'],COLORS=['#1cb0f6','#58cc02','#ce82ff','#ff9600','#ff4b4b','#2b70c9'];
 // tab: mine|explore · open: id del clan abierto en Explorar · modal: create|invite|leave · draft: formulario de creación
@@ -15,7 +15,7 @@ const C={sub:'members',tab:'mine',open:null,q:'',onlyOpen:false,modal:null,draft
 export const openClan=id=>{C.tab='explore';C.open=id;C.modal=null};
 
 const clanData=(clan,{open=false,sub=C.sub}={})=>{
-  const members=clan.members.map(member=>({...member,wk:member.xp})).sort((a,b)=>b.wk-a.wk);
+  const members=clanMemberRanking({members:clan.members});
   return {
     id:clan.id,name:clan.name,description:clan.desc||'Sin descripción',
     emoji:clan.emoji,color:clan.color,n:clan.n,max:CLAN_MAX,full:!!clan.full,
@@ -24,10 +24,10 @@ const clanData=(clan,{open=false,sub=C.sub}={})=>{
     weeklyXp:fmt(clan.wk),
     created:new Date(clan.created).toLocaleDateString(document.documentElement.lang||'es-MX',{month:'long',year:'numeric'}),
     occupancy:clan.n/CLAN_MAX*100,sub,
-    members:members.map((member,index)=>({
+    members:members.map(member=>({
       id:member.id,name:member.name,me:!!member.me,leader:!!member.leader,
-      role:member.role,rank:index+1,avatarHtml:ava(member.name),
-      flagHtml:fl(member.country),weeklyXp:fmt(member.wk)
+      role:member.role,rank:member.rank,avatarHtml:ava(member.name),
+      flagHtml:fl(member.country),weeklyXp:fmt(member.xp)
     }))
   };
 };

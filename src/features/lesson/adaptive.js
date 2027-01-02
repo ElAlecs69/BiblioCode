@@ -3,7 +3,7 @@ import {ai} from '../../services/ai.js';
 import {runCode} from '../../services/runner.js';
 import {lessons} from '../../data/exercises.js';
 import {nextLevel} from '../../world/tiles.js';
-import {selectAdaptiveExercise} from '../../wasm/client-logic.js';
+import {selectAdaptiveExercise,tuneLessonExercises} from '../../wasm/client-logic.js';
 // Nivel global: vale para todas las unidades y se conserva al recargar.
 const KEY='bc-level';
 const load=()=>{try{return Number(localStorage.getItem(KEY))||2}catch{return 2}};
@@ -15,8 +15,15 @@ function fit(S,slot){
   if(index==null)return;
   S.ex[slot]={...pool[index],_lessonId:key,_exerciseIndex:index,_exerciseId:`${key}:${index}`};
 }
-// Al abrir una lección, desde la primera pregunta.
-export function tune(S){S.ex.forEach((_,i)=>fit(S,i))}
+// Al abrir una lección, adapta todas las ranuras en una transición Rust.
+export function tune(S){
+  const ids=[...new Set(S.ex.map(exercise=>exercise._lessonId||S.id))];
+  const pools=Object.fromEntries(ids.map(id=>[id,lessons[id]||[]]));
+  S.ex=tuneLessonExercises({
+    session:S.ex,lessonId:S.id,pools,level,
+    randomSeeds:S.ex.map(()=>Math.random())
+  });
+}
 export function adapt(S,i,good,ms,lives){
   const cur=S.ex[i],slot=i+1,nx=S.ex[slot];
   level=nextLevel(level,good,!S.tries,ms,cur.t==='code'?180000:15000,lives);

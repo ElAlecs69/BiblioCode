@@ -306,6 +306,76 @@ pub fn league_catalog() -> Value {
     ])
 }
 
+
+
+/// Prepara las filas del grupo semanal: filtra bloqueados salvo al jugador
+/// actual y conserva el mejor EXP semanal entre el servidor y el estado local.
+pub fn league_group_model(input: &Value) -> Value {
+    let group = input.get("group").filter(|value| value.is_object()).cloned();
+    let weekly_xp = field_number(input, "weeklyXp");
+    let blocked = input.get("blockedIds").and_then(Value::as_array).cloned().unwrap_or_default();
+    let (rows, promote, demote) = if let Some(group) = group {
+        let rows = group.get("members").and_then(Value::as_array).into_iter().flatten()
+            .filter(|member| member.get("me").is_some_and(truthy)
+                || !blocked.iter().any(|id| member.get("id").is_some_and(|member_id| member_id == id)))
+            .map(|member| {
+                let me = member.get("me").is_some_and(truthy);
+                json!({
+                    "id":member.get("id").cloned().unwrap_or(Value::Null),
+                    "n":member.get("name").cloned().unwrap_or(Value::Null),
+                    "xp":if me { js_max(field_number(member, "xp"), weekly_xp) } else { field_number(member, "xp") },
+                    "me":me
+                })
+            }).collect::<Vec<_>>();
+        (rows,
+         group.get("promote").map(|value| number(Some(value))).unwrap_or(5.0),
+         group.get("demote").map(|value| number(Some(value))).unwrap_or(3.0))
+    } else {
+        (vec![json!({"id":"me","n":"Tú","xp":weekly_xp,"me":true})],5.0,3.0)
+    };
+    json!({"rows":rows,"promote":promote,"demote":demote})
+}
+
+#[cfg(test)]
+mod league_group_model_tests {
+    use super::league_group_model;
+    use serde_json::json;
+
+    #[test]
+    fn filters_blocked_members_and_keeps_the_player_and_server_order() {
+        let model=league_group_model(&json!({
+            "group":{"promote":4,"demote":2,"members":[
+                {"id":"a","name":"Ana","xp":30,"me":false},
+                {"id":"blocked","name":"Blocked","xp":40,"me":false},
+                {"id":"me","name":"Yo","xp":10,"me":true},
+                {"id":"b","name":"Beto","xp":20,"me":false}
+            ]},
+            "blockedIds":["blocked"],"weeklyXp":15
+        }));
+        assert_eq!(model["rows"].as_array().unwrap().len(),3);
+        assert_eq!(model["rows"][0]["id"],"a");
+        assert_eq!(model["rows"][1]["id"],"me");
+        assert_eq!(model["rows"][1]["xp"],15.0);
+        assert_eq!(model["rows"][2]["id"],"b");
+        assert_eq!(model["promote"],4.0);
+        assert_eq!(model["demote"],2.0);
+    }
+
+    #[test]
+    fn falls_back_to_self_and_uses_maximum_weekly_xp() {
+        let model=league_group_model(&json!({
+            "group":{"members":[{"id":"me","name":"Yo","xp":40,"me":true}]},
+            "blockedIds":[],"weeklyXp":15
+        }));
+        assert_eq!(model["rows"][0]["xp"],40.0);
+        let empty=league_group_model(&json!({"group":null,"weeklyXp":70}));
+        assert_eq!(empty["rows"],json!([{"id":"me","n":"Tú","xp":70.0,"me":true}]));
+        assert_eq!(empty["promote"],5.0);
+        assert_eq!(empty["demote"],3.0);
+    }
+}
+
+
 pub fn league_standing(input: &Value) -> Value {
     let leagues = league_catalog();
     let leagues = leagues.as_array().expect("league catalog is an array");
@@ -483,6 +553,98 @@ pub fn shop_item(input: &Value) -> Value {
         .unwrap_or(Value::Null)
 }
 
+
+
+/// Resuelve el estado de propiedad/equipamiento de una skin y su disponibilidad
+/// con el saldo actual. Los nombres, rareza e imágenes los prepara la capa visual.
+pub fn shop_item_view(input: &Value) -> Value {
+    let item_id = input.get("itemId").and_then(Value::as_str).unwrap_or("");
+    let item = shop_item(&json!({"id":item_id}));
+    if item.is_null() {
+        return Value::Null;
+    }
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let owned = state
+        .get("own")
+        .and_then(|owned| owned.get(item_id))
+        .is_some_and(truthy);
+    let profile = state.get("me").unwrap_or(&Value::Null);
+    let equipped = item
+        .get("set")
+        .and_then(Value::as_object)
+        .is_some_and(|set| set.iter().all(|(key, value)| profile.get(key) == Some(value)));
+    let pass_item = truthy(item.get("pass").unwrap_or(&Value::Null));
+    let gems = field_number(state, "g");
+    let price = field_number(&item, "price");
+    let status = if equipped {
+        "equipped"
+    } else if owned {
+        "owned"
+    } else if pass_item {
+        "pass"
+    } else {
+        "buy"
+    };
+    json!({
+        "id":item_id,
+        "status":status,
+        "owned":owned,
+        "equipped":equipped,
+        "pass":pass_item,
+        "disabled":gems < price,
+        "price":price
+    })
+}
+
+#[cfg(test)]
+mod shop_item_view_tests {
+    use super::shop_item_view;
+    use serde_json::json;
+
+    #[test]
+    fn distinguishes_available_owned_equipped_and_pass_items() {
+        let owned = shop_item_view(&json!({
+            "itemId":"gorra",
+            "state":{"g":1000,"own":{"gorra":1},"me":{"acc":0}}
+        }));
+        assert_eq!(owned["status"], "owned");
+        assert_eq!(owned["owned"], true);
+        assert_eq!(owned["equipped"], false);
+        assert_eq!(owned["disabled"], false);
+        assert_eq!(owned["price"], 400.0);
+
+        let equipped = shop_item_view(&json!({
+            "itemId":"gorra",
+            "state":{"g":0,"own":{"gorra":1},"me":{"acc":2}}
+        }));
+        assert_eq!(equipped["status"], "equipped");
+        assert_eq!(equipped["equipped"], true);
+        assert_eq!(equipped["disabled"], true);
+
+        let available = shop_item_view(&json!({
+            "itemId":"halo",
+            "state":{"g":2000,"own":{},"me":{"acc":0}}
+        }));
+        assert_eq!(available["status"], "buy");
+        assert_eq!(available["disabled"], false);
+
+        let pass_item = shop_item_view(&json!({
+            "itemId":"p_halo",
+            "state":{"g":5000,"own":{},"me":{"acc":0}}
+        }));
+        assert_eq!(pass_item["status"], "pass");
+        assert_eq!(pass_item["pass"], true);
+    }
+
+    #[test]
+    fn rejects_unknown_items() {
+        assert!(shop_item_view(&json!({
+            "itemId":"not-a-skin","state":{"g":1000,"own":{},"me":{}}
+        })).is_null());
+    }
+}
+
+
 pub fn shop_reward(input: &Value) -> Value {
     let level = input
         .get("level")
@@ -517,6 +679,584 @@ pub fn shop_reward(input: &Value) -> Value {
         json!({"t":"gem","n":10 + level / 5 * 5})
     }
 }
+
+
+
+fn shop_seed(value: &str) -> u32 {
+    value.chars().fold(7u32, |hash, character| {
+        hash.wrapping_mul(31).wrapping_add(character as u32)
+    })
+}
+
+fn rotate_shop_items(items: &[Value], date: &str, suffix: &str, count: usize) -> Vec<Value> {
+    let mut ranked = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let id = item.get("id").map(js_string).unwrap_or_default();
+            let key = shop_seed(&format!("{date}{suffix}{id}")) % 9973;
+            (key, index, item.get("id").cloned().unwrap_or(Value::Null))
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by_key(|(key, index, _)| (*key, *index));
+    ranked.into_iter().take(count).map(|(_, _, id)| id).collect()
+}
+
+/// Selecciona la skin destacada y las seis ofertas diarias con la misma semilla
+/// determinista de la versión anterior, sin calcular el orden en JavaScript.
+
+
+/// Calcula los indicadores y la disponibilidad de las ofertas de salud y mejoras
+/// de la tienda. El host conserva textos adicionales, iconos y reloj visible.
+pub fn shop_store_view(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let gems = field_number(state, "g");
+    let hp = field_number(state, "hp");
+    let max_hp = input.get("maxHp").map(|value| number(Some(value))).unwrap_or(5.0);
+    let protection = field_number(state, "prot");
+    let now = field_number(input, "now");
+    let multiplier_until = field_number(state, "mult");
+    let multiplier_remaining = js_max(0.0, multiplier_until - now);
+    let multiplier_active = multiplier_remaining > 0.0;
+    let infinite = state
+        .get("bp")
+        .and_then(|pass| pass.get("prem"))
+        .is_some_and(truthy);
+    let catalog = shop_catalog();
+    let health_price = field_number(&catalog, "healthPrice");
+    let protection_price = field_number(&catalog, "protectionPrice");
+    let multiplier_price = field_number(&catalog, "multiplierPrice");
+
+    json!({
+        "healthFull":hp >= max_hp,
+        "healthPrice":health_price,
+        "healthDisplayPrice":if hp >= max_hp { Value::String(String::new()) } else { json!(health_price) },
+        "healthButtonText":if hp >= max_hp { "LLENAS" } else { "OBTENER POR" },
+        "healthDisabled":hp >= max_hp || gems < health_price,
+        "infiniteLives":infinite,
+        "infiniteLivesDisabled":infinite,
+        "protectionCount":protection,
+        "protectionExtra":format!("{} / 2 EQUIPADOS", protection),
+        "protectionMaxed":protection >= 2.0,
+        "protectionButtonText":if protection >= 2.0 { "EQUIPADO" } else { "COMPRAR" },
+        "protectionDisplayPrice":if protection >= 2.0 { Value::String(String::new()) } else { json!(protection_price) },
+        "protectionDisabled":protection >= 2.0 || gems < protection_price,
+        "protectionButtonClass":if protection >= 2.0 { "sbtn" } else { "sbtn buy" },
+        "multiplierActive":multiplier_active,
+        "multiplierRemaining":multiplier_remaining,
+        "multiplierButtonText":if multiplier_active { "AÑADIR" } else { "OBTENER" },
+        "multiplierPrice":multiplier_price,
+        "multiplierDisabled":gems < multiplier_price
+    })
+}
+
+#[cfg(test)]
+mod shop_store_view_tests {
+    use super::shop_store_view;
+    use serde_json::json;
+
+    #[test]
+    fn models_health_protection_and_multiplier_availability() {
+        let active = shop_store_view(&json!({
+            "state":{"g":500,"hp":2,"prot":1,"mult":61000,"bp":{"prem":true}},
+            "now":1000,"maxHp":5
+        }));
+        assert_eq!(active["healthFull"], false);
+        assert_eq!(active["healthPrice"], 350.0);
+        assert_eq!(active["healthButtonText"], "OBTENER POR");
+        assert_eq!(active["healthDisabled"], false);
+        assert_eq!(active["infiniteLives"], true);
+        assert_eq!(active["infiniteLivesDisabled"], true);
+        assert_eq!(active["protectionExtra"], "1 / 2 EQUIPADOS");
+        assert_eq!(active["protectionButtonText"], "COMPRAR");
+        assert_eq!(active["protectionDisabled"], false);
+        assert_eq!(active["multiplierActive"], true);
+        assert_eq!(active["multiplierRemaining"], 60000.0);
+        assert_eq!(active["multiplierButtonText"], "AÑADIR");
+
+        let exhausted = shop_store_view(&json!({
+            "state":{"g":10,"hp":5,"prot":2,"mult":0,"bp":{"prem":false}},
+            "now":1000,"maxHp":5
+        }));
+        assert_eq!(exhausted["healthButtonText"], "LLENAS");
+        assert_eq!(exhausted["healthDisplayPrice"], "");
+        assert_eq!(exhausted["healthDisabled"], true);
+        assert_eq!(exhausted["infiniteLives"], false);
+        assert_eq!(exhausted["protectionButtonText"], "EQUIPADO");
+        assert_eq!(exhausted["protectionDisplayPrice"], "");
+        assert_eq!(exhausted["protectionDisabled"], true);
+        assert_eq!(exhausted["multiplierActive"], false);
+        assert_eq!(exhausted["multiplierDisabled"], true);
+    }
+}
+
+
+pub fn shop_rotation(input: &Value) -> Value {
+    let date = input.get("date").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+    let catalog = shop_catalog();
+    let sell = catalog.get("sell").and_then(Value::as_array).cloned().unwrap_or_default();
+    let featured_pool = sell
+        .iter()
+        .filter(|item| field_number(item, "r") >= 3.0)
+        .cloned()
+        .collect::<Vec<_>>();
+    let featured = rotate_shop_items(&featured_pool, &date, "f", 1);
+    let featured_id = featured.first().cloned().unwrap_or(Value::Null);
+    let daily_pool = sell
+        .iter()
+        .filter(|item| item.get("id") != Some(&featured_id))
+        .cloned()
+        .collect::<Vec<_>>();
+    let daily = rotate_shop_items(&daily_pool, &date, "d", 6);
+    json!({"featured":featured_id,"daily":daily})
+}
+
+
+
+/// Calcula el modelo del pase de batalla: nivel, progreso de EXP y estado de
+/// reclamación de sus 60 recompensas. El host solo agrega los iconos visuales.
+pub fn shop_pass_view(input: &Value) -> Value {
+    let pass = input.get("pass").unwrap_or(&Value::Null);
+    let xp = field_number(input, "xp");
+    let gems = field_number(input, "gems");
+    let base = field_number(pass, "base");
+    let catalog = shop_catalog();
+    let level_count = field_number(&catalog, "levels");
+    let xp_per_level = field_number(&catalog, "xpPerLevel").max(1.0);
+    let level = js_min(level_count, ((xp - base) / xp_per_level).floor());
+    let into = (xp - base) % xp_per_level;
+    let percent = if level >= level_count {
+        100.0
+    } else {
+        into / xp_per_level * 100.0
+    };
+    let premium = truthy(pass.get("prem").unwrap_or(&Value::Null));
+    let claimed = pass.get("got").unwrap_or(&Value::Null);
+    let mut rows = Vec::new();
+
+    for number in 1..=(level_count.max(0.0) as usize) {
+        let n = number as f64;
+        let active = level >= n;
+        let mut cells = Vec::with_capacity(2);
+        for is_premium in [false, true] {
+            let prefix = if is_premium { "p" } else { "f" };
+            let claim_key = format!("{prefix}{number}");
+            let already_claimed = claimed
+                .get(&claim_key)
+                .is_some_and(truthy);
+            let locked = is_premium && !premium;
+            let ready = active && !already_claimed && !locked;
+            let state = if already_claimed {
+                "got"
+            } else if ready {
+                "ready"
+            } else {
+                "wait"
+            };
+            let mark = if already_claimed {
+                "✓"
+            } else if locked {
+                "🔒"
+            } else {
+                ""
+            };
+            let reward = shop_reward(&json!({"level":number,"premium":is_premium}));
+            cells.push(json!({
+                "premium":is_premium,
+                "state":state,
+                "disabled":!ready,
+                "claim":ready,
+                "claimKey":claim_key,
+                "mark":mark,
+                "reward":reward
+            }));
+        }
+        rows.push(json!({"level":number,"active":active,"cells":cells}));
+    }
+
+    let summary = if level >= level_count {
+        "¡Pase completado!".to_owned()
+    } else {
+        format!(
+            "{} / {} EXP para el nivel {}. Ganas EXP con cada lección.",
+            into,
+            xp_per_level,
+            level + 1.0
+        )
+    };
+
+    json!({
+        "level":level,
+        "levelCount":level_count,
+        "percent":percent,
+        "summary":summary,
+        "premium":premium,
+        "canBuy":gems >= field_number(&catalog, "passPrice"),
+        "price":field_number(&catalog, "passPrice"),
+        "rows":rows
+    })
+}
+
+#[cfg(test)]
+mod shop_pass_view_tests {
+    use super::shop_pass_view;
+    use serde_json::json;
+
+    #[test]
+    fn builds_pass_progress_and_claim_states_from_the_battle_pass_data() {
+        let view = shop_pass_view(&json!({
+            "pass":{"base":0,"prem":true,"got":{"f1":true,"p1":false}},
+            "xp":250,"gems":800
+        }));
+        assert_eq!(view["level"], 2.0);
+        assert_eq!(view["levelCount"], 30.0);
+        assert_eq!(view["percent"], 50.0);
+        assert_eq!(view["summary"], "50 / 100 EXP para el nivel 3. Ganas EXP con cada lección.");
+        assert_eq!(view["premium"], true);
+        assert_eq!(view["canBuy"], true);
+        assert_eq!(view["price"], 500.0);
+        assert_eq!(view["rows"].as_array().unwrap().len(), 30);
+        assert_eq!(view["rows"][0]["cells"][0]["state"], "got");
+        assert_eq!(view["rows"][0]["cells"][0]["claim"], false);
+        assert_eq!(view["rows"][0]["cells"][1]["state"], "ready");
+        assert_eq!(view["rows"][0]["cells"][1]["claimKey"], "p1");
+        assert_eq!(view["rows"][1]["active"], true);
+        assert_eq!(view["rows"][2]["active"], false);
+    }
+
+    #[test]
+    fn locks_premium_rewards_and_marks_the_pass_complete() {
+        let view = shop_pass_view(&json!({
+            "pass":{"base":0,"prem":false,"got":{}},
+            "xp":3000,"gems":0
+        }));
+        assert_eq!(view["level"], 30.0);
+        assert_eq!(view["percent"], 100.0);
+        assert_eq!(view["summary"], "¡Pase completado!");
+        assert_eq!(view["canBuy"], false);
+        assert_eq!(view["rows"][29]["cells"][0]["claim"], true);
+        assert_eq!(view["rows"][29]["cells"][1]["state"], "wait");
+        assert_eq!(view["rows"][29]["cells"][1]["mark"], "🔒");
+    }
+}
+
+
+fn shop_charge(gems: &mut f64, price: f64) -> bool {
+    if *gems < price || price < 0.0 {
+        return false;
+    }
+    *gems -= price;
+    true
+}
+
+/// Aplica acciones de la tienda como una transición atómica: valida saldo,
+/// propiedad y desbloqueos, actualiza el estado y devuelve el efecto visual.
+pub fn apply_shop_action(input: &Value) -> Value {
+    let mut state = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    if !state.is_object() {
+        state = json!({});
+    }
+    let mut bp = state.get("bp").cloned().unwrap_or_else(|| json!({"base":0,"prem":false,"got":{}}));
+    if !bp.is_object() {
+        bp = json!({"base":0,"prem":false,"got":{}});
+    }
+    let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+    let now = field_number(input, "now");
+    let max_hp = input.get("maxHp").map(|value| number(Some(value))).unwrap_or(5.0);
+    let catalog = shop_catalog();
+    let mut gems = field_number(&state, "g");
+    let mut accepted = false;
+    let mut reason = Value::Null;
+    let mut effect = Value::Null;
+    let mut item_result = Value::Null;
+    let mut reward_result = Value::Null;
+
+    match action {
+        "hp" => {
+            let price = field_number(&catalog, "healthPrice");
+            if shop_charge(&mut gems, price) {
+                shop_store_number(&mut state, "hp", max_hp);
+                accepted = true;
+                effect = json!("hp");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "prot" => {
+            let current = field_number(&state, "prot");
+            if current >= 2.0 {
+                reason = json!("protection_limit");
+            } else if shop_charge(&mut gems, field_number(&catalog, "protectionPrice")) {
+                shop_store_number(&mut state, "prot", current + 1.0);
+                accepted = true;
+                effect = json!("prot");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "mult" => {
+            if shop_charge(&mut gems, field_number(&catalog, "multiplierPrice")) {
+                let current = field_number(&state, "mult");
+                let duration = field_number(&catalog, "multiplierMinimum") * 60_000.0;
+                shop_store_number(&mut state, "mult", js_max(now, current) + duration);
+                accepted = true;
+                effect = json!("mult");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "passbuy" => {
+            if truthy(bp.get("prem").unwrap_or(&Value::Null)) {
+                reason = json!("already_premium");
+            } else if shop_charge(&mut gems, field_number(&catalog, "passPrice")) {
+                shop_store_number(&mut bp, "prem", 1.0);
+                accepted = true;
+                effect = json!("passbuy");
+            } else {
+                reason = json!("insufficient_gems");
+            }
+        }
+        "reset" => {
+            let mut me = state.get("me").and_then(Value::as_object).cloned().unwrap_or_default();
+            me.insert("acc".to_owned(), json!(0));
+            me.insert("aura".to_owned(), json!(""));
+            shop_store_object(&mut state, "me", me);
+            accepted = true;
+            effect = json!("reset");
+        }
+        "buy" | "equip" => {
+            let item_id = input.get("itemId").and_then(Value::as_str).unwrap_or("");
+            let item = shop_item(&json!({"id":item_id}));
+            if item.is_null() {
+                reason = json!("unknown_item");
+            } else {
+                let mut owned = state.get("own").and_then(Value::as_object).cloned().unwrap_or_default();
+                let is_owned = owned.get(item_id).is_some_and(truthy);
+                if action == "buy" {
+                    if is_owned {
+                        reason = json!("already_owned");
+                    } else if truthy(item.get("pass").unwrap_or(&Value::Null)) {
+                        reason = json!("pass_item");
+                    } else if shop_charge(&mut gems, field_number(&item, "price")) {
+                        owned.insert(item_id.to_owned(), json!(1));
+                        shop_store_object(&mut state, "own", owned);
+                        accepted = true;
+                        effect = json!("buy");
+                        item_result = item;
+                    } else {
+                        reason = json!("insufficient_gems");
+                    }
+                } else if !is_owned {
+                    reason = json!("not_owned");
+                } else {
+                    let mut me = state.get("me").and_then(Value::as_object).cloned().unwrap_or_default();
+                    if let Some(set) = item.get("set").and_then(Value::as_object) {
+                        for (key, value) in set {
+                            me.insert(key.clone(), value.clone());
+                        }
+                    }
+                    shop_store_object(&mut state, "me", me);
+                    accepted = true;
+                    effect = json!("equip");
+                    item_result = item;
+                }
+            }
+        }
+        "claim" => {
+            let claim_key = input.get("claimKey").and_then(Value::as_str).unwrap_or("");
+            let bytes = claim_key.as_bytes();
+            let premium = bytes.first() == Some(&b'p');
+            let valid_prefix = premium || bytes.first() == Some(&b'f');
+            let level_number = std::str::from_utf8(bytes.get(1..).unwrap_or_default())
+                .ok()
+                .and_then(|value| value.parse::<i64>().ok())
+                .unwrap_or(0);
+            let xp = field_number(&state, "xp");
+            let base = field_number(&bp, "base");
+            let xp_per_level = field_number(&catalog, "xpPerLevel").max(1.0);
+            let max_level = field_number(&catalog, "levels") as i64;
+            let level = (((xp - base) / xp_per_level).floor() as i64).clamp(0, max_level);
+            let already_claimed = bp
+                .get("got")
+                .and_then(|got| got.get(claim_key))
+                .is_some_and(truthy);
+            if !valid_prefix || level_number < 1 || level_number > max_level {
+                reason = json!("invalid_claim");
+            } else if level_number > level {
+                reason = json!("level_locked");
+            } else if premium && !truthy(bp.get("prem").unwrap_or(&Value::Null)) {
+                reason = json!("premium_locked");
+            } else if already_claimed {
+                reason = json!("already_claimed");
+            } else {
+                let reward = shop_reward(&json!({"level":level_number,"premium":premium}));
+                if let Some(got) = bp.as_object_mut() {
+                    if !got.get("got").is_some_and(Value::is_object) {
+                        got.insert("got".to_owned(), json!({}));
+                    }
+                    if let Some(claims) = got.get_mut("got").and_then(Value::as_object_mut) {
+                        claims.insert(claim_key.to_owned(), json!(1));
+                    }
+                }
+                let reward_type = reward.get("t").and_then(Value::as_str).unwrap_or("");
+                match reward_type {
+                    "gem" => {
+                        let amount = field_number(&reward, "n");
+                        gems += amount;
+                        let mut counters = state.get("c").and_then(Value::as_object).cloned().unwrap_or_default();
+                        let current = counters.get("gem").map(|value| number(Some(value))).unwrap_or(0.0);
+                        counters.insert("gem".to_owned(), json!(current + amount));
+                        shop_store_object(&mut state, "c", counters);
+                    }
+                    "hp" => shop_store_number(&mut state, "hp", max_hp),
+                    "prot" => {
+                        let current = field_number(&state, "prot");
+                        shop_store_number(&mut state, "prot", current + 1.0);
+                    }
+                    "mult" => {
+                        let current = field_number(&state, "mult");
+                        let duration = field_number(&catalog, "multiplierMinimum") * 60_000.0;
+                        shop_store_number(&mut state, "mult", js_max(now, current) + duration);
+                    }
+                    "skin" => {
+                        if let Some(id) = reward.get("id").and_then(Value::as_str) {
+                            let mut owned = state.get("own").and_then(Value::as_object).cloned().unwrap_or_default();
+                            owned.insert(id.to_owned(), json!(1));
+                            shop_store_object(&mut state, "own", owned);
+                        }
+                    }
+                    _ => {}
+                }
+                bp = bp.clone();
+                accepted = true;
+                effect = json!("claim");
+                reward_result = reward;
+            }
+        }
+        _ => reason = json!("unknown_action"),
+    }
+
+    if accepted {
+        shop_store_number(&mut state, "g", gems);
+        shop_store_object(
+            &mut state,
+            "bp",
+            bp.as_object().cloned().unwrap_or_default(),
+        );
+    }
+    json!({
+        "accepted":accepted,"reason":reason,"effect":effect,
+        "item":item_result,"reward":reward_result,"state":state
+    })
+}
+
+fn shop_store_number(state: &mut Value, key: &str, value: f64) {
+    if let Some(object) = state.as_object_mut() {
+        object.insert(key.to_owned(), json!(value));
+    }
+}
+
+fn shop_store_object(state: &mut Value, key: &str, value: serde_json::Map<String, Value>) {
+    if let Some(object) = state.as_object_mut() {
+        object.insert(key.to_owned(), Value::Object(value));
+    }
+}
+
+#[cfg(test)]
+mod shop_action_tests {
+    use super::{apply_shop_action, shop_rotation};
+    use serde_json::json;
+
+    #[test]
+    fn purchases_and_equips_items_as_atomic_state_transitions() {
+        let initial = json!({
+            "g":1000,"hp":2,"prot":0,"mult":0,"xp":0,
+            "own":{},"me":{"shirt":"#111","acc":0},"bp":{"base":0,"prem":false,"got":{}},"c":{}
+        });
+        let bought = apply_shop_action(&json!({
+            "action":"buy","state":initial,"itemId":"gorra","now":1000,"maxHp":5
+        }));
+        assert_eq!(bought["accepted"], true);
+        assert_eq!(bought["state"]["g"].as_f64(), Some(600.0));
+        assert_eq!(bought["state"]["own"]["gorra"], 1);
+        assert_eq!(bought["item"]["id"], "gorra");
+
+        let equipped = apply_shop_action(&json!({
+            "action":"equip","state":bought["state"],"itemId":"gorra","now":1000,"maxHp":5
+        }));
+        assert_eq!(equipped["accepted"], true);
+        assert_eq!(equipped["state"]["me"]["acc"], 2);
+        assert_eq!(equipped["state"]["me"]["shirt"], "#111");
+        assert_eq!(equipped["state"]["g"], 600.0);
+    }
+
+    #[test]
+    fn rejects_insufficient_funds_and_protected_items() {
+        let state = json!({"g":100,"own":{},"me":{},"bp":{"base":0,"prem":false,"got":{}}});
+        let poor = apply_shop_action(&json!({
+            "action":"buy","state":state,"itemId":"gorra","now":1000,"maxHp":5
+        }));
+        assert_eq!(poor["accepted"], false);
+        assert_eq!(poor["reason"], "insufficient_gems");
+        assert_eq!(poor["state"]["g"], 100.0);
+
+        let pass_item = apply_shop_action(&json!({
+            "action":"buy","state":{"g":10000,"own":{},"me":{}},
+            "itemId":"p_halo","now":1000,"maxHp":5
+        }));
+        assert_eq!(pass_item["accepted"], false);
+        assert_eq!(pass_item["reason"], "pass_item");
+    }
+
+    #[test]
+    fn claims_rewards_once_and_updates_battle_pass_and_counters() {
+        let state = json!({
+            "g":0,"hp":1,"prot":0,"mult":0,"xp":500,
+            "own":{},"me":{},"c":{},
+            "bp":{"base":0,"prem":true,"got":{}}
+        });
+        let claimed = apply_shop_action(&json!({
+            "action":"claim","state":state,"claimKey":"p5","now":1000,"maxHp":5
+        }));
+        assert_eq!(claimed["accepted"], true);
+        assert_eq!(claimed["state"]["own"]["p_halo"], 1);
+        assert_eq!(claimed["state"]["bp"]["got"]["p5"], 1);
+        assert_eq!(claimed["reward"]["id"], "p_halo");
+
+        let repeated = apply_shop_action(&json!({
+            "action":"claim","state":claimed["state"],"claimKey":"p5","now":1000,"maxHp":5
+        }));
+        assert_eq!(repeated["accepted"], false);
+        assert_eq!(repeated["reason"], "already_claimed");
+    }
+
+    #[test]
+    fn applies_health_protection_and_multiplier_purchases() {
+        let initial = json!({"g":1000,"hp":1,"prot":0,"mult":500000,"bp":{"base":0,"prem":false,"got":{}}});
+        let hp = apply_shop_action(&json!({"action":"hp","state":initial,"now":1000,"maxHp":5}));
+        assert_eq!(hp["state"]["hp"], 5.0);
+        assert_eq!(hp["state"]["g"], 650.0);
+
+        let prot = apply_shop_action(&json!({"action":"prot","state":hp["state"],"now":1000,"maxHp":5}));
+        assert_eq!(prot["state"]["prot"], 1.0);
+        assert_eq!(prot["state"]["g"], 450.0);
+
+        let mult = apply_shop_action(&json!({"action":"mult","state":prot["state"],"now":1000,"maxHp":5}));
+        assert_eq!(mult["state"]["mult"], 1400000.0);
+        assert_eq!(mult["state"]["g"], 300.0);
+    }
+
+    #[test]
+    fn daily_shop_rotation_is_deterministic_and_excludes_the_featured_item() {
+        let first = shop_rotation(&json!({"date":"2027-01-01"}));
+        let second = shop_rotation(&json!({"date":"2027-01-01"}));
+        assert_eq!(first, second);
+        assert_eq!(first["daily"].as_array().unwrap().len(), 6);
+        let featured = first["featured"].as_str().unwrap();
+        assert!(!first["daily"].as_array().unwrap().iter().any(|id| id == featured));
+    }
+}
+
 
 pub fn secret_gem_reward() -> Value {
     json!(5)
@@ -878,6 +1618,90 @@ pub fn render_previous_stage(stage: &Value) -> Value {
     ))
 }
 
+
+
+/// Calcula el estado de un nodo de la ruta con la misma semántica de progreso
+/// usada por el cliente: lecciones completadas, cantidad total y siguiente id.
+pub fn path_node_status(input: &Value) -> Value {
+    let node = input.get("node").unwrap_or(&Value::Null);
+    let progress = input.get("progress").unwrap_or(&Value::Null);
+    let lesson_ids = node
+        .get("lessons")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_else(|| vec![node.get("lessonId").cloned().unwrap_or(Value::Null)]);
+    let completed_count = lesson_ids
+        .iter()
+        .filter(|lesson_id| {
+            progress
+                .get(js_property_key(lesson_id))
+                .is_some_and(truthy)
+        })
+        .count();
+    let done = completed_count == lesson_ids.len();
+    let next_id = lesson_ids
+        .iter()
+        .find(|lesson_id| {
+            !progress
+                .get(js_property_key(lesson_id))
+                .is_some_and(truthy)
+        })
+        .cloned()
+        .or_else(|| lesson_ids.first().cloned())
+        .unwrap_or(Value::Null);
+
+    json!({
+        "lessonIds":lesson_ids,
+        "lessonCount":lesson_ids.len(),
+        "completedCount":completed_count,
+        "done":done,
+        "nextId":next_id
+    })
+}
+
+#[cfg(test)]
+mod path_node_status_tests {
+    use super::path_node_status;
+    use serde_json::json;
+
+    #[test]
+    fn reports_partial_and_completed_multi_lesson_nodes() {
+        let node = json!({"lessons":["lesson-a","lesson-b","lesson-c"]});
+        let partial = path_node_status(&json!({
+            "node":node,"progress":{"lesson-a":true,"lesson-c":false}
+        }));
+        assert_eq!(partial["lessonIds"], json!(["lesson-a","lesson-b","lesson-c"]));
+        assert_eq!(partial["lessonCount"], 3);
+        assert_eq!(partial["completedCount"], 1);
+        assert_eq!(partial["done"], false);
+        assert_eq!(partial["nextId"], "lesson-b");
+
+        let complete = path_node_status(&json!({
+            "node":node,"progress":{
+                "lesson-a":true,"lesson-b":true,"lesson-c":true
+            }
+        }));
+        assert_eq!(complete["completedCount"], 3);
+        assert_eq!(complete["done"], true);
+        assert_eq!(complete["nextId"], "lesson-a");
+    }
+
+    #[test]
+    fn supports_legacy_single_lesson_nodes() {
+        let status = path_node_status(&json!({
+            "node":{"lessonId":"legacy-lesson"},
+            "progress":{"legacy-lesson":true}
+        }));
+        assert_eq!(status["lessonIds"], json!(["legacy-lesson"]));
+        assert_eq!(status["lessonCount"], 1);
+        assert_eq!(status["completedCount"], 1);
+        assert_eq!(status["done"], true);
+        assert_eq!(status["nextId"], "legacy-lesson");
+    }
+}
+
+
 fn path_node_done(node: &Value, progress: &Value) -> bool {
     let lesson_ids = node
         .get("lessons")
@@ -999,6 +1823,143 @@ fn practice_percent(value: Option<&Value>) -> u64 {
     }
     (value.clamp(0.0, 1.0) * 100.0).round() as u64
 }
+
+
+
+/// Construye el modelo de presentación de Practicar a partir del dominio del estudiante.
+/// La capa web aporta solo señales del navegador (vidas, invitado, duelo y estado de carga).
+pub fn practice_home_model(input: &Value) -> Value {
+    let topics = input.get("topics").and_then(Value::as_array).cloned().unwrap_or_default();
+    let weak = input.get("weak").and_then(Value::as_array).cloned().unwrap_or_default();
+    let summary = input.get("summary").unwrap_or(&Value::Null);
+    let theory = input.get("theory").unwrap_or(&Value::Null);
+    let report = input.get("report").unwrap_or(&Value::Null);
+    let has_weaknesses = !weak.is_empty();
+    let active = !topics.is_empty()
+        || (field_number(report,"activeSubjects") > 0.0 && field_number(input,"planCount") > 0.0);
+    let low_health = truthy(input.get("lowHealth").unwrap_or(&Value::Null));
+
+    let title = if has_weaknesses {
+        "Refuerza tus puntos débiles"
+    } else if active {
+        "¡Vas muy bien!"
+    } else {
+        "Aún no hay nada que reforzar"
+    };
+    let subtitle = if has_weaknesses {
+        let topic = weak[0].get("title").map(js_string).unwrap_or_else(||"undefined".to_owned());
+        format!("Hoy toca: {}{}",topic,if low_health {" · y recupera vidas"} else {""})
+    } else if active {
+        "No detectamos puntos débiles. Haz un repaso rápido.".to_owned()
+    } else {
+        "Completa una lección en Aprender y vuelve aquí".to_owned()
+    };
+
+    let weak_view = weak.into_iter().map(|topic| {
+        let issue = topic.get("weakness").and_then(Value::as_str).unwrap_or("");
+        let (explanation,icon) = match issue {
+            "errors" => ("Fallas seguido al primer intento","🎯"),
+            "forgetting" => ("Ya se te está olvidando","⏰"),
+            "slow" => ("Aciertas, pero con mucho esfuerzo","🐢"),
+            "hints" => ("Dependes de las pistas","💡"),
+            "declining" => ("Vas bajando últimamente","📉"),
+            "unsure" => ("Aún hay pocos datos: practica más","🔎"),
+            _ => ("","")
+        };
+        let mut view = topic.as_object().cloned().unwrap_or_default();
+        view.insert("explanation".to_owned(),json!(explanation));
+        view.insert("icon".to_owned(),json!(icon));
+        Value::Object(view)
+    }).collect::<Vec<_>>();
+
+    let cached_plan = input.get("cachedPlanText").filter(|value|truthy(value));
+    let local_plan = input.get("localPlanText").filter(|value|truthy(value));
+    let plan_text = if active {
+        cached_plan.or(local_plan).cloned().unwrap_or_else(||json!(""))
+    } else {
+        json!("")
+    };
+    let retained_now = summary.get("retainedNow").filter(|value|!value.is_null());
+    let retained_in_7 = summary.get("retainedIn7").filter(|value|!value.is_null());
+
+    json!({
+        "title":title,
+        "subtitle":subtitle,
+        "hasWeaknesses":has_weaknesses,
+        "active":active,
+        "lowHealth":low_health,
+        "guest":input.get("guest").is_some_and(truthy),
+        "duelEnabled":input.get("duelEnabled").is_some_and(truthy),
+        "theoryTotal":theory.get("total").cloned().unwrap_or_else(||json!(0)),
+        "theoryDue":theory.get("due").cloned().unwrap_or_else(||json!(0)),
+        "theoryFresh":theory.get("fresh").cloned().unwrap_or_else(||json!(0)),
+        "planText":plan_text,
+        "showRetention":retained_now.is_some(),
+        "retainedNow":retained_now.cloned().unwrap_or_else(||json!(0)),
+        "retainedIn7":retained_in_7.cloned().unwrap_or_else(||json!(0)),
+        "coachBusy":input.get("coachBusy").is_some_and(truthy),
+        "aiPlan":input.get("cachedAiPlan").is_some_and(truthy),
+        "weak":weak_view
+    })
+}
+
+#[cfg(test)]
+mod practice_home_model_tests {
+    use super::practice_home_model;
+    use serde_json::json;
+
+    #[test]
+    fn composes_weakness_copy_retention_and_cached_coach_plan() {
+        let model = practice_home_model(&json!({
+            "topics":[{"title":"Álgebra"}],
+            "weak":[{"title":"Álgebra","weakness":"errors","priority":0.9}],
+            "summary":{"retainedNow":0.86,"retainedIn7":0.62},
+            "theory":{"total":12,"due":3,"fresh":2},
+            "report":{"activeSubjects":1},
+            "planCount":1,
+            "lowHealth":true,"guest":false,"duelEnabled":true,
+            "coachBusy":true,"cachedPlanText":"• Plan guardado","cachedAiPlan":true,
+            "localPlanText":"• Plan local"
+        }));
+        assert_eq!(model["title"],"Refuerza tus puntos débiles");
+        assert_eq!(model["subtitle"],"Hoy toca: Álgebra · y recupera vidas");
+        assert_eq!(model["active"],true);
+        assert_eq!(model["hasWeaknesses"],true);
+        assert_eq!(model["weak"][0]["explanation"],"Fallas seguido al primer intento");
+        assert_eq!(model["weak"][0]["icon"],"🎯");
+        assert_eq!(model["planText"],"• Plan guardado");
+        assert_eq!(model["showRetention"],true);
+        assert_eq!(model["retainedNow"],0.86);
+        assert_eq!(model["retainedIn7"],0.62);
+        assert_eq!(model["theoryDue"],3);
+        assert_eq!(model["coachBusy"],true);
+        assert_eq!(model["aiPlan"],true);
+    }
+
+    #[test]
+    fn uses_local_plan_for_active_students_and_empty_state_when_no_activity_exists() {
+        let active = practice_home_model(&json!({
+            "topics":[{"title":"A"}],"weak":[],"summary":{"retainedNow":null},
+            "theory":{"total":0,"due":0,"fresh":0},"report":{"activeSubjects":1},
+            "planCount":1,"localPlanText":"• Plan local"
+        }));
+        assert_eq!(active["title"],"¡Vas muy bien!");
+        assert_eq!(active["subtitle"],"No detectamos puntos débiles. Haz un repaso rápido.");
+        assert_eq!(active["planText"],"• Plan local");
+        assert_eq!(active["showRetention"],false);
+
+        let empty = practice_home_model(&json!({
+            "topics":[],"weak":[],"summary":{},"theory":{},
+            "report":{"activeSubjects":0},"planCount":0,
+            "localPlanText":"Este texto no debe mostrarse"
+        }));
+        assert_eq!(empty["title"],"Aún no hay nada que reforzar");
+        assert_eq!(empty["subtitle"],"Completa una lección en Aprender y vuelve aquí");
+        assert_eq!(empty["active"],false);
+        assert_eq!(empty["planText"],"");
+    }
+}
+
 
 pub fn render_practice_home(input: &Value) -> Value {
     let has = input.get("hasWeaknesses").is_some_and(truthy);
@@ -2429,6 +3390,115 @@ fn render_rank_row(row: &Value) -> String {
     )
 }
 
+
+
+/// Prepara la vista de una clasificación mundial o por país. Rust decide si
+/// el jugador debe aparecer fuera del corte y qué medalla corresponde a cada puesto.
+pub fn league_board_model(input: &Value) -> Value {
+    let board = input.get("board").unwrap_or(&Value::Null);
+    let rows = board.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+    let me = board.get("me").unwrap_or(&Value::Null);
+    let me_rank = field_number(me, "rank");
+    let has_rank = me_rank > 0.0;
+    let cut = has_rank && !rows.iter().any(|row| {
+        row.get("p").and_then(|person| person.get("me")).is_some_and(truthy)
+    });
+    let prepared = rows.iter().map(|row| {
+        let person = row.get("p").unwrap_or(&Value::Null);
+        let rank = field_number(row, "rank");
+        let medal = match rank as usize {
+            1 => "🥇",
+            2 => "🥈",
+            3 => "🥉",
+            _ => ""
+        };
+        json!({
+            "id":person.get("id").cloned().unwrap_or(Value::Null),
+            "name":person.get("name").cloned().unwrap_or(Value::Null),
+            "me":person.get("me").is_some_and(truthy),
+            "rank":rank,
+            "medal":medal,
+            "country":person.get("country").cloned().unwrap_or(Value::Null),
+            "value":field_number(row,"val")
+        })
+    }).collect::<Vec<_>>();
+    let cut_row = if cut {
+        json!({
+            "id":"me","name":"Tú","me":true,
+            "rank":me_rank,"value":field_number(me,"xp")
+        })
+    } else {
+        Value::Null
+    };
+    json!({
+        "rows":prepared,
+        "hasRank":has_rank,
+        "meRank":me_rank,
+        "capped":truthy(me.get("capped").unwrap_or(&Value::Null)),
+        "cut":cut,
+        "cutRow":cut_row,
+        "error":truthy(board.get("error").unwrap_or(&Value::Null)),
+        "hasMore":truthy(board.get("hasMore").unwrap_or(&Value::Null))
+    })
+}
+
+#[cfg(test)]
+mod league_board_model_tests {
+    use super::league_board_model;
+    use serde_json::json;
+
+    #[test]
+    fn assigns_medals_and_keeps_server_rank_values() {
+        let model=league_board_model(&json!({
+            "board":{"rows":[
+                {"p":{"id":"a","name":"A","me":false,"country":"MX"},"rank":1,"val":900},
+                {"p":{"id":"b","name":"B","me":false,"country":"ES"},"rank":2,"val":800},
+                {"p":{"id":"c","name":"C","me":false,"country":"CO"},"rank":3,"val":700},
+                {"p":{"id":"d","name":"D","me":true,"country":"MX"},"rank":4,"val":600}
+            ],"me":{"rank":4,"xp":600,"capped":true},"error":false,"hasMore":true}
+        }));
+        assert_eq!(model["rows"][0]["medal"],"🥇");
+        assert_eq!(model["rows"][1]["medal"],"🥈");
+        assert_eq!(model["rows"][2]["medal"],"🥉");
+        assert_eq!(model["rows"][3]["medal"],"");
+        assert_eq!(model["rows"][3]["rank"],4.0);
+        assert_eq!(model["hasRank"],true);
+        assert_eq!(model["capped"],true);
+        assert_eq!(model["cut"],false);
+        assert_eq!(model["hasMore"],true);
+    }
+
+    #[test]
+    fn appends_the_player_outside_the_page_cut_when_ranked_but_not_present() {
+        let model=league_board_model(&json!({
+            "board":{"rows":[
+                {"p":{"id":"a","name":"A","me":false,"country":"MX"},"rank":1,"val":900}
+            ],"me":{"rank":72,"xp":320,"capped":false},"error":false,"hasMore":true}
+        }));
+        assert_eq!(model["cut"],true);
+        assert_eq!(model["cutRow"]["id"],"me");
+        assert_eq!(model["cutRow"]["rank"],72.0);
+        assert_eq!(model["cutRow"]["value"],320.0);
+        assert_eq!(model["capped"],false);
+    }
+
+    #[test]
+    fn does_not_append_an_unranked_player_or_duplicate_a_visible_player() {
+        let unranked=league_board_model(&json!({
+            "board":{"rows":[],"me":{"rank":0,"xp":0},"error":false,"hasMore":false}
+        }));
+        assert_eq!(unranked["cut"],false);
+        assert_eq!(unranked["cutRow"],serde_json::Value::Null);
+        let visible=league_board_model(&json!({
+            "board":{"rows":[
+                {"p":{"id":"me","name":"Yo","me":true},"rank":1,"val":300}
+            ],"me":{"rank":1,"xp":300},"error":false,"hasMore":false}
+        }));
+        assert_eq!(visible["cut"],false);
+    }
+}
+
+
 pub fn render_league_board(input: &Value) -> Value {
     let world = input.get("world").is_some_and(truthy);
     let mut html = String::from("<div class=\"lgsel\" role=\"group\" aria-label=\"Elegir liga\">");
@@ -2853,6 +3923,65 @@ fn render_clan_leave_modal(input: &Value) -> String {
         if leader { "Disolver" } else { "Salir" }
     )
 }
+
+
+
+/// Ordena los miembros del clan por EXP semanal y asigna puestos estables.
+pub fn clan_member_ranking(input: &Value) -> Value {
+    let mut members = input
+        .get("members")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    members.sort_by(|left, right| {
+        field_number(right, "xp")
+            .partial_cmp(&field_number(left, "xp"))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let ranked = members
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut member)| {
+            if let Some(object) = member.as_object_mut() {
+                object.insert("rank".to_owned(), json!(index + 1));
+            }
+            member
+        })
+        .collect::<Vec<_>>();
+    json!(ranked)
+}
+
+#[cfg(test)]
+mod clan_member_ranking_tests {
+    use super::clan_member_ranking;
+    use serde_json::json;
+
+    #[test]
+    fn ranks_weekly_xp_descending_and_preserves_input_order_for_ties() {
+        let ranked = clan_member_ranking(&json!({
+            "members":[
+                {"id":"first","xp":10},
+                {"id":"top-a","xp":30},
+                {"id":"top-b","xp":30},
+                {"id":"zero","xp":0}
+            ]
+        }));
+        assert_eq!(ranked[0]["id"], "top-a");
+        assert_eq!(ranked[0]["rank"], 1);
+        assert_eq!(ranked[1]["id"], "top-b");
+        assert_eq!(ranked[1]["rank"], 2);
+        assert_eq!(ranked[2]["id"], "first");
+        assert_eq!(ranked[2]["rank"], 3);
+        assert_eq!(ranked[3]["id"], "zero");
+        assert_eq!(ranked[3]["rank"], 4);
+    }
+
+    #[test]
+    fn handles_empty_member_lists() {
+        assert_eq!(clan_member_ranking(&json!({"members":[]})), json!([]));
+    }
+}
+
 
 pub fn render_clans(input: &Value) -> Value {
     let mut html = String::from("<h1 class=\"ph\">Clanes</h1>");
@@ -3814,6 +4943,237 @@ pub fn render_boot_error(input: &Value) -> Value {
     )
 }
 
+
+
+fn calendar_is_leap_year(year: i32) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn calendar_days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if calendar_is_leap_year(year) => 29,
+        2 => 28,
+        _ => 30,
+    }
+}
+
+fn calendar_shift_date(mut year: i32, mut month: u32, mut day: u32, offset: i32) -> (i32, u32, u32) {
+    if offset < 0 {
+        for _ in 0..(-offset) {
+            if day > 1 {
+                day -= 1;
+            } else {
+                if month == 1 {
+                    year -= 1;
+                    month = 12;
+                } else {
+                    month -= 1;
+                }
+                day = calendar_days_in_month(year, month);
+            }
+        }
+    } else {
+        for _ in 0..offset {
+            if day < calendar_days_in_month(year, month) {
+                day += 1;
+            } else if month == 12 {
+                year += 1;
+                month = 1;
+                day = 1;
+            } else {
+                month += 1;
+                day = 1;
+            }
+        }
+    }
+    (year, month, day)
+}
+
+fn calendar_date_key(year: i32, month: u32, day: u32, weekday: usize) -> String {
+    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ];
+    format!(
+        "{} {} {} {}",
+        WEEKDAYS[weekday % 7],
+        MONTHS[(month.saturating_sub(1) as usize).min(11)],
+        day,
+        year
+    )
+}
+
+/// Construye la semana local de lunes a domingo. El host entrega año/mes/día
+/// locales; Rust desplaza las fechas y consulta el calendario histórico de actividad.
+pub fn week_activity_days(input: &Value) -> Value {
+    let year = field_number(input, "year") as i32;
+    let month = (field_number(input, "month") as u32).clamp(1, 12);
+    let day = field_number(input, "day").max(1.0) as u32;
+    let weekday = (field_number(input, "weekday") as usize).min(6);
+    let activity = input.get("activity").unwrap_or(&Value::Null);
+    let labels = input.get("labels").and_then(Value::as_array);
+    let (monday_year, monday_month, monday_day) =
+        calendar_shift_date(year, month, day, -(weekday as i32));
+
+    let days = (0usize..7)
+        .map(|index| {
+            let (date_year, date_month, date_day) = calendar_shift_date(
+                monday_year,
+                monday_month,
+                monday_day,
+                index as i32,
+            );
+            let key = calendar_date_key(date_year, date_month, date_day, index);
+            let label = labels
+                .and_then(|items| items.get(index))
+                .map(js_string)
+                .unwrap_or_else(|| ["L", "Ma", "Mi", "J", "V", "S", "D"][index].to_owned());
+            json!({
+                "d":label,
+                "on":activity.get(&key).is_some_and(truthy),
+                "now":index == weekday,
+                "past":index < weekday,
+                "date":key
+            })
+        })
+        .collect::<Vec<_>>();
+    json!(days)
+}
+
+/// Devuelve el texto y etiqueta de acierto del resumen de una lección.
+pub fn lesson_summary_copy(input: &Value) -> Value {
+    let accuracy = field_number(input, "accuracy");
+    let perfect = accuracy >= 100.0;
+    let accuracy_label = if accuracy >= 100.0 {
+        "INCREÍBLE"
+    } else if accuracy >= 85.0 {
+        "EXCELENTE"
+    } else if accuracy >= 60.0 {
+        "MUY BIEN"
+    } else {
+        "SIGUE ASÍ"
+    };
+    let practice = input.get("practice").is_some_and(truthy);
+    let title = if practice {
+        "¡Práctica completada!"
+    } else if perfect {
+        "¡Lección perfecta!"
+    } else {
+        "¡Lección completada!"
+    };
+    let message = if perfect {
+        "No tuviste ningún error en esta lección"
+    } else if accuracy >= 80.0 {
+        "Casi perfecto, ¡sigue así!"
+    } else {
+        "Cada práctica cuenta. ¡Vas mejorando!"
+    };
+    json!({
+        "perfect":perfect,
+        "accuracyLabel":accuracy_label,
+        "title":title,
+        "message":message
+    })
+}
+
+/// Selecciona en orden las pantallas de cierre. El JS solo enlaza cada clave
+/// con su renderizador y conserva la orquestación visual del navegador.
+pub fn lesson_summary_steps(input: &Value) -> Value {
+    let mut steps = vec!["result"];
+    let score = input.get("score").filter(|value| truthy(value));
+    if score.is_some_and(|value| {
+        number(value.get("to")) > number(value.get("from"))
+    }) {
+        steps.push("score");
+    }
+    if field_number(input, "streak") > field_number(input, "streak0") {
+        steps.push("streak");
+    }
+    if input.get("quests").is_some_and(truthy) {
+        steps.push("quests");
+    }
+    json!(steps)
+}
+
+#[cfg(test)]
+mod weekly_calendar_and_summary_tests {
+    use super::{lesson_summary_copy, lesson_summary_steps, week_activity_days};
+    use serde_json::json;
+
+    #[test]
+    fn builds_local_week_across_month_and_year_boundaries() {
+        // 1 de enero de 2027 fue viernes: lunes de esa semana es 28-12-2026.
+        let result = week_activity_days(&json!({
+            "year":2027,"month":1,"day":1,"weekday":4,
+            "labels":["L","Ma","Mi","J","V","S","D"],
+            "activity":{
+                "Mon Dec 28 2026":true,
+                "Fri Jan 1 2027":true,
+                "Sun Jan 3 2027":false
+            }
+        }));
+        assert_eq!(result[0]["date"], "Mon Dec 28 2026");
+        assert_eq!(result[0]["on"], true);
+        assert_eq!(result[0]["past"], true);
+        assert_eq!(result[4]["date"], "Fri Jan 1 2027");
+        assert_eq!(result[4]["on"], true);
+        assert_eq!(result[4]["now"], true);
+        assert_eq!(result[4]["past"], false);
+        assert_eq!(result[6]["date"], "Sun Jan 3 2027");
+        assert_eq!(result[6]["now"], false);
+    }
+
+    #[test]
+    fn handles_leap_day_when_building_a_week() {
+        let result = week_activity_days(&json!({
+            "year":2024,"month":2,"day":29,"weekday":3,
+            "labels":["L","Ma","Mi","J","V","S","D"],
+            "activity":{"Thu Feb 29 2024":true}
+        }));
+        assert_eq!(result[3]["date"], "Thu Feb 29 2024");
+        assert_eq!(result[3]["on"], true);
+        assert_eq!(result[4]["date"], "Fri Mar 1 2024");
+    }
+
+    #[test]
+    fn selects_summary_copy_using_the_legacy_accuracy_thresholds() {
+        let perfect = lesson_summary_copy(&json!({"accuracy":100,"practice":false}));
+        assert_eq!(perfect["title"], "¡Lección perfecta!");
+        assert_eq!(perfect["message"], "No tuviste ningún error en esta lección");
+        assert_eq!(perfect["accuracyLabel"], "INCREÍBLE");
+
+        let practice = lesson_summary_copy(&json!({"accuracy":95,"practice":true}));
+        assert_eq!(practice["title"], "¡Práctica completada!");
+        assert_eq!(practice["message"], "Casi perfecto, ¡sigue así!");
+        assert_eq!(practice["accuracyLabel"], "EXCELENTE");
+
+        let low = lesson_summary_copy(&json!({"accuracy":60,"practice":false}));
+        assert_eq!(low["accuracyLabel"], "MUY BIEN");
+        assert_eq!(low["message"], "Cada práctica cuenta. ¡Vas mejorando!");
+    }
+
+    #[test]
+    fn selects_summary_screens_in_the_original_order() {
+        let screens = lesson_summary_steps(&json!({
+            "score":{"from":2,"to":3},
+            "streak":5,"streak0":4,
+            "quests":[]
+        }));
+        assert_eq!(screens, json!(["result","score","streak","quests"]));
+
+        let minimal = lesson_summary_steps(&json!({
+            "score":{"from":4,"to":4},
+            "streak":2,"streak0":2,
+            "quests":null
+        }));
+        assert_eq!(minimal, json!(["result"]));
+    }
+}
+
+
 pub fn render_lesson_summary(input: &Value) -> Value {
     let html = match field_text(input, "kind").as_str() {
         "result" => {
@@ -3996,6 +5356,1346 @@ pub fn render_slide_graph(input: &Value) -> Value {
     ))
 }
 
+
+fn chart_number(value: f64) -> String {
+    if value == 0.0 {
+        "0".to_owned()
+    } else {
+        value.to_string()
+    }
+}
+
+fn nice_chart_step(value: f64) -> f64 {
+    let exponent = value.log10().floor();
+    let magnitude = 10.0_f64.powf(exponent);
+    let fraction = value / magnitude;
+    let normalized = if fraction <= 1.0 {
+        1.0
+    } else if fraction <= 2.0 {
+        2.0
+    } else if fraction <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    normalized * magnitude
+}
+
+pub fn render_xp_chart(input: &Value) -> Value {
+    let labels = input
+        .get("labels")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let series = input
+        .get("series")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let peak = series.iter().fold(0.0_f64, |peak, item| {
+        item.get("vals")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .fold(peak, |current, value| js_max(current, number(Some(value))))
+            })
+            .unwrap_or(peak)
+    });
+    let step = nice_chart_step(js_max(peak, 4.0) / 4.0);
+    let max = step * 4.0;
+    let height = input
+        .get("h")
+        .map(|value| number(Some(value)))
+        .unwrap_or(250.0);
+    let x = |index: usize| {
+        46.0 + if labels.len() < 2 {
+            540.0 / 2.0
+        } else {
+            index as f64 * 540.0 / (labels.len() - 1) as f64
+        }
+    };
+    let y = |value: f64| 14.0 + (height - 14.0 - 30.0) * (1.0 - value / max);
+
+    let mut grid = String::new();
+    for tick in 0..=4 {
+        let value = tick as f64 * step;
+        let position = y(value);
+        grid.push_str(&format!(
+            "<line x1=\"46\" x2=\"586\" y1=\"{}\" y2=\"{}\" style=\"stroke:var(--line)\" stroke-width=\"2\"/><text x=\"38\" y=\"{}\" text-anchor=\"end\" style=\"fill:var(--mu)\" font-size=\"12\">{}</text>",
+            chart_number(position),
+            chart_number(position),
+            chart_number(position + 4.0),
+            chart_number(value)
+        ));
+    }
+
+    let mut labels_svg = String::new();
+    for (index, label) in labels.iter().enumerate() {
+        labels_svg.push_str(&format!(
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" style=\"fill:var(--tx)\" font-size=\"12\">{}</text>",
+            chart_number(x(index)),
+            chart_number(height - 8.0),
+            escape_html(&js_string(label))
+        ));
+    }
+
+    let mut lines = String::new();
+    let mut aria_series = Vec::new();
+    for item in &series {
+        let name = item
+            .get("name")
+            .map(js_string)
+            .unwrap_or_else(|| "undefined".to_owned());
+        let safe_name = escape_html(&name);
+        let color = item
+            .get("color")
+            .map(js_string)
+            .unwrap_or_else(|| "undefined".to_owned());
+        let safe_color = escape_html(&color);
+        let values = item
+            .get("vals")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let total = values
+            .iter()
+            .fold(0.0, |sum, value| sum + number(Some(value)));
+        aria_series.push(format!("{} {} EXP", name, chart_number(total)));
+
+        let points = values
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                format!(
+                    "{},{}",
+                    chart_number(x(index)),
+                    chart_number(y(number(Some(value))))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        lines.push_str(&format!(
+            "<polyline fill=\"none\" style=\"stroke:{}\" stroke-width=\"2.5\" stroke-linejoin=\"round\" points=\"{}\"/>",
+            safe_color, points
+        ));
+        for (index, value) in values.iter().enumerate() {
+            lines.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"4.5\" style=\"fill:{}\"><title>{}: {} EXP</title></circle>",
+                chart_number(x(index)),
+                chart_number(y(number(Some(value)))),
+                safe_color,
+                safe_name,
+                chart_number(number(Some(value)))
+            ));
+        }
+    }
+
+    json!(format!(
+        "<svg class=\"chart\" viewBox=\"0 0 600 {}\" role=\"img\" aria-label=\"Gráfica de EXP: {}\">{}{}{}</svg>",
+        chart_number(height),
+        escape_html(&aria_series.join(", ")),
+        grid,
+        labels_svg,
+        lines
+    ))
+}
+
+
+pub fn render_xp_panel(input: &Value) -> Value {
+    let periods = input.get("periods").unwrap_or(&Value::Null);
+    let period_value = |key: &str| {
+        periods
+            .get(key)
+            .map(js_string)
+            .unwrap_or_else(|| "0".to_owned())
+    };
+    let mut cards = String::new();
+    for (key, label) in [
+        ("day", "EXP hoy"),
+        ("month", "EXP este mes"),
+        ("year", "EXP este año"),
+    ] {
+        let selected = input.get("gran").and_then(Value::as_str) == Some(key);
+        cards.push_str(&format!(
+            "<div class=\"xc{}\"><b>{}</b><small>{}</small></div>",
+            if selected { " on" } else { "" },
+            escape_html(&period_value(key)),
+            label
+        ));
+    }
+
+    let mut tabs = String::new();
+    for (key, label) in [("day", "DÍA"), ("month", "MES"), ("year", "AÑO")] {
+        let selected = input.get("gran").and_then(Value::as_str) == Some(key);
+        tabs.push_str(&format!(
+            "<button role=\"tab\" aria-selected=\"{}\" class=\"{}\" data-gran=\"{}\">{}</button>",
+            if selected { "true" } else { "false" },
+            if selected { "sel" } else { "" },
+            key,
+            label
+        ));
+    }
+
+    let mut legend = String::new();
+    if let Some(series) = input.get("series").and_then(Value::as_array) {
+        for item in series {
+            let name = item
+                .get("name")
+                .map(js_string)
+                .unwrap_or_else(|| "undefined".to_owned());
+            let color = item
+                .get("color")
+                .map(js_string)
+                .unwrap_or_else(|| "undefined".to_owned());
+            let total = item
+                .get("formattedTotal")
+                .map(js_string)
+                .unwrap_or_else(|| "0".to_owned());
+            let is_user = color == "var(--tx)";
+            legend.push_str(&format!(
+                "<div class=\"lg\"><span><i class=\"ld\" style=\"background:{}\"></i>{}</span><b{}>{} EXP</b></div>",
+                escape_html(&color),
+                escape_html(&name),
+                if is_user { " class=\"mu\"" } else { "" },
+                escape_html(&total)
+            ));
+        }
+    }
+
+    let range = input
+        .get("range")
+        .map(js_string)
+        .unwrap_or_default();
+    let chart = render_xp_chart(input)
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    json!(format!(
+        "<div class=\"xcs\">{}</div>\n<div class=\"seg\" role=\"tablist\" aria-label=\"Periodo de EXP\">{}</div>\n<div class=\"xbox\"><small class=\"mu\">{}</small>{}{}</div>",
+        cards,
+        tabs,
+        escape_html(&range),
+        legend,
+        chart
+    ))
+}
+
+
+
+
+fn js_to_i32(value: f64) -> i32 {
+    if !value.is_finite() || value == 0.0 {
+        return 0;
+    }
+    let modulo = value.trunc().rem_euclid(4_294_967_296.0);
+    if modulo >= 2_147_483_648.0 {
+        (modulo - 4_294_967_296.0) as i32
+    } else {
+        modulo as i32
+    }
+}
+
+fn pixel_rect_command(x:f64,y:f64,width:f64,height:f64,color:Value) -> Value {
+    json!({
+        "x":js_to_i32(x),
+        "y":js_to_i32(y),
+        "w":width,
+        "h":height,
+        "color":color
+    })
+}
+
+pub fn pixel_draw(input: &Value) -> Value {
+    match input.get("action").and_then(Value::as_str).unwrap_or_default() {
+        "random" => {
+            let index=number(input.get("i"));
+            let sample=(index*127.1+311.7).sin()*43758.5453;
+            json!(sample-sample.floor())
+        }
+        "rect" => {
+            let color=input.get("color").cloned().unwrap_or(Value::Null);
+            json!([pixel_rect_command(
+                number(input.get("x")),
+                number(input.get("y")),
+                number(input.get("w")),
+                number(input.get("h")),
+                color
+            )])
+        }
+        "disc" => {
+            let color=input.get("color").cloned().unwrap_or(Value::Null);
+            let center_x=number(input.get("cx"));
+            let center_y=number(input.get("cy"));
+            let radius=number(input.get("r"));
+            let mut commands=Vec::new();
+            let mut row=-radius;
+            while row<=radius {
+                let half_width=js_round((radius*radius-row*row).sqrt());
+                commands.push(pixel_rect_command(
+                    center_x-half_width,
+                    center_y+row,
+                    half_width*2.0+1.0,
+                    1.0,
+                    color.clone()
+                ));
+                row+=1.0;
+            }
+            Value::Array(commands)
+        }
+        "bands" => {
+            let width=number(input.get("width"));
+            let height=number(input.get("height"));
+            let colors=input.get("colors").and_then(Value::as_array).cloned().unwrap_or_default();
+            if colors.is_empty() { return json!([]); }
+            let band_height=(height/colors.len() as f64).ceil();
+            Value::Array(colors.iter().enumerate().map(|(index,color)|{
+                pixel_rect_command(0.0,index as f64*band_height,width,band_height+1.0,color.clone())
+            }).collect())
+        }
+        "sprite" => {
+            let rows=input.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+            let palette=input.get("palette").unwrap_or(&Value::Null);
+            let x=number(input.get("x"));
+            let y=number(input.get("y"));
+            let mut commands=Vec::new();
+            for (row_index,row) in rows.iter().enumerate() {
+                let Some(row)=row.as_str() else {continue};
+                for (column_index,symbol) in row.chars().enumerate() {
+                    if symbol=='.' {continue;}
+                    let color=palette.get(symbol.to_string()).cloned().unwrap_or(Value::Null);
+                    commands.push(pixel_rect_command(
+                        x+column_index as f64,
+                        y+row_index as f64,
+                        1.0,
+                        1.0,
+                        color
+                    ));
+                }
+            }
+            Value::Array(commands)
+        }
+        _ => Value::Null,
+    }
+}
+
+
+pub fn intro_geometry_plot(input: &Value) -> Value {
+    let id=input.get("id").and_then(Value::as_str).unwrap_or_default();
+    let mode=input.get("mode").and_then(Value::as_str).unwrap_or("known");
+    let index=input.get("index").and_then(Value::as_u64).unwrap_or(0) as f64;
+    let time=input.get("t").map(|value|number(Some(value))).unwrap_or(0.0);
+    let steps=js_min(1.0,time*0.4+0.1)*200.0;
+    let mut points=Vec::new();
+    let mut i=0_u32;
+    while (i as f64)<=steps && i<=200 {
+        let a=(i as f64)/200.0*2.0*std::f64::consts::PI;
+        let (x,y)=match mode {
+            "program" => {
+                let row=(((a*(index+2.0)).floor() as i64).rem_euclid(3)-1) as f64;
+                (a*20.0-62.0,row*18.0)
+            }
+            "linear" => (a*20.0-62.0,(a-3.14)*(index*7.0-7.0)),
+            _ => match id {
+                "ga-intro" => (30.0*a.cos(),30.0*a.sin()),
+                "ga-polar" => {
+                    let r=34.0*(3.0*a).cos();
+                    (r*a.cos(),r*a.sin())
+                }
+                "ga-vectores" => if a<3.14 {
+                    (a*16.0,a*8.0)
+                } else {
+                    (50.0-(a-3.14)*16.0,25.0+(a-3.14)*3.0)
+                },
+                "ga-rectas" => (a*20.0-60.0,a*10.0-30.0),
+                "ga-curvas" => (20.0*(a*4.0).cos(),a*11.0-35.0+8.0*(a*4.0).sin()),
+                "ga-superficies" => (a*18.0-56.0,(a-3.14).powi(2)*7.0-25.0),
+                "fi-cine" => (a*20.0-62.0,30.0-a.powi(2)*1.6),
+                "fi-newton" => (a*20.0-62.0,30.0-a*11.0),
+                "fi-energia" => (a*20.0-62.0,(a-3.14).powi(2)*6.0-28.0),
+                "fi-momento" => (a*20.0-62.0,if a<3.14 {18.0} else {-18.0}),
+                "fi-rotacion" => (32.0*a.cos(),32.0*a.sin()),
+                "fi-oscila" => (a*20.0-62.0,24.0*(a*3.0).sin()),
+                _ => (f64::NAN,f64::NAN)
+            }
+        };
+        points.push(json!({"x":80.0+x,"y":45.0-y}));
+        i+=1;
+    }
+    Value::Array(points)
+}
+
+pub fn intro_draw(input: &Value) -> Value {
+    let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
+    match action {
+        "sky" => {
+            let start = input.get("a").and_then(Value::as_array);
+            let end = input.get("b").and_then(Value::as_array);
+            let Some(start) = start else { return json!([]); };
+            let Some(end) = end else { return json!([]); };
+            (0..90)
+                .map(|y| {
+                    let amount = y as f64 / 90.0;
+                    let channel = |index: usize| -> i64 {
+                        let from = start.get(index).map(|v| number(Some(v))).unwrap_or(0.0);
+                        let to = end.get(index).map(|v| number(Some(v))).unwrap_or(0.0);
+                        (from + (to - from) * amount) as i64
+                    };
+                    json!(format!("rgb({},{},{})",channel(0),channel(1),channel(2)))
+                })
+                .collect::<Vec<_>>()
+                .into()
+        }
+        "land" => {
+            let y0 = input.get("y0").map(|value| number(Some(value)) as i32).unwrap_or(0);
+            let start = y0 >> 2;
+            let end = (90_i32 >> 2) + 3;
+            let default_palette = json!([[134,166,76],[124,156,68]]);
+            let palette = input.get("p").filter(|value| value.is_array()).unwrap_or(&default_palette);
+            let mut tiles = Vec::new();
+            for d in start..end {
+                for k in -11_i32..=11_i32 {
+                    if ((k + d) & 1) != 0 {
+                        continue;
+                    }
+                    let index = (((d + k) >> 1) & 1) as usize;
+                    let color = palette.get(index).cloned().unwrap_or_else(|| json!([0,0,0]));
+                    tiles.push(json!({
+                        "x":80 + k * 8,
+                        "y":d * 4 + 3,
+                        "width":8,
+                        "height":3,
+                        "color":color
+                    }));
+                }
+            }
+            Value::Array(tiles)
+        }
+        _ => Value::Null,
+    }
+}
+
+fn badge_palette_color(palette: &Value, key: &str) -> String {
+    palette
+        .get(key)
+        .map(js_string)
+        .map(|value| escape_html(&value))
+        .unwrap_or_default()
+}
+
+fn badge_sword(palette: &Value) -> String {
+    let a = badge_palette_color(palette, "a");
+    let c = badge_palette_color(palette, "c");
+    let e = badge_palette_color(palette, "e");
+    format!(
+        "<path d=\"M50 30L56 38V64H44V38Z\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"1.5\"/><rect x=\"38\" y=\"64\" width=\"24\" height=\"5\" rx=\"2\" fill=\"{e}\"/><rect x=\"47\" y=\"69\" width=\"6\" height=\"12\" fill=\"{c}\"/>"
+    )
+}
+
+fn badge_wing(k: i32, palette: &Value) -> String {
+    let left = 4 - k * 4;
+    let control = -6 - k * 4;
+    let end = -4 - k * 3;
+    let lower = -2 - k * 2;
+    let fill = badge_palette_color(palette, "b");
+    let stroke = badge_palette_color(palette, "c");
+    format!(
+        "<path d=\"M14 24C{left} {upper} {control} 32 {end} {right}C{lower} {bottom} 6 74 14 {tip}Z\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"3\" stroke-linejoin=\"round\"/>",
+        upper = 18 - k * 4,
+        right = 50 + k * 4,
+        bottom = 64 + k * 4,
+        tip = 76 + k * 4
+    )
+}
+
+fn badge_emblem(emblem: &str, palette: &Value) -> Option<String> {
+    let a = badge_palette_color(palette, "a");
+    let b = badge_palette_color(palette, "b");
+    let c = badge_palette_color(palette, "c");
+    let d = badge_palette_color(palette, "d");
+    let e = badge_palette_color(palette, "e");
+    let svg = match emblem {
+        "sheet" => format!(
+            "<rect x=\"34\" y=\"36\" width=\"32\" height=\"42\" rx=\"2\" fill=\"{a}\"/><path d=\"M56 36h10v10z\" fill=\"{c}\"/><path d=\"M40 52h20M40 58h20M40 64h14\" stroke=\"{c}\" stroke-width=\"2\"/>"
+        ),
+        "brick" => format!(
+            "<rect x=\"32\" y=\"52\" width=\"36\" height=\"24\" rx=\"3\" fill=\"{a}\"/><rect x=\"32\" y=\"52\" width=\"36\" height=\"6\" rx=\"3\" fill=\"{e}\"/><circle cx=\"41\" cy=\"48\" r=\"4\" fill=\"{a}\"/><circle cx=\"59\" cy=\"48\" r=\"4\" fill=\"{a}\"/><circle cx=\"41\" cy=\"48\" r=\"2\" fill=\"{e}\"/><circle cx=\"59\" cy=\"48\" r=\"2\" fill=\"{e}\"/>"
+        ),
+        "planks" => format!(
+            "<rect x=\"30\" y=\"40\" width=\"40\" height=\"10\" fill=\"{a}\"/><rect x=\"30\" y=\"52\" width=\"40\" height=\"10\" fill=\"{b}\"/><rect x=\"30\" y=\"64\" width=\"40\" height=\"10\" fill=\"{a}\"/><path d=\"M30 51h40M30 63h40\" stroke=\"{c}\" stroke-width=\"2\"/><circle cx=\"35\" cy=\"45\" r=\"1.5\" fill=\"{c}\"/><circle cx=\"65\" cy=\"69\" r=\"1.5\" fill=\"{c}\"/>"
+        ),
+        "stitch" => format!(
+            "<rect x=\"32\" y=\"40\" width=\"36\" height=\"36\" rx=\"8\" fill=\"{a}\"/><rect x=\"37\" y=\"45\" width=\"26\" height=\"26\" rx=\"5\" fill=\"none\" stroke=\"{e}\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>"
+        ),
+        "gemhex" => format!(
+            "<polygon points=\"50,36 68,46 68,66 50,78 32,66 32,46\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><polygon points=\"50,36 68,46 50,58 32,46\" fill=\"{e}\" opacity=\".7\"/><path d=\"M50 58V78\" stroke=\"{c}\" stroke-width=\"1.5\"/>"
+        ),
+        "gemdia" => format!(
+            "<polygon points=\"32,48 40,38 60,38 68,48 50,80\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><path d=\"M32 48H68M40 38L46 48L50 38L54 48L60 38M46 48L50 80L54 48\" stroke=\"{c}\" stroke-width=\"1.5\" fill=\"none\"/>"
+        ),
+        "gememe" => format!(
+            "<polygon points=\"40,36 60,36 70,46 70,70 60,80 40,80 30,70 30,46\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><polygon points=\"42,44 58,44 62,50 62,66 58,72 42,72 38,66 38,50\" fill=\"{b}\"/>"
+        ),
+        "coin" => format!(
+            "<circle cx=\"50\" cy=\"58\" r=\"20\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"3\"/><circle cx=\"50\" cy=\"58\" r=\"13\" fill=\"none\" stroke=\"{e}\" stroke-width=\"2\"/><path d=\"M45 58h10M50 53v10\" stroke=\"{c}\" stroke-width=\"2.5\"/>"
+        ),
+        "sword" => badge_sword(palette),
+        "swords" => format!(
+            "<g transform=\"rotate(-38 50 58)\">{}</g><g transform=\"rotate(38 50 58)\">{}</g>",
+            badge_sword(palette),
+            badge_sword(palette)
+        ),
+        "star" => format!(
+            "<polygon points=\"50,32 57,50 76,50 61,61 67,79 50,68 33,79 39,61 24,50 43,50\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/>"
+        ),
+        "helm" => format!(
+            "<path d=\"M30 66C30 46 40 36 50 36S70 46 70 66V74H30Z\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"2\"/><rect x=\"36\" y=\"54\" width=\"28\" height=\"6\" fill=\"{d}\"/><path d=\"M30 50L22 40M70 50L78 40\" stroke=\"{e}\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M50 36V54\" stroke=\"{c}\" stroke-width=\"3\"/>"
+        ),
+        "skull" => format!(
+            "<path d=\"M32 58C32 44 40 36 50 36S68 44 68 58C68 64 64 66 64 70V76H36V70C36 66 32 64 32 58Z\" fill=\"{a}\"/><circle cx=\"43\" cy=\"56\" r=\"5\" fill=\"{d}\"/><circle cx=\"57\" cy=\"56\" r=\"5\" fill=\"{d}\"/><circle cx=\"43\" cy=\"56\" r=\"2.5\" fill=\"{e}\"/><circle cx=\"57\" cy=\"56\" r=\"2.5\" fill=\"{e}\"/><path d=\"M42 70V76M50 70V76M58 70V76\" stroke=\"{d}\" stroke-width=\"2\"/>"
+        ),
+        "crown" => format!(
+            "<path d=\"M28 74L32 44L43 58L50 38L57 58L68 44L72 74Z\" fill=\"{a}\" stroke=\"{c}\" stroke-width=\"2\" stroke-linejoin=\"round\"/><rect x=\"28\" y=\"74\" width=\"44\" height=\"7\" fill=\"{e}\"/><circle cx=\"50\" cy=\"38\" r=\"3\" fill=\"{e}\"/>"
+        ),
+        "sun" => {
+            let mut rays = String::new();
+            for k in 0..8 {
+                let angle = k as f64 * std::f64::consts::PI / 4.0;
+                let x1 = (50.0 + angle.cos() * 17.0) as i32;
+                let y1 = (58.0 + angle.sin() * 17.0) as i32;
+                let x2 = (50.0 + angle.cos() * 27.0) as i32;
+                let y2 = (58.0 + angle.sin() * 27.0) as i32;
+                rays.push_str(&format!("<path d=\"M{x1} {y1}L{x2} {y2}\"/>"));
+            }
+            format!(
+                "<circle cx=\"50\" cy=\"58\" r=\"12\" fill=\"{a}\" stroke=\"{e}\" stroke-width=\"2\"/><g stroke=\"{e}\" stroke-width=\"3\" stroke-linecap=\"round\">{rays}</g>"
+            )
+        }
+        "atom" => format!(
+            "<g fill=\"none\" stroke=\"{a}\" stroke-width=\"2.5\"><ellipse cx=\"50\" cy=\"58\" rx=\"24\" ry=\"9\"/><ellipse cx=\"50\" cy=\"58\" rx=\"24\" ry=\"9\" transform=\"rotate(60 50 58)\"/><ellipse cx=\"50\" cy=\"58\" rx=\"24\" ry=\"9\" transform=\"rotate(120 50 58)\"/></g><circle cx=\"50\" cy=\"58\" r=\"6\" fill=\"{e}\"/>"
+        ),
+        _ => return None,
+    };
+    Some(svg)
+}
+
+pub fn render_league_badge(input: &Value) -> Value {
+    let league = input.get("league").unwrap_or(&Value::Null);
+    let palette = league.get("pal").unwrap_or(&Value::Null);
+    let emblem = league.get("emblem").and_then(Value::as_str).unwrap_or_default();
+    let Some(emblem_svg) = badge_emblem(emblem, palette) else {
+        return json!({"error":"Emblema de liga no válido."});
+    };
+    let index = number(input.get("index")).max(0.0) as i32;
+    let league_number = index + 1;
+    let wing_count = if league_number >= 14 { 3 } else if league_number >= 9 { 2 } else if league_number >= 5 { 1 } else { 0 };
+    let mut wings = String::new();
+    for k in 0..wing_count {
+        wings.push_str(&badge_wing(wing_count - k, palette));
+    }
+    let mirrored_wings = if wings.is_empty() {
+        String::new()
+    } else {
+        format!("<g>{wings}</g><g transform=\"translate(100 0) scale(-1 1)\">{wings}</g>")
+    };
+    let id = input.get("id").map(js_string).unwrap_or_else(|| "bd0".to_owned());
+    let id = escape_html(&id);
+    let name = league.get("name").map(js_string).unwrap_or_default();
+    let name = escape_html(&name);
+    let a = badge_palette_color(palette, "a");
+    let b = badge_palette_color(palette, "b");
+    let c = badge_palette_color(palette, "c");
+    let d = badge_palette_color(palette, "d");
+    let e = badge_palette_color(palette, "e");
+    let size = input.get("size").map(|value| number(Some(value))).unwrap_or(100.0);
+    let height = (size * 118.0 / 128.0) as i64;
+    let aura = if league_number >= 14 {
+        format!("<circle cx=\"50\" cy=\"56\" r=\"62\" fill=\"url(#{id}g)\"/>")
+    } else {
+        String::new()
+    };
+    let aura_gradient = if league_number >= 14 {
+        format!("<radialGradient id=\"{id}g\"><stop offset=\"0\" stop-color=\"{e}\" stop-opacity=\".85\"/><stop offset=\"1\" stop-color=\"{e}\" stop-opacity=\"0\"/></radialGradient>")
+    } else {
+        String::new()
+    };
+    json!(format!(
+        "<svg viewBox=\"-14 -4 128 118\" width=\"{}\" height=\"{}\" role=\"img\" aria-label=\"Liga {}\"><defs><linearGradient id=\"{id}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{a}\"/><stop offset=\"1\" stop-color=\"{b}\"/></linearGradient>{aura_gradient}</defs>{aura}{mirrored_wings}<path d=\"M50 6L88 18V56C88 80 70 98 50 106C30 98 12 80 12 56V18Z\" fill=\"url(#{id})\" stroke=\"{c}\" stroke-width=\"4\" stroke-linejoin=\"round\"/><path d=\"M50 14L80 24V56C80 75 66 90 50 98C34 90 20 75 20 56V24Z\" fill=\"{d}\"/>{emblem_svg}</svg>",
+        chart_number(size),
+        height,
+        name
+    ))
+}
+
+fn face_eyes(difficulty: i64) -> &'static str {
+    match difficulty {
+        0 | 1 => "<circle cx=\"22\" cy=\"28\" r=\"5\" fill=\"#fff\"/><circle cx=\"42\" cy=\"28\" r=\"5\" fill=\"#fff\"/><circle cx=\"23\" cy=\"29\" r=\"2.6\" fill=\"#10222b\"/><circle cx=\"43\" cy=\"29\" r=\"2.6\" fill=\"#10222b\"/>",
+        2 => "<path d=\"M15 25L29 29M49 25L35 29\" stroke=\"#10222b\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"23\" cy=\"32\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"41\" cy=\"32\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"24\" cy=\"33\" r=\"2.2\" fill=\"#10222b\"/><circle cx=\"40\" cy=\"33\" r=\"2.2\" fill=\"#10222b\"/>",
+        3 => "<path d=\"M14 22L29 30M50 22L35 30\" stroke=\"#10222b\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><circle cx=\"23\" cy=\"34\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"41\" cy=\"34\" r=\"4.4\" fill=\"#fff\"/><circle cx=\"24\" cy=\"35\" r=\"2.4\" fill=\"#10222b\"/><circle cx=\"40\" cy=\"35\" r=\"2.4\" fill=\"#10222b\"/>",
+        4 => "<path d=\"M13 21L30 31M51 21L34 31\" stroke=\"#10222b\" stroke-width=\"4\" stroke-linecap=\"round\"/><circle cx=\"23\" cy=\"35\" r=\"4.6\" fill=\"#fff\"/><circle cx=\"41\" cy=\"35\" r=\"4.6\" fill=\"#fff\"/><circle cx=\"23\" cy=\"35.5\" r=\"2\" fill=\"#d4147a\"/><circle cx=\"41\" cy=\"35.5\" r=\"2\" fill=\"#d4147a\"/>",
+        _ => "<path d=\"M12 20L30 32M52 20L34 32\" stroke=\"#12051f\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><path d=\"M14 36Q23 28 31 36Q23 41 14 36ZM33 36Q41 28 50 36Q41 41 33 36Z\" fill=\"#ffe14d\"/><circle cx=\"23\" cy=\"35.5\" r=\"2.4\" fill=\"#12051f\"/><circle cx=\"41\" cy=\"35.5\" r=\"2.4\" fill=\"#12051f\"/>",
+    }
+}
+
+fn face_mouth(difficulty: i64) -> &'static str {
+    match difficulty {
+        0 => "<path d=\"M20 44Q32 56 44 44\" fill=\"none\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        1 => "<path d=\"M22 46Q32 52 42 46\" fill=\"none\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        2 => "<path d=\"M23 48H41\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        3 => "<path d=\"M22 51Q32 43 42 51\" fill=\"none\" stroke=\"#10222b\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>",
+        4 => "<path d=\"M20 52Q32 40 44 52Z\" fill=\"#10222b\"/><path d=\"M25 48L27 52L29 47.5L32 52L35 47.5L37 52L39 48\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1.6\"/>",
+        _ => "<path d=\"M18 50Q32 38 46 50Q32 58 18 50Z\" fill=\"#12051f\"/><path d=\"M23 46L25.5 52L28 46M36 46L38.5 52L41 46\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/>",
+    }
+}
+
+pub fn render_difficulty_face(input: &Value) -> Value {
+    let difficulty = number(input.get("difficulty")) as i64;
+    let size = input.get("size").map(|value| number(Some(value))).unwrap_or(48.0);
+    if difficulty < 0 {
+        return json!(format!(
+            "<svg viewBox=\"0 0 64 64\" width=\"{}\" height=\"{}\" role=\"img\" aria-label=\"Logro secreto\"><rect x=\"4\" y=\"6\" width=\"56\" height=\"52\" rx=\"16\" fill=\"#2b3a43\" stroke=\"#3b4d57\" stroke-width=\"3\"/><text x=\"32\" y=\"45\" text-anchor=\"middle\" font-size=\"34\" font-weight=\"900\" fill=\"#6f8794\" font-family=\"Nunito,sans-serif\">?</text></svg>",
+            chart_number(size),
+            chart_number(size)
+        ));
+    }
+    if difficulty > 5 {
+        return json!({"error":"Dificultad de logro no válida."});
+    }
+    let color = input.get("color").map(js_string).unwrap_or_default();
+    let color = escape_html(&color);
+    let name = input.get("name").map(js_string).unwrap_or_default();
+    let name = escape_html(&name);
+    let id = input.get("id").map(js_string).unwrap_or_else(|| "fc0".to_owned());
+    let id = escape_html(&id);
+    let locked = input.get("locked").is_some_and(truthy);
+    let horns = if difficulty == 5 {
+        format!("<path d=\"M12 18L6 2L24 12Z M52 18L58 2L40 12Z\" fill=\"#7a2bd6\" stroke=\"#12051f\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>")
+    } else if difficulty == 4 {
+        format!("<path d=\"M14 15L10 6L22 12Z M50 15L54 6L42 12Z\" fill=\"{color}\" stroke=\"#10222b\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>")
+    } else {
+        String::new()
+    };
+    let glow = if difficulty == 5 {
+        format!("<circle cx=\"32\" cy=\"34\" r=\"31\" fill=\"url(#{id}g)\"/>")
+    } else {
+        String::new()
+    };
+    let glow_gradient = if difficulty == 5 {
+        format!("<radialGradient id=\"{id}g\"><stop offset=\".6\" stop-color=\"{color}\" stop-opacity=\".55\"/><stop offset=\"1\" stop-color=\"{color}\" stop-opacity=\"0\"/></radialGradient>")
+    } else {
+        String::new()
+    };
+    json!(format!(
+        "<svg viewBox=\"0 0 64 64\" width=\"{}\" height=\"{}\" role=\"img\" aria-label=\"Dificultad {}\"{}><defs><linearGradient id=\"{id}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"{color}\"/><stop offset=\"1\" stop-color=\"{color}\" stop-opacity=\".62\"/></linearGradient>{glow_gradient}</defs>{glow}{horns}<rect x=\"4\" y=\"8\" width=\"56\" height=\"52\" rx=\"17\" fill=\"url(#{id})\" stroke=\"#10222b\" stroke-width=\"3\"/><path d=\"M13 16Q32 8 51 16\" stroke=\"#fff\" stroke-opacity=\".35\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\"/>{eyes}{mouth}</svg>",
+        chart_number(size),
+        chart_number(size),
+        name,
+        if locked { " style=\"filter:grayscale(1) brightness(.62)\"" } else { "" },
+        eyes = face_eyes(difficulty),
+        mouth = face_mouth(difficulty)
+    ))
+}
+
+
+fn format_es_mx_number(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".to_owned();
+    }
+    if value == f64::INFINITY {
+        return "∞".to_owned();
+    }
+    if value == f64::NEG_INFINITY {
+        return "-∞".to_owned();
+    }
+    let rounded = value.floor();
+    let negative = rounded < 0.0;
+    let digits = format!("{:.0}", rounded.abs());
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, character) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(character);
+    }
+    if negative {
+        format!("-{grouped}")
+    } else {
+        grouped
+    }
+}
+
+fn social_hue(name: &str) -> u32 {
+    let sum = name.chars().fold(0_u64, |total, character| {
+        let mut utf16 = [0_u16; 2];
+        let first_code_unit = character.encode_utf16(&mut utf16)[0];
+        total + u64::from(first_code_unit) * 17
+    });
+    (sum % 360) as u32
+}
+
+pub fn social_ui(input: &Value) -> Value {
+    let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
+    match action {
+        "escape" => {
+            let value = input.get("value").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            json!(escape_html(&value))
+        }
+        "format" => json!(format_es_mx_number(number(input.get("value")))),
+        "hue" => {
+            let name = input.get("name").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            json!(social_hue(&name))
+        }
+        "avatar" => {
+            let name = input.get("name").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let hue = social_hue(&name);
+            let initial = name.chars().next().map(|value| value.to_string()).unwrap_or_else(|| "?".to_owned());
+            json!(format!(
+                "<span class=\"av\" style=\"background:hsl({hue} 55% 45%)\">{}</span>",
+                escape_html(&initial)
+            ))
+        }
+        "flag" => {
+            let code = input.get("code").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let safe_code = escape_html(&code);
+            let flag = country_flag(&json!(code));
+            let flag = flag.as_str().unwrap_or_default();
+            json!(format!("<i class=\"fg\" title=\"{safe_code}\">{flag}</i>"))
+        }
+        "who" => {
+            let id = input.get("id").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let name = input.get("name").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            json!(format!(
+                "<button class=\"plk\" data-player=\"{}\">{}</button>",
+                escape_html(&id),
+                escape_html(&name)
+            ))
+        }
+        "modal" => {
+            let title = input.get("title").map(js_string).unwrap_or_else(|| "undefined".to_owned());
+            let body = input.get("body").and_then(Value::as_str).unwrap_or_default();
+            let label = input
+                .get("label")
+                .filter(|value| truthy(value))
+                .map(js_string)
+                .unwrap_or_else(|| title.clone());
+            json!(format!(
+                "<div class=\"pm\" role=\"dialog\" aria-modal=\"true\" aria-label=\"{}\"><div class=\"pmc\"><h2>{}</h2>{}</div></div>",
+                escape_html(&label),
+                escape_html(&title),
+                body
+            ))
+        }
+        _ => Value::Null,
+    }
+}
+
+fn iso_hex(value: &str) -> Value {
+    if value.len() < 7 || !value.starts_with('#') {
+        return json!([null, null, null]);
+    }
+    let channels = [1_usize, 3, 5].map(|start| {
+        value
+            .get(start..start + 2)
+            .and_then(|part| u8::from_str_radix(part, 16).ok())
+            .map(|channel| json!(channel))
+            .unwrap_or(Value::Null)
+    });
+    Value::Array(channels.to_vec())
+}
+
+pub fn iso_helpers(input: &Value) -> Value {
+    match input.get("operation").and_then(Value::as_str).unwrap_or_default() {
+        "box" => {
+            let x=number(input.get("x"));
+            let y=number(input.get("y"));
+            let width=input.get("a").map(|value|number(Some(value)) as i32).unwrap_or(0);
+            let height=number(input.get("h"));
+            let color=input.get("color").unwrap_or(&Value::Null);
+            let ambient=input.get("ambient").unwrap_or(&Value::Null);
+            let channel=|index:usize,factor:f64| {
+                let source=color.get(index).map(|v|number(Some(v))).unwrap_or(f64::NAN);
+                let multiplier=ambient.get(index).map(|v|number(Some(v))).unwrap_or(f64::NAN);
+                js_to_i32(source*factor*multiplier)
+            };
+            let css=|factor:f64|format!("rgb({},{},{})",channel(0,factor),channel(1,factor),channel(2,factor));
+            let half=width>>1;
+            let mut commands=Vec::new();
+            if height>0.0 {
+                let left_color=css(0.8);
+                for index in 0..width {
+                    commands.push(json!({
+                        "x":x-f64::from(width)+f64::from(index),
+                        "y":y-height+f64::from(index>>1),
+                        "w":1.0,"h":height,"color":left_color
+                    }));
+                }
+                let right_color=css(0.62);
+                for index in 0..width {
+                    commands.push(json!({
+                        "x":x+f64::from(index),
+                        "y":y-height+f64::from(half-((index+1)>>1)),
+                        "w":1.0,"h":height,"color":right_color
+                    }));
+                }
+            }
+            let top_color=css(1.0);
+            for offset in -half..=half {
+                let span=width-2*offset.abs();
+                commands.push(json!({
+                    "x":x-f64::from(span),
+                    "y":y-height+f64::from(offset),
+                    "w":f64::from(2*span),
+                    "h":1.0,"color":top_color
+                }));
+            }
+            Value::Array(commands)
+        },
+        "random" => {
+            let a = number(input.get("a"));
+            let b = input.get("b").map(|value| number(Some(value))).unwrap_or(0.0);
+            let value = (a * 127.1 + b * 311.7 + 7.3).sin() * 43758.5453;
+            json!(value - value.floor())
+        }
+        "hex" => {
+            let value = input.get("value").and_then(Value::as_str).unwrap_or_default();
+            iso_hex(value)
+        }
+        "palette" => {
+            let mut result = Map::new();
+            if let Some(values) = input.get("value").and_then(Value::as_object) {
+                for (key, color) in values {
+                    let color = color.as_str().unwrap_or_default();
+                    result.insert(key.clone(), iso_hex(color));
+                }
+            }
+            Value::Object(result)
+        }
+        _ => Value::Null,
+    }
+}
+
+
+
+pub fn game_timers(input: &Value) -> Value {
+    let action=input.get("action").and_then(Value::as_str).unwrap_or_default();
+    let state=input.get("state").unwrap_or(&Value::Null);
+    let now=state.get("now").map(|value|number(Some(value))).unwrap_or(0.0);
+    let next_id=state.get("nextId").and_then(Value::as_u64).unwrap_or(0);
+    let items=state.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    match action {
+        "at" => {
+            let seconds=input.get("seconds").map(|value|number(Some(value))).unwrap_or(0.0);
+            let id=next_id;
+            let mut updated=items;
+            updated.push(json!({"id":id,"t":now+seconds}));
+            json!({
+                "state":{"now":now,"nextId":id+1,"items":updated},
+                "id":id
+            })
+        }
+        "tick" => {
+            let next_now=input.get("now").map(|value|number(Some(value))).unwrap_or(now);
+            let mut due=Vec::new();
+            let mut pending=Vec::new();
+            for item in items {
+                if item.get("t").map(|value|number(Some(value))).unwrap_or(f64::INFINITY)<=next_now {
+                    due.push(item.get("id").cloned().unwrap_or(Value::Null));
+                } else {
+                    pending.push(item);
+                }
+            }
+            json!({
+                "state":{"now":next_now,"nextId":next_id,"items":pending},
+                "due":due
+            })
+        }
+        "clear" => json!({
+            "state":{"now":now,"nextId":next_id,"items":[]}
+        }),
+        _ => json!({"state":{"now":now,"nextId":next_id,"items":items},"due":[]})
+    }
+}
+
+fn sprite_string<'a>(input: &'a Value, key: &str, fallback: &'a str) -> &'a str {
+    input.get(key).and_then(Value::as_str).unwrap_or(fallback)
+}
+
+fn sprite_number(input: &Value, key: &str, fallback: f64) -> f64 {
+    input.get(key).and_then(Value::as_f64).unwrap_or(fallback)
+}
+
+fn sprite_integer(input: &Value, key: &str, fallback: i64) -> i64 {
+    input.get(key).and_then(Value::as_i64).unwrap_or(fallback)
+}
+
+fn js_round(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
+
+fn sprite_hex_shade(color: &str, factor: f64) -> String {
+    let hex = color.strip_prefix('#').unwrap_or(color);
+    if hex.len() != 6 {
+        return format!("rgb(NaN,NaN,NaN)");
+    }
+    let mut channels = Vec::with_capacity(3);
+    for index in 0..3 {
+        let value = i32::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap_or(0);
+        let shaded = ((f64::from(value) * (1.0 + factor)) as i32).clamp(0, 255);
+        channels.push(shaded.to_string());
+    }
+    format!("rgb({})", channels.join(","))
+}
+
+fn sprite_rect(
+    output: &mut Vec<Value>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    color: &str,
+    origin_x: f64,
+    origin_y: f64,
+    direction: f64,
+    scale: f64,
+    tint: Option<&str>,
+    alpha: f64,
+) {
+    let left = if direction > 0.0 {
+        origin_x + x * scale
+    } else {
+        origin_x - (x + width) * scale
+    };
+    output.push(json!({
+        "op":"rect",
+        "x":js_round(left),
+        "y":js_round(origin_y + y * scale),
+        "w":js_max(1.0,js_round(width * scale)),
+        "h":js_max(1.0,js_round(height * scale)),
+        "color":tint.unwrap_or(color),
+        "alpha":alpha
+    }));
+}
+
+fn sprite_raw_rect(
+    output: &mut Vec<Value>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    color: &str,
+    alpha: f64,
+) {
+    output.push(json!({
+        "op":"rect","x":js_round(x),"y":js_round(y),
+        "w":width,"h":height,"color":color,"alpha":alpha
+    }));
+}
+
+fn sprite_shadow(output: &mut Vec<Value>, x: f64, y: f64, width: f64, alpha: f64) {
+    let left = js_round(x - width / 2.0);
+    sprite_raw_rect(output,left,y-1.0,width,2.0,"rgba(0,0,0,.28)",alpha);
+    sprite_raw_rect(output,left+1.0,y-2.0,width-2.0,1.0,"rgba(0,0,0,.28)",alpha);
+}
+
+fn sprite_gradient(
+    output: &mut Vec<Value>,
+    center_x: f64,
+    center_y: f64,
+    inner_radius: f64,
+    outer_radius: f64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    first: &str,
+    last: &str,
+    alpha: f64,
+) {
+    output.push(json!({
+        "op":"gradient",
+        "cx":center_x,"cy":center_y,
+        "r0":inner_radius,"r1":outer_radius,
+        "x":x,"y":y,"w":width,"h":height,
+        "first":first,"last":last,"alpha":alpha
+    }));
+}
+
+fn sprite_draw_weapon(
+    output: &mut Vec<Value>,
+    origin_x: f64,
+    origin_y: f64,
+    direction: f64,
+    scale: f64,
+    tint: Option<&str>,
+    alpha: f64,
+    weapon: &Value,
+    melee: bool,
+    progress: f64,
+) {
+    let color = sprite_string(weapon,"c","undefined");
+    let tip = sprite_string(weapon,"tip","undefined");
+    let mut draw = |x,y,w,h,c:&str| sprite_rect(output,x,y,w,h,c,origin_x,origin_y,direction,scale,tint,alpha);
+    if melee {
+        if progress < 0.34 {
+            draw(5.0,-21.0,1.0,10.0,color);
+            draw(4.0,-24.0,3.0,3.0,tip);
+        } else if progress < 0.67 {
+            draw(5.0,-11.0,10.0,1.0,color);
+            draw(14.0,-13.0,3.0,5.0,tip);
+        } else {
+            draw(7.0,-10.0,1.0,10.0,color);
+            draw(6.0,-3.0,3.0,3.0,tip);
+        }
+    } else {
+        draw(4.0,-10.0,13.0,1.0,color);
+        draw(17.0,-11.0,3.0,3.0,tip);
+        draw(17.0,-10.0,4.0,1.0,tip);
+    }
+}
+
+fn sprite_draw_hero(input: &Value) -> Value {
+    let avatar = input.get("avatar").unwrap_or(&Value::Null);
+    let options = input.get("options").unwrap_or(&Value::Null);
+    let x = sprite_number(input,"x",0.0);
+    let y = sprite_number(input,"y",0.0);
+    let direction = sprite_number(options,"dir",1.0);
+    let pose = sprite_string(options,"pose","idle");
+    let time = sprite_number(options,"t",0.0);
+    let frame = sprite_integer(options,"fr",0);
+    let flash = sprite_number(options,"flash",0.0);
+    let attack = sprite_number(options,"atk",0.0);
+    let melee = options.get("melee").map(truthy).unwrap_or(true);
+    let air = sprite_number(options,"air",0.0);
+    let style = sprite_integer(avatar,"style",0);
+    let glass = sprite_integer(avatar,"glass",0);
+    let accessory = sprite_integer(avatar,"acc",0);
+    let skin = sprite_string(avatar,"skin","undefined");
+    let hair = sprite_string(avatar,"hair","undefined");
+    let shirt = sprite_string(avatar,"shirt","undefined");
+    let tint = if flash > 0.0 && ((time * 18.0).floor() as i64).rem_euclid(2) == 0 {
+        Some("#ff7b7b")
+    } else {
+        None
+    };
+    let jump_y = if pose == "win" {
+        -(((time * 7.0).sin().abs() * 6.0) as i32) as f64
+    } else {
+        0.0
+    };
+    let bob = if pose == "walk" { frame.rem_euclid(2) as f64 } else { 0.0 };
+    let y_base = y + jump_y - air;
+    let alpha = 1.0;
+    let mut output = Vec::new();
+
+    if let Some(aura) = avatar.get("aura").and_then(Value::as_str).filter(|value| !value.is_empty()) {
+        sprite_gradient(
+            &mut output,x,y-10.0,2.0,22.0,
+            x-24.0,y-34.0,48.0,48.0,
+            &format!("{aura}aa"),&format!("{aura}00"),alpha
+        );
+    }
+    let shadow_width = if jump_y != 0.0 || air > 4.0 { 8.0 } else { 10.0 };
+    sprite_shadow(&mut output,x,y,shadow_width,alpha);
+    let hair_top = match style { 0 => -23.0, 1 => -21.0, _ => -22.0 };
+    let mut draw = |rx,ry,w,h,color:&str| {
+        sprite_rect(&mut output,rx,ry,w,h,color,x,y_base,direction,1.0,tint,alpha)
+    };
+    if style == 2 {
+        draw(-5.0,-19.0+bob,2.0,9.0,hair);
+    }
+    let walk_step = frame.rem_euclid(4);
+    let s = if pose=="walk" { [-1.0,0.0,1.0,0.0][walk_step as usize] } else { 0.0 };
+    let lift = if pose=="walk" && walk_step==0 { 1.0 } else { 0.0 };
+    let lift2 = if pose=="walk" && walk_step==2 { 1.0 } else { 0.0 };
+    draw(-3.0+s,-5.0,2.0,4.0-lift2,"#2b3f6b");
+    draw(1.0-s,-5.0,2.0,4.0-lift,"#2b3f6b");
+    draw(-3.0+s,-1.0-lift2,3.0,1.0,"#2a1e1a");
+    draw(1.0-s,-1.0-lift,3.0,1.0,"#2a1e1a");
+    let swing = if pose=="walk" { [1.0,0.0,-1.0,0.0][walk_step as usize] } else { 0.0 };
+    if pose=="win" {
+        draw(-6.0,-17.0,2.0,6.0,shirt);
+        draw(-6.0,-19.0,2.0,2.0,skin);
+    } else {
+        draw(-6.0,-10.0+swing-bob,2.0,5.0,&sprite_hex_shade(shirt,-0.2));
+    }
+    draw(-4.0,-11.0-bob,8.0,6.0,shirt);
+    draw(2.0,-11.0-bob,2.0,6.0,&sprite_hex_shade(shirt,-0.18));
+    draw(-4.0,-6.0-bob,8.0,1.0,&sprite_hex_shade(shirt,-0.3));
+
+    if pose=="win" {
+        draw(4.0,-17.0,2.0,6.0,shirt);
+        draw(4.0,-19.0,2.0,2.0,skin);
+    } else if pose=="atk" && truthy(options.get("weapon").unwrap_or(&Value::Null)) {
+        draw(4.0,-10.0-bob,2.0,3.0,shirt);
+        draw(5.0,-8.0-bob,2.0,2.0,skin);
+        let weapon = options.get("weapon").unwrap_or(&Value::Null);
+        let weapon_color = sprite_string(weapon,"c","undefined");
+        let weapon_tip = sprite_string(weapon,"tip","undefined");
+        if melee {
+            if attack < 0.34 {
+                draw(5.0,-21.0,1.0,10.0,weapon_color);
+                draw(4.0,-24.0,3.0,3.0,weapon_tip);
+            } else if attack < 0.67 {
+                draw(5.0,-11.0,10.0,1.0,weapon_color);
+                draw(14.0,-13.0,3.0,5.0,weapon_tip);
+            } else {
+                draw(7.0,-10.0,1.0,10.0,weapon_color);
+                draw(6.0,-3.0,3.0,3.0,weapon_tip);
+            }
+        } else {
+            draw(4.0,-10.0,13.0,1.0,weapon_color);
+            draw(17.0,-11.0,3.0,3.0,weapon_tip);
+            draw(17.0,-10.0,4.0,1.0,weapon_tip);
+        }
+    } else {
+        draw(4.0,-10.0-swing-bob,2.0,5.0,shirt);
+        draw(4.0,-6.0-swing-bob,2.0,1.0,skin);
+    }
+
+    draw(-4.0,-19.0-bob,8.0,8.0,skin);
+    draw(-4.0,-12.0-bob,8.0,1.0,&sprite_hex_shade(skin,-0.12));
+    if pose=="hit" {
+        draw(0.0,-16.0-bob,2.0,1.0,"#10222b");
+        draw(2.0,-17.0-bob,1.0,3.0,"#10222b");
+        draw(1.0,-14.0,0.0,0.0,"#10222b");
+        draw(1.0,-13.0-bob,2.0,1.0,"#10222b");
+    } else {
+        draw(0.0,-16.0-bob,1.0,2.0,"#10222b");
+        draw(2.0,-16.0-bob,1.0,2.0,"#10222b");
+        draw(1.0,-13.0-bob,2.0,1.0,&sprite_hex_shade(skin,-0.35));
+    }
+    if glass==1 {
+        draw(-1.0,-17.0-bob,5.0,2.0,"#10222b");
+        draw(-4.0,-17.0-bob,3.0,1.0,"#10222b");
+    } else if glass==2 {
+        draw(-1.0,-17.0-bob,5.0,1.0,"#10222b");
+        draw(-1.0,-15.0-bob,5.0,1.0,"#10222b");
+        draw(-1.0,-17.0-bob,1.0,3.0,"#10222b");
+        draw(3.0,-17.0-bob,1.0,3.0,"#10222b");
+    }
+    let hair_y = hair_top-bob;
+    if style==0 {
+        draw(-5.0,hair_y,10.0,4.0,hair);
+        draw(-6.0,hair_y+1.0,1.0,2.0,hair);
+        draw(5.0,hair_y+1.0,1.0,2.0,hair);
+        draw(-4.0,-19.0-bob,8.0,1.0,hair);
+    } else if style==1 {
+        draw(-4.0,hair_y,8.0,3.0,hair);
+        draw(-4.0,-18.0-bob,1.0,3.0,hair);
+    } else {
+        draw(-5.0,hair_y,10.0,3.0,hair);
+        draw(-4.0,-19.0-bob,8.0,1.0,hair);
+    }
+    match accessory {
+        1 => {
+            draw(-3.0,hair_y-2.0,7.0,2.0,"#ffc800");
+            for x_offset in [-3.0,0.0,3.0] {draw(x_offset,hair_y-4.0,1.0,2.0,"#ffc800");}
+            draw(0.0,hair_y-1.0,1.0,1.0,"#ff4b4b");
+        }
+        2 => {
+            draw(-5.0,hair_y,10.0,3.0,"#ff4b4b");
+            draw(3.0,hair_y+2.0,5.0,1.0,"#c93030");
+        }
+        3 => {
+            draw(-5.0,hair_y-1.0,10.0,5.0,"#c9ced6");
+            draw(-1.0,hair_y-1.0,2.0,5.0,"#8a929e");
+            draw(-5.0,hair_y+3.0,10.0,1.0,"#555c66");
+        }
+        4 => {
+            draw(-4.0,hair_y-3.0,2.0,3.0,"#ff9ae8");
+            draw(-3.0,hair_y-4.0,1.0,1.0,"#ff9ae8");
+            draw(2.0,hair_y-3.0,2.0,3.0,"#ff9ae8");
+            draw(3.0,hair_y-4.0,1.0,1.0,"#ff9ae8");
+        }
+        5 => {
+            draw(-4.0,hair_y-4.0,8.0,1.0,"#ffe27a");
+            draw(-5.0,hair_y-3.0,1.0,1.0,"#ffe27a");
+            draw(4.0,hair_y-3.0,1.0,1.0,"#ffe27a");
+        }
+        6 => {
+            draw(-5.0,hair_y-1.0,10.0,1.0,"#1cb0f6");
+            draw(-6.0,-18.0-bob,2.0,4.0,"#1cb0f6");
+            draw(4.0,-18.0-bob,2.0,4.0,"#1cb0f6");
+        }
+        _ => {}
+    }
+    Value::Array(output)
+}
+
+fn sprite_draw_enemy(input: &Value) -> Value {
+    let options=input.get("options").unwrap_or(&Value::Null);
+    let palette=input.get("palette").unwrap_or(&Value::Null);
+    let kind=sprite_string(input,"kind","");
+    let x=sprite_number(input,"x",0.0);
+    let y=sprite_number(input,"y",0.0);
+    let scale=sprite_number(options,"k",1.0);
+    let direction=sprite_number(options,"dir",-1.0);
+    let time=sprite_number(options,"t",0.0);
+    let state=sprite_string(options,"state","idle");
+    let progress=sprite_number(options,"p",0.0);
+    let lunge=sprite_number(options,"lunge",0.0);
+    let hit_flash=state=="hit" && ((time*20.0).floor() as i64).rem_euclid(2)==0;
+    let tint=if hit_flash {Some("#ffffff")} else {None};
+    let ask=state=="ask"||state=="hit";
+    let shift=if state=="hit" {
+        if ((time*30.0).floor() as i64).rem_euclid(2)==1 {1.0} else {-1.0}
+    } else {0.0};
+    let dead_y=if state=="dead" {progress*7.0*scale} else {0.0};
+    let alpha=if state=="dead" {js_max(0.0,1.0-progress)} else {1.0};
+    let draw_x=x+shift+lunge*direction;
+    let draw_y=y+dead_y;
+    let bob=if (time*3.0).sin()>0.0 {1.0} else {0.0};
+    let mut output=Vec::new();
+    let base_width=match kind {"golem"=>16.0,"beast"=>24.0,"bird"=>12.0,_=>12.0};
+    sprite_shadow(&mut output,x,y,js_round(base_width*scale*0.7),alpha);
+    let body=sprite_string(palette,"body","undefined");
+    let dark=sprite_string(palette,"dark","undefined");
+    let mut draw=|rx,ry,w,h,color:&str|sprite_rect(&mut output,rx,ry,w,h,color,draw_x,draw_y,direction,scale,tint,alpha);
+    match kind {
+        "golem" => {
+            let eye=if ask {"#ff4b4b"} else {sprite_string(palette,"glow","undefined")};
+            draw(-5.0,-3.0,4.0,3.0,dark);
+            draw(1.0,-3.0,4.0,3.0,dark);
+            draw(-6.0,-11.0-bob,12.0,9.0,body);
+            draw(-6.0,-11.0-bob,12.0,2.0,sprite_string(palette,"light","undefined"));
+            draw(-2.0,-9.0-bob,1.0,3.0,dark);
+            draw(2.0,-6.0-bob,2.0,1.0,dark);
+            draw(-5.0,-4.0-bob,3.0,1.0,dark);
+            let up=if ask {-3.0} else {0.0};
+            draw(-8.0,-10.0-bob+up,2.0,7.0,body);
+            draw(6.0,-10.0-bob+up,2.0,7.0,body);
+            draw(-8.0,-4.0-bob+up,2.0,2.0,dark);
+            draw(6.0,-4.0-bob+up,2.0,2.0,dark);
+            draw(-4.0,-16.0-bob,8.0,6.0,body);
+            draw(-4.0,-16.0-bob,8.0,1.0,sprite_string(palette,"light","undefined"));
+            draw(-2.0,-14.0-bob,2.0,2.0,eye);
+            draw(1.0,-14.0-bob,2.0,2.0,eye);
+            draw(-2.0,-11.0-bob,5.0,1.0,dark);
+        }
+        "beast" => {
+            let open=if ask {
+                if (time*9.0).sin()>0.0 {3.0} else {2.0}
+            } else if (time*2.0).sin()>0.7 {1.0} else {0.0};
+            let leg=if (time*5.0).sin()>0.0 {1.0} else {0.0};
+            draw(-8.0,-3.0+leg,3.0,3.0-leg,dark);
+            draw(-4.0,-3.0,3.0,3.0,dark);
+            draw(2.0,-3.0,3.0,3.0,dark);
+            draw(6.0,-3.0+leg,3.0,3.0-leg,dark);
+            draw(-11.0,-8.0-bob,2.0,2.0,dark);
+            draw(-9.0,-9.0-bob,17.0,7.0,body);
+            draw(-9.0,-9.0-bob,17.0,1.0,&sprite_hex_shade(body,0.15));
+            draw(-8.0,-4.0-bob,15.0,2.0,sprite_string(palette,"belly","undefined"));
+            draw(7.0,-11.0-bob,9.0,8.0,body);
+            draw(8.0,-4.0-bob+open,8.0,2.0,dark);
+            draw(14.0,-4.0-bob,1.0,1.0,"#fff");
+            draw(11.0,-4.0-bob,1.0,1.0,"#fff");
+            draw(15.0,-10.0-bob,2.0,2.0,dark);
+            draw(10.0,-9.0-bob,2.0,2.0,"#fff");
+            draw(11.0,-8.0-bob,1.0,1.0,if ask {"#ff4b4b"} else {"#111"});
+            let ear=sprite_number(palette,"ear",2.0);
+            draw(8.0,-11.0-bob-ear,2.0,ear,dark);
+            draw(11.0,-11.0-bob-ear,2.0,ear,dark);
+        }
+        "bird" => {
+            let flap=(time*10.0).sin()>0.0;
+            let head=-12.0-((time*3.0).sin()*2.0).trunc();
+            draw(-4.0,head-6.0,8.0,5.0,body);
+            draw(3.0,head-9.0,4.0,4.0,body);
+            draw(7.0,head-8.0,3.0,2.0,sprite_string(palette,"beak","undefined"));
+            draw(5.0,head-8.0,1.0,1.0,if ask {"#ff4b4b"} else {"#fff"});
+            draw(-7.0,head-5.0,3.0,2.0,dark);
+            if flap {
+                draw(-5.0,head-12.0,7.0,4.0,dark);
+                draw(-3.0,head-13.0,4.0,1.0,dark);
+            } else {
+                draw(-5.0,head-3.0,7.0,4.0,dark);
+                draw(-3.0,head+1.0,4.0,1.0,dark);
+            }
+            draw(-1.0,head-1.0,1.0,3.0,sprite_string(palette,"beak","undefined"));
+            draw(1.0,head-1.0,1.0,3.0,sprite_string(palette,"beak","undefined"));
+        }
+        _ => {}
+    }
+    Value::Array(output)
+}
+
+fn game_sprite_draw(input: &Value) -> Value {
+    match sprite_string(input,"action","") {
+        "hero" => sprite_draw_hero(input),
+        "enemy" => sprite_draw_enemy(input),
+        "shadow" => {
+            let mut output=Vec::new();
+            sprite_shadow(&mut output,sprite_number(input,"x",0.0),sprite_number(input,"y",0.0),sprite_number(input,"width",10.0),1.0);
+            Value::Array(output)
+        }
+        "bang" => {
+            let x=sprite_number(input,"x",0.0);
+            let y=sprite_number(input,"y",0.0);
+            let time=sprite_number(input,"t",0.0);
+            if (time*12.0).sin()<0.0 {return json!([])}
+            let mut output=Vec::new();
+            for (rx,ry,w,h,color) in [
+                (-1.0,-8.0,3.0,5.0,"#ffd23f"),
+                (-1.0,-2.0,3.0,2.0,"#ffd23f"),
+                (-2.0,-9.0,1.0,7.0,"#10222b"),
+                (2.0,-9.0,1.0,7.0,"#10222b")
+            ] {sprite_raw_rect(&mut output,x+rx,y+ry,w,h,color,1.0);}
+            Value::Array(output)
+        }
+        "trophy" => {
+            let x=sprite_number(input,"x",0.0);
+            let y=sprite_number(input,"y",0.0);
+            let time=sprite_number(input,"t",0.0);
+            let glow=input.get("glow").map(truthy).unwrap_or(true);
+            let mut output=Vec::new();
+            sprite_shadow(&mut output,x,y,12.0,1.0);
+            if glow {
+                sprite_gradient(&mut output,x,y-12.0,1.0,20.0,x-22.0,y-34.0,44.0,44.0,"rgba(255,230,120,.75)","rgba(255,230,120,0)",1.0);
+            }
+            let bob=((time*3.0).sin()*1.2).trunc();
+            let draw=|output:&mut Vec<Value>,rx,ry,w,h,color:&str|sprite_rect(output,rx,ry+bob,w,h,color,x,y,1.0,1.0,None,1.0);
+            draw(&mut output,-4.0,-4.0,8.0,3.0,"#a8740f");
+            draw(&mut output,-3.0,-4.0,6.0,1.0,"#c69a00");
+            draw(&mut output,-1.0,-8.0,2.0,4.0,"#c69a00");
+            draw(&mut output,-5.0,-15.0,10.0,7.0,"#ffc800");
+            draw(&mut output,-5.0,-15.0,10.0,1.0,"#fff3a0");
+            draw(&mut output,2.0,-14.0,3.0,6.0,"#e0a800");
+            draw(&mut output,-3.0,-13.0,1.0,4.0,"#fff3a0");
+            draw(&mut output,-8.0,-14.0,3.0,1.0,"#ffc800");
+            draw(&mut output,-8.0,-14.0,1.0,4.0,"#ffc800");
+            draw(&mut output,-8.0,-11.0,3.0,1.0,"#ffc800");
+            draw(&mut output,5.0,-14.0,3.0,1.0,"#ffc800");
+            draw(&mut output,7.0,-14.0,1.0,4.0,"#ffc800");
+            draw(&mut output,5.0,-11.0,3.0,1.0,"#ffc800");
+            if (time*6.0).sin()>0.0 {
+                draw(&mut output,-1.0,-20.0,1.0,3.0,"#fff");
+                draw(&mut output,-2.0,-19.0,3.0,1.0,"#fff");
+            }
+            Value::Array(output)
+        }
+        "shot" => {
+            let x=sprite_number(input,"x",0.0);
+            let y=sprite_number(input,"y",0.0);
+            let color=sprite_string(input,"color","#fff");
+            let time=sprite_number(input,"t",0.0);
+            let spin=input.get("spin").map(truthy).unwrap_or(true);
+            let mut output=Vec::new();
+            sprite_raw_rect(&mut output,x-2.0,y-2.0,4.0,4.0,color,1.0);
+            sprite_raw_rect(&mut output,x-1.0,y-1.0,1.0,1.0,"#ffffffaa",1.0);
+            if spin && (time*20.0).sin()>0.0 {
+                sprite_raw_rect(&mut output,x-3.0,y-1.0,1.0,2.0,color,1.0);
+            }
+            Value::Array(output)
+        }
+        "weapon" => {
+            let mut output=Vec::new();
+            sprite_draw_weapon(&mut output,0.0,0.0,1.0,1.0,None,1.0,input.get("weapon").unwrap_or(&Value::Null),input.get("melee").map(truthy).unwrap_or(false),sprite_number(input,"progress",0.0));
+            Value::Array(output)
+        }
+        _ => json!([]),
+    }
+}
+
 pub fn render_game_stage(input: &Value) -> Value {
     let width = input.get("width").and_then(Value::as_u64).unwrap_or(192);
     let height = input.get("height").and_then(Value::as_u64).unwrap_or(108);
@@ -4094,6 +6794,1307 @@ pub fn game_fx_step(input: &Value) -> Value {
         .collect::<Vec<_>>();
     json!(particles)
 }
+
+
+
+
+
+
+
+
+
+
+/// Aplica el retroceso e invulnerabilidad tras un golpe del jefe.
+pub fn stun_boss_hero(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("");
+    let time = field_number(input, "t");
+    let direction = field_number(input, "direction");
+    let red = field_number(input, "red");
+    if mode != "fight" || field_number(&hero, "inv") > 0.0 {
+        return json!({"accepted":false,"hero":hero,"red":red});
+    }
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("inv".to_owned(), json!(1.1));
+        object.insert("kx".to_owned(), json!(-direction * 26.0));
+        object.insert("flash".to_owned(), json!(0.6));
+        object.insert("pose".to_owned(), json!("hit"));
+        object.insert("t0".to_owned(), json!(time));
+        object.insert("until".to_owned(), json!(time + 0.5));
+    }
+    json!({"accepted":true,"hero":hero,"red":0.35})
+}
+
+/// Avanza la disolución del jefe y la física de caída del trofeo.
+
+
+/// Resuelve una respuesta del combate contra el jefe. El bonus de daño se agenda
+/// y se aplica después desde advance_boss_finish, no desde un timer JavaScript.
+pub fn resolve_boss_answer(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("ask").to_owned();
+    let time = field_number(input, "t");
+    let good = input.get("good").is_some_and(truthy);
+    let mut red = field_number(input, "red");
+
+    if good {
+        mode = "special".to_owned();
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("pose".to_owned(), json!("atk"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.5));
+        }
+        if let Some(object) = boss.as_object_mut() {
+            object.insert("bonusAt".to_owned(), json!(time + 0.25));
+        }
+    } else {
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("pose".to_owned(), json!("hit"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.7));
+            object.insert("flash".to_owned(), json!(0.7));
+        }
+        red = 0.5;
+    }
+    json!({"hero":hero,"boss":boss,"mode":mode,"red":red})
+}
+
+/// Avanza al siguiente reto del jefe y restablece su estado de combate.
+pub fn resume_boss_round(input: &Value) -> Value {
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let time = field_number(input, "t");
+    let next_question = field_number(&boss, "q") + 1.0;
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("q".to_owned(), json!(next_question));
+        object.insert("st".to_owned(), json!("move"));
+        object.insert("until".to_owned(), json!(time + 1.4));
+    }
+    let defeated = field_number(&boss, "hp") <= 0.0;
+    json!({"boss":boss,"mode":"fight","defeated":defeated})
+}
+
+/// Marca el comienzo de la secuencia de derrota del jefe.
+pub fn begin_boss_death(input: &Value) -> Value {
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("st".to_owned(), json!("dying"));
+        object.insert("p".to_owned(), json!(0.0));
+        object.insert("trophyReady".to_owned(), json!(false));
+    }
+    json!({"boss":boss,"mode":"dying"})
+}
+
+/// Finaliza la transición de recogida del trofeo y fija el estado de victoria.
+pub fn finish_boss_win(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let time = field_number(input, "t");
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("pose".to_owned(), json!("win"));
+    }
+    json!({"hero":hero,"mode":"win","trophy":Value::Null,"wonAt":time})
+}
+
+
+pub fn advance_boss_finish(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("").to_owned();
+    let hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let mut progress = field_number(input, "bossProgress");
+    let mut trophy = input.get("trophy").cloned().unwrap_or(Value::Null);
+    let mut collected = false;
+    let mut bonus_applied = false;
+    let mut dissolved = false;
+    let mut red = field_number(input, "red");
+
+    // La bonificación queda programada en el estado del jefe y se aplica una sola vez.
+    if boss.get("bonusAt").and_then(Value::as_f64).is_some_and(|at| time >= at) {
+        let hp = js_max(0.0, field_number(&boss, "hp") - 5.0);
+        if let Some(object) = boss.as_object_mut() {
+            object.insert("hp".to_owned(), json!(hp));
+            object.insert("flash".to_owned(), json!(0.4));
+            object.insert("bonusAt".to_owned(), Value::Null);
+        }
+        bonus_applied = true;
+        red = 0.0;
+    }
+
+    if mode == "dying" {
+        progress = js_min(1.0, progress + dt / 1.6);
+        if progress >= 1.0 && !truthy(boss.get("trophyReady").unwrap_or(&Value::Null)) {
+            let arena_width = input.get("arenaWidth").map(|v| number(Some(v))).unwrap_or(192.0);
+            let land = input.get("trophyLand").map(|v| number(Some(v))).unwrap_or(96.0);
+            trophy = json!({"x":arena_width / 2.0,"y":-10.0,"vy":0.0,"land":land});
+            mode = "loot".to_owned();
+            dissolved = true;
+            if let Some(object) = boss.as_object_mut() {
+                object.insert("trophyReady".to_owned(), json!(true));
+            }
+        }
+    }
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("p".to_owned(), json!(progress));
+    }
+
+    // El trofeo aparece al finalizar la disolución; su primer paso de física
+    // empieza en el siguiente frame, como en la implementación anterior.
+    if mode == "loot" && !trophy.is_null() && !dissolved {
+        let x = field_number(&trophy, "x");
+        let mut y = field_number(&trophy, "y");
+        let mut vy = field_number(&trophy, "vy");
+        let land = field_number(&trophy, "land");
+        vy += 140.0 * dt;
+        y = js_min(land, y + vy * dt);
+        if y >= land {
+            vy = 0.0;
+        }
+        let hero_x = field_number(&hero, "x");
+        let hero_y = field_number(&hero, "y");
+        collected = (hero_x - x).abs() < 12.0 && (hero_y - land).abs() < 14.0;
+        if let Some(object) = trophy.as_object_mut() {
+            object.insert("x".to_owned(), json!(x));
+            object.insert("y".to_owned(), json!(y));
+            object.insert("vy".to_owned(), json!(vy));
+        }
+    }
+
+    json!({
+        "bossProgress":progress,"boss":boss,"mode":mode,"red":red,
+        "trophy":trophy,"collected":collected,"bonusApplied":bonus_applied,"dissolved":dissolved
+    })
+}
+
+
+
+#[cfg(test)]
+mod boss_answer_transition_tests {
+    use super::{advance_boss_finish, begin_boss_death, finish_boss_win, resolve_boss_answer, resume_boss_round};
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":90.0,"y":80.0,"pose":"walk","t0":0.0,"until":0.0,"flash":0.0})
+    }
+    fn boss() -> serde_json::Value {
+        json!({"x":150.0,"y":80.0,"hp":40.0,"q":1,"st":"roar","p":0.0,
+            "bonusAt":null,"trophyReady":false})
+    }
+
+    #[test]
+    fn correct_and_wrong_boss_answers_transition_in_rust() {
+        let good = resolve_boss_answer(&json!({
+            "hero":hero(),"boss":boss(),"mode":"ask","t":3.0,"good":true,"red":0.2
+        }));
+        assert_eq!(good["mode"], "special");
+        assert_eq!(good["hero"]["pose"], "atk");
+        assert!((good["hero"]["until"].as_f64().unwrap() - 3.5).abs() < 1e-9);
+        assert!((good["boss"]["bonusAt"].as_f64().unwrap() - 3.25).abs() < 1e-9);
+
+        let wrong = resolve_boss_answer(&json!({
+            "hero":hero(),"boss":boss(),"mode":"ask","t":3.0,"good":false,"red":0.0
+        }));
+        assert_eq!(wrong["mode"], "ask");
+        assert_eq!(wrong["hero"]["pose"], "hit");
+        assert_eq!(wrong["hero"]["flash"], 0.7);
+        assert_eq!(wrong["red"], 0.5);
+    }
+
+    #[test]
+    fn applies_the_scheduled_bonus_once_and_resumes_the_next_round() {
+        let good = resolve_boss_answer(&json!({
+            "hero":hero(),"boss":boss(),"mode":"ask","t":3.0,"good":true,"red":0.0
+        }));
+        let bonus = advance_boss_finish(&json!({
+            "mode":"special","boss":good["boss"],"bossProgress":0.0,"trophy":null,
+            "hero":good["hero"],"dt":0.0,"t":3.25,"red":0.3
+        }));
+        assert_eq!(bonus["bonusApplied"], true);
+        assert_eq!(bonus["boss"]["hp"], 35.0);
+        assert_eq!(bonus["boss"]["flash"], 0.4);
+        assert_eq!(bonus["boss"]["bonusAt"], serde_json::Value::Null);
+        assert_eq!(bonus["red"], 0.0);
+
+        let resumed = resume_boss_round(&json!({"boss":bonus["boss"],"t":3.3}));
+        assert_eq!(resumed["mode"], "fight");
+        assert_eq!(resumed["boss"]["q"].as_f64(), Some(2.0));
+        assert_eq!(resumed["boss"]["st"], "move");
+        assert!((resumed["boss"]["until"].as_f64().unwrap() - 4.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn death_dissolve_creates_trophy_and_win_transition_is_owned_by_rust() {
+        let started = begin_boss_death(&json!({"boss":boss(),"mode":"fight"}));
+        assert_eq!(started["mode"], "dying");
+        assert_eq!(started["boss"]["st"], "dying");
+        assert_eq!(started["boss"]["p"], 0.0);
+
+        let dissolved = advance_boss_finish(&json!({
+            "mode":"dying","boss":started["boss"],"bossProgress":0.999,
+            "trophy":null,"hero":hero(),"dt":0.01,"t":5.0,"red":0.1,
+            "arenaWidth":192.0,"trophyLand":96.0
+        }));
+        assert_eq!(dissolved["mode"], "loot");
+        assert_eq!(dissolved["dissolved"], true);
+        assert_eq!(dissolved["trophy"]["x"], 96.0);
+        assert_eq!(dissolved["trophy"]["y"], -10.0);
+
+        let won = finish_boss_win(&json!({"hero":hero(),"trophy":dissolved["trophy"],"t":6.0}));
+        assert_eq!(won["mode"], "win");
+        assert_eq!(won["hero"]["pose"], "win");
+        assert_eq!(won["trophy"], serde_json::Value::Null);
+        assert_eq!(won["wonAt"], 6.0);
+    }
+}
+
+
+#[cfg(test)]
+mod boss_finish_tests {
+    use super::{advance_boss_finish, stun_boss_hero};
+    use serde_json::json;
+
+    #[test]
+    fn applies_stun_once_and_rejects_hits_while_invulnerable_or_outside_fight() {
+        let hero = json!({"inv":0.0,"kx":0.0,"flash":0.0,"pose":"walk","t0":0.0,"until":0.0});
+        let stunned = stun_boss_hero(&json!({"hero":hero,"mode":"fight","t":2.0,"direction":-1.0,"red":0.0}));
+        assert_eq!(stunned["accepted"], true);
+        assert_eq!(stunned["hero"]["kx"].as_f64(), Some(26.0));
+        assert_eq!(stunned["hero"]["inv"].as_f64(), Some(1.1));
+        assert_eq!(stunned["hero"]["pose"], "hit");
+        assert_eq!(stunned["red"].as_f64(), Some(0.35));
+
+        let still_invulnerable = stun_boss_hero(&json!({
+            "hero":stunned["hero"],"mode":"fight","t":2.1,"direction":1.0,"red":0.35
+        }));
+        assert_eq!(still_invulnerable["accepted"], false);
+
+        let paused = stun_boss_hero(&json!({"hero":hero,"mode":"ask","t":2.0,"direction":1.0,"red":0.0}));
+        assert_eq!(paused["accepted"], false);
+    }
+
+    #[test]
+    fn advances_boss_dissolve_and_collectible_trophy_physics() {
+        let dying = advance_boss_finish(&json!({
+            "mode":"dying","bossProgress":0.5,"dt":0.8,
+            "trophy":null,"hero":{"x":20.0,"y":80.0}
+        }));
+        assert!((dying["bossProgress"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+
+        let falling = advance_boss_finish(&json!({
+            "mode":"loot","bossProgress":1.0,"dt":0.1,
+            "trophy":{"x":96.0,"y":-10.0,"vy":0.0,"land":96.0},
+            "hero":{"x":96.0,"y":80.0}
+        }));
+        assert!((falling["trophy"]["y"].as_f64().unwrap() - (-8.6)).abs() < 1e-9);
+        assert_eq!(falling["collected"], false);
+
+        let collected = advance_boss_finish(&json!({
+            "mode":"loot","bossProgress":1.0,"dt":0.0,
+            "trophy":{"x":96.0,"y":96.0,"vy":0.0,"land":96.0},
+            "hero":{"x":96.0,"y":96.0}
+        }));
+        assert_eq!(collected["collected"], true);
+    }
+}
+
+
+/// Resuelve el inicio de ataques, el contacto cuerpo a cuerpo y los proyectiles
+/// del héroe. La interfaz solo presenta los eventos que devuelve esta transición.
+pub fn advance_boss_combat(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("intro").to_owned();
+    let weapon = input.get("weapon").and_then(Value::as_str).unwrap_or("melee");
+    let time = field_number(input, "t");
+    let dt = field_number(input, "dt");
+    let arena_width = input.get("arenaWidth").map(|v| number(Some(v))).unwrap_or(192.0);
+    let boss_width = field_number(input, "bossWidth");
+    let mut hits = Vec::new();
+    let mut ask = false;
+    let mut defeated = false;
+    let mut attack_started = false;
+    let mut ranged_fired = false;
+
+    let x = field_number(&hero, "x");
+    let y = field_number(&hero, "y");
+    let dir = field_number(&hero, "dir");
+    let mut pose = hero.get("pose").and_then(Value::as_str).unwrap_or("idle").to_owned();
+    let mut until = field_number(&hero, "until");
+    let mut t0 = field_number(&hero, "t0");
+    let mut hit_registered = truthy(hero.get("hit").unwrap_or(&Value::Null));
+    let mut cooldown = field_number(&hero, "cd");
+    let mut hero_shots = hero.get("shots").and_then(Value::as_array).cloned().unwrap_or_default();
+
+    if mode == "fight"
+        && (input.get("attackRequested").is_some_and(truthy)
+            || input.get("held").is_some_and(truthy))
+        && cooldown <= time
+    {
+        if weapon == "melee" {
+            cooldown = time + 0.45;
+            pose = "atk".to_owned();
+            t0 = time;
+            until = time + 0.3;
+            hit_registered = false;
+        } else {
+            cooldown = time + 0.55;
+            pose = "atk".to_owned();
+            t0 = time;
+            until = time + 0.22;
+            hero_shots.push(json!({
+                "x":x + dir * 16.0,"y":y - 10.0,"vx":dir * 170.0,"ly":y
+            }));
+            ranged_fired = true;
+        }
+        attack_started = true;
+    }
+
+    let boss_x = field_number(&boss, "x");
+    let boss_y = field_number(&boss, "y");
+    let mut boss_hp = field_number(&boss, "hp");
+    let threshold = input.get("questionThreshold").and_then(Value::as_f64);
+    let boss_state = boss.get("st").and_then(Value::as_str).unwrap_or("");
+    let boss_x0 = boss_x - boss_width / 2.0;
+    let boss_x1 = boss_x + boss_width / 2.0;
+
+    if mode == "fight"
+        && weapon == "melee"
+        && pose == "atk"
+        && !hit_registered
+        && field_number(&hero, "atk") > 0.4
+    {
+        hit_registered = true;
+        let fx0 = x + dir * 3.0;
+        let fx1 = x + dir * 22.0;
+        let left = js_min(fx0, fx1);
+        let right = js_max(fx0, fx1);
+        if right > boss_x0 && left < boss_x1 && (y - boss_y).abs() < 15.0 && boss_state != "dying" {
+            let hit_x = x + dir * 18.0;
+            let hit_y = y - 14.0;
+            boss_hp = js_max(0.0, boss_hp - 7.0);
+            hits.push(json!({"x":hit_x,"y":hit_y,"damage":7.0}));
+            if let Some(threshold) = threshold {
+                if boss_hp <= threshold {
+                    boss_hp = threshold;
+                    mode = "ask".to_owned();
+                    ask = true;
+                } else if boss_hp <= 0.0 {
+                    mode = "dying".to_owned();
+                    defeated = true;
+                }
+            } else if boss_hp <= 0.0 {
+                mode = "dying".to_owned();
+                defeated = true;
+            }
+        }
+    }
+
+    let should_filter = mode == "fight" || mode == "ask" || mode == "dying";
+    let mut remaining = Vec::with_capacity(hero_shots.len());
+    let mut current_mode = mode.clone();
+    for mut shot in hero_shots {
+        let shot_x = field_number(&shot, "x") + field_number(&shot, "vx") * dt;
+        let shot_y = field_number(&shot, "y");
+        if let Some(object) = shot.as_object_mut() {
+            object.insert("x".to_owned(), json!(shot_x));
+        }
+        if current_mode == "fight"
+            && shot_x > boss_x0
+            && shot_x < boss_x1
+            && (field_number(&shot, "ly") - boss_y).abs() < 15.0
+        {
+            boss_hp = js_max(0.0, boss_hp - 4.0);
+            hits.push(json!({"x":shot_x,"y":shot_y,"damage":4.0}));
+            if let Some(threshold) = threshold {
+                if boss_hp <= threshold {
+                    boss_hp = threshold;
+                    current_mode = "ask".to_owned();
+                    ask = true;
+                } else if boss_hp <= 0.0 {
+                    current_mode = "dying".to_owned();
+                    defeated = true;
+                }
+            } else if boss_hp <= 0.0 {
+                current_mode = "dying".to_owned();
+                defeated = true;
+            }
+            continue;
+        }
+        if !should_filter || (shot_x > -6.0 && shot_x < arena_width + 6.0) {
+            remaining.push(shot);
+        }
+    }
+    mode = current_mode;
+
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("pose".to_owned(), json!(pose));
+        object.insert("until".to_owned(), json!(until));
+        object.insert("t0".to_owned(), json!(t0));
+        object.insert("hit".to_owned(), json!(hit_registered));
+        object.insert("cd".to_owned(), json!(cooldown));
+        object.insert("shots".to_owned(), json!(remaining));
+    }
+    if !hits.is_empty() {
+        if let Some(object) = boss.as_object_mut() {
+            object.insert("hp".to_owned(), json!(boss_hp));
+            object.insert("flash".to_owned(), json!(0.14));
+            if defeated {
+                object.insert("st".to_owned(), json!("dying"));
+                object.insert("p".to_owned(), json!(0.0));
+            }
+        }
+    }
+
+    json!({
+        "hero":hero,"boss":boss,"mode":mode,"hits":hits,"ask":ask,
+        "defeated":defeated,"attackStarted":attack_started,"rangedFired":ranged_fired
+    })
+}
+
+#[cfg(test)]
+mod boss_combat_tests {
+    use super::advance_boss_combat;
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":100.0,"y":80.0,"dir":1.0,"pose":"idle","until":0.0,
+            "t0":0.0,"atk":0.0,"hit":false,"cd":0.0,"shots":[]})
+    }
+
+    fn boss() -> serde_json::Value {
+        json!({"x":130.0,"y":80.0,"hp":100.0,"st":"move","flash":0.0,"q":0,"shots":[]})
+    }
+
+    fn input(hero: serde_json::Value, boss: serde_json::Value, weapon: &str) -> serde_json::Value {
+        json!({"hero":hero,"boss":boss,"mode":"fight","weapon":weapon,"t":1.0,"dt":0.1,
+            "arenaWidth":192.0,"bossWidth":30.0,"attackRequested":true,"held":false,
+            "questionThreshold":80.0})
+    }
+
+    #[test]
+    fn starts_melee_and_ranged_attacks_with_their_cooldowns() {
+        let melee = advance_boss_combat(&input(hero(), boss(), "melee"));
+        assert_eq!(melee["attackStarted"], true);
+        assert_eq!(melee["hero"]["pose"], "atk");
+        assert!((melee["hero"]["cd"].as_f64().unwrap() - 1.45).abs() < 1e-9);
+        let mut ranged_input = input(hero(), boss(), "ranged");
+        ranged_input["boss"]["x"] = json!(170.0);
+        let ranged = advance_boss_combat(&ranged_input);
+        assert_eq!(ranged["rangedFired"], true);
+        assert_eq!(ranged["hero"]["shots"].as_array().unwrap().len(), 1);
+        assert!((ranged["hero"]["shots"][0]["x"].as_f64().unwrap() - 133.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn melee_contact_applies_damage_and_requests_the_next_question_threshold() {
+        let mut state = hero();
+        state["pose"] = json!("atk");
+        state["atk"] = json!(0.5);
+        state["hit"] = json!(false);
+        let mut target = boss();
+        target["x"] = json!(120.0);
+        target["hp"] = json!(85.0);
+        let mut data = input(state, target, "melee");
+        data["attackRequested"] = json!(false);
+        data["questionThreshold"] = json!(80.0);
+        let result = advance_boss_combat(&data);
+        assert_eq!(result["ask"], true);
+        assert_eq!(result["mode"], "ask");
+        assert_eq!(result["boss"]["hp"].as_f64(), Some(80.0));
+        assert_eq!(result["hits"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn ranged_projectile_hit_damages_the_boss_once_and_removes_the_shot() {
+        let mut state = hero();
+        state["shots"] = json!([{"x":110.0,"y":70.0,"vx":170.0,"ly":80.0}]);
+        let result = advance_boss_combat(&input(state, boss(), "melee"));
+        assert_eq!(result["boss"]["hp"].as_f64(), Some(96.0));
+        assert_eq!(result["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(result["hero"]["shots"].as_array().unwrap().len(), 0);
+    }
+}
+
+
+/// IA determinista por entrada del jefe: movimiento, fases de ataque y proyectiles.
+/// Los únicos valores aleatorios se reciben desde el adaptador para no usar RNG del navegador aquí.
+pub fn advance_boss_ai(input: &Value) -> Value {
+    let mut boss = input.get("boss").cloned().unwrap_or_else(|| json!({}));
+    let hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let hero_x = field_number(&hero, "x");
+    let hero_y = field_number(&hero, "y");
+    let hero_jump = field_number(&hero, "jz");
+    let mut hero_inv = field_number(&hero, "inv");
+    let width = field_number(input, "bossWidth");
+    let height = field_number(input, "bossHeight");
+    let arena_width = input.get("arenaWidth").map(|v| number(Some(v))).unwrap_or(192.0);
+    let x_max = input.get("xMax").map(|v| number(Some(v))).unwrap_or(arena_width - 12.0);
+    let top = field_number(input, "top");
+    let bottom = field_number(input, "bottom");
+    let random_aim = field_number(input, "randomAim");
+    let random_rest = field_number(input, "randomRest");
+
+    let mut x = field_number(&boss, "x");
+    let mut y = field_number(&boss, "y");
+    let mut state = boss.get("st").and_then(Value::as_str).unwrap_or("move").to_owned();
+    let mut until = field_number(&boss, "until");
+    let mut target_x = field_number(&boss, "tx");
+    let mut target_y = field_number(&boss, "ty");
+    let mut dir = field_number(&boss, "dir");
+    let flash = js_max(0.0, field_number(&boss, "flash") - dt);
+    let mut lunge = js_max(0.0, field_number(&boss, "lunge") - dt * 40.0);
+    let mut shots = boss.get("shots").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut shot_count = boss.get("k").and_then(Value::as_i64).unwrap_or(0);
+    let mut stun_dir: Option<f64> = None;
+
+    if state == "move" {
+        let tx = clamp(hero_x + 70.0, 40.0, x_max - width / 2.0 + 6.0);
+        let ty = clamp(hero_y, top + 6.0, bottom - 2.0);
+        let dx = tx - x;
+        let dy = ty - y;
+        x += dx.signum() * js_min(dx.abs(), 26.0 * dt);
+        y += dy.signum() * js_min(dy.abs(), 22.0 * dt);
+        dir = if hero_x < x { -1.0 } else { 1.0 };
+        if time >= until {
+            let far = (hero_x - x).abs() > 58.0;
+            state = if far || random_aim < 0.45 { "aim" } else { "tele" }.to_owned();
+            until = time + if state == "aim" { 0.8 } else { 0.75 };
+            target_x = hero_x;
+            target_y = hero_y;
+        }
+    } else if state == "aim" {
+        if time >= until {
+            state = "shoot".to_owned();
+            shot_count = 0;
+            until = time + 0.18;
+        }
+    } else if state == "shoot" {
+        if time >= until {
+            let shot_dir = if hero_x < x { -1.0 } else { 1.0 };
+            let sx = x + shot_dir * width / 2.0;
+            let sy = y - height * 0.4;
+            let travel = js_max(0.25, (hero_x - sx).abs() / 86.0);
+            shots.push(json!({
+                "x":sx,"y":sy,"vx":shot_dir * 86.0,
+                "vy":((hero_y - 11.0) - sy) / travel
+            }));
+            until = time + 0.28;
+            shot_count += 1;
+            if shot_count >= 3 {
+                state = "rest".to_owned();
+                until = time + 0.9;
+            }
+        }
+    } else if state == "tele" {
+        if time >= until {
+            state = "dash".to_owned();
+            until = time + 0.5;
+        }
+    } else if state == "dash" {
+        let dx = target_x - x;
+        let dy = target_y - y;
+        x += dx.signum() * js_min(dx.abs(), 150.0 * dt);
+        y += dy.signum() * js_min(dy.abs(), 90.0 * dt);
+        if time >= until {
+            state = "rest".to_owned();
+            until = time + 0.9;
+        }
+        if (hero_x - x).abs() < width / 2.0 + 9.0
+            && (hero_y - y).abs() < 15.0
+            && hero_jump < 7.0
+        {
+            stun_dir = Some(if hero_x < x { -1.0 } else { 1.0 });
+            hero_inv = 1.1;
+        }
+    } else if state == "rest" {
+        if time >= until {
+            state = "move".to_owned();
+            until = time + 1.3 + random_rest * 0.9;
+        }
+    }
+
+    x = clamp(x, 40.0, x_max);
+    y = clamp(y, top + 6.0, bottom);
+
+    let mut remaining_shots = Vec::with_capacity(shots.len());
+    for mut shot in shots {
+        let sx = field_number(&shot, "x") + field_number(&shot, "vx") * dt;
+        let sy = field_number(&shot, "y") + field_number(&shot, "vy") * dt;
+        if let Some(object) = shot.as_object_mut() {
+            object.insert("x".to_owned(), json!(sx));
+            object.insert("y".to_owned(), json!(sy));
+        }
+        if hero_inv <= 0.0
+            && (sx - hero_x).abs() < 6.0
+            && (sy - (hero_y - 11.0)).abs() < 10.0
+            && hero_jump < 7.0
+        {
+            let shot_velocity = field_number(&shot, "vx");
+            stun_dir = Some(if shot_velocity == 0.0 {
+                -1.0
+            } else {
+                shot_velocity.signum()
+            });
+            hero_inv = 1.1;
+            continue;
+        }
+        if sx > -6.0 && sx < arena_width + 6.0 {
+            remaining_shots.push(shot);
+        }
+    }
+
+    if let Some(object) = boss.as_object_mut() {
+        object.insert("x".to_owned(), json!(x));
+        object.insert("y".to_owned(), json!(y));
+        object.insert("st".to_owned(), json!(state));
+        object.insert("until".to_owned(), json!(until));
+        object.insert("tx".to_owned(), json!(target_x));
+        object.insert("ty".to_owned(), json!(target_y));
+        object.insert("dir".to_owned(), json!(dir));
+        object.insert("flash".to_owned(), json!(flash));
+        object.insert("lunge".to_owned(), json!(lunge));
+        object.insert("shots".to_owned(), json!(remaining_shots));
+        object.insert("k".to_owned(), json!(shot_count));
+    }
+
+    json!({"boss":boss,"stunDir":stun_dir})
+}
+
+#[cfg(test)]
+mod boss_ai_tests {
+    use super::advance_boss_ai;
+    use serde_json::json;
+
+    fn boss(state: &str) -> serde_json::Value {
+        json!({"x":200.0,"y":80.0,"st":state,"until":2.0,"dir":-1.0,
+            "flash":0.2,"lunge":1.0,"shots":[],"k":0,"tx":100.0,"ty":80.0})
+    }
+
+    fn hero(x: f64, y: f64) -> serde_json::Value {
+        json!({"x":x,"y":y,"jz":0.0,"inv":0.0})
+    }
+
+    fn arena(boss_state: serde_json::Value, hero_state: serde_json::Value) -> serde_json::Value {
+        json!({
+            "boss":boss_state,"hero":hero_state,"dt":0.1,"t":1.0,
+            "bossWidth":40.0,"bossHeight":30.0,"arenaWidth":192.0,"xMax":180.0,
+            "top":64.0,"bottom":102.0,"randomAim":0.2,"randomRest":0.5
+        })
+    }
+
+    #[test]
+    fn moves_and_faces_the_hero_during_the_move_phase() {
+        let result = advance_boss_ai(&arena(boss("move"), hero(100.0, 90.0)));
+        // El jefe se limita al borde derecho tras desplazarse.
+        assert_eq!(result["boss"]["x"].as_f64(), Some(180.0));
+        assert!((result["boss"]["y"].as_f64().unwrap() - 82.2).abs() < 1e-9);
+        assert_eq!(result["boss"]["dir"].as_f64(), Some(-1.0));
+        assert!((result["boss"]["flash"].as_f64().unwrap() - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn changes_move_phase_to_aim_or_telegraph_and_preserves_target() {
+        let mut input = arena(boss("move"), hero(150.0, 88.0));
+        input["boss"]["x"] = json!(190.0);
+        input["boss"]["until"] = json!(0.5);
+        let result = advance_boss_ai(&input);
+        assert_eq!(result["boss"]["st"], "aim");
+        assert_eq!(result["boss"]["tx"].as_f64(), Some(150.0));
+        assert_eq!(result["boss"]["ty"].as_f64(), Some(88.0));
+        assert!((result["boss"]["until"].as_f64().unwrap() - 1.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn emits_three_projectiles_over_the_shoot_phase() {
+        let mut input = arena(boss("shoot"), hero(100.0, 80.0));
+        input["boss"]["until"] = json!(0.5);
+        input["boss"]["k"] = json!(2);
+        let result = advance_boss_ai(&input);
+        assert_eq!(result["boss"]["st"], "rest");
+        assert_eq!(result["boss"]["shots"].as_array().unwrap().len(), 1);
+        assert_eq!(result["boss"]["k"].as_i64(), Some(3));
+        assert!((result["boss"]["shots"][0]["vx"].as_f64().unwrap() + 86.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn detects_dash_and_projectile_hits_without_mutating_the_browser_state() {
+        let mut dash = arena(boss("dash"), hero(200.0, 80.0));
+        dash["boss"]["x"] = json!(200.0);
+        dash["boss"]["tx"] = json!(200.0);
+        dash["boss"]["until"] = json!(3.0);
+        let dash_hit = advance_boss_ai(&dash);
+        assert_eq!(dash_hit["stunDir"].as_f64(), Some(1.0));
+
+        let mut projectile = arena(boss("rest"), hero(80.0, 80.0));
+        projectile["boss"]["x"] = json!(150.0);
+        projectile["boss"]["shots"] = json!([{"x":80.0,"y":69.0,"vx":0.0,"vy":0.0}]);
+        let shot_hit = advance_boss_ai(&projectile);
+        assert_eq!(shot_hit["stunDir"].as_f64(), Some(-1.0));
+        assert_eq!(shot_hit["boss"]["shots"].as_array().unwrap().len(), 0);
+    }
+}
+
+
+/// Avanza la física del héroe en la arena del jefe. La entrada del usuario se
+/// muestrea en JavaScript; el estado, movimiento, colisiones y salto se calculan aquí.
+pub fn advance_boss_hero(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let mode = input.get("mode").and_then(Value::as_str).unwrap_or("intro");
+    let weapon = input.get("weapon").and_then(Value::as_str).unwrap_or("melee");
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+
+    let min_x = input.get("minX").map(|v| number(Some(v))).unwrap_or(12.0);
+    let max_x = input.get("maxX").map(|v| number(Some(v))).unwrap_or(180.0);
+    let top = input.get("top").map(|v| number(Some(v))).unwrap_or(64.0);
+    let bottom = input.get("bottom").map(|v| number(Some(v))).unwrap_or(102.0);
+
+    let mut x = field_number(&hero, "x");
+    let mut y = field_number(&hero, "y");
+    let mut dir = field_number(&hero, "dir");
+    let mut ft = field_number(&hero, "ft");
+    let mut fr = field_number(&hero, "fr");
+    let mut pose = hero.get("pose").and_then(Value::as_str).unwrap_or("idle").to_owned();
+    let mut until = field_number(&hero, "until");
+    let t0 = field_number(&hero, "t0");
+    let mut flash = field_number(&hero, "flash");
+    let mut inv = field_number(&hero, "inv");
+    let mut atk = field_number(&hero, "atk");
+    let mut jz = field_number(&hero, "jz");
+    let mut jv = field_number(&hero, "jv");
+    let mut kx = field_number(&hero, "kx");
+    let mut red = field_number(input, "red");
+    let mut jumped = false;
+    let mut landed = false;
+    let mut moved = false;
+
+    if jz > 0.0 {
+        jv -= 260.0 * dt;
+        jz += jv * dt;
+        if jz <= 0.0 {
+            jz = 0.0;
+            jv = 0.0;
+            landed = true;
+        }
+    }
+    if input.get("jump").is_some_and(truthy)
+        && jz <= 0.0
+        && !matches!(mode, "win" | "dying" | "dead")
+    {
+        jv = 92.0;
+        jz = 0.01;
+        jumped = true;
+    }
+
+    flash = js_max(0.0, flash - dt);
+    inv = js_max(0.0, inv - dt);
+    red = js_max(0.0, red - dt * 1.6);
+    if until != 0.0 && time >= until {
+        until = 0.0;
+        pose = "idle".to_owned();
+    }
+    if pose == "atk" {
+        let duration = if weapon == "melee" { 0.3 } else { 0.22 };
+        atk = clamp((time - t0) / duration, 0.0, 1.0);
+    }
+
+    if matches!(mode, "fight" | "loot") {
+        let vx = field_number(input, "right") - field_number(input, "left");
+        let vy = field_number(input, "down") - field_number(input, "up");
+        let speed = if pose == "atk" { 36.0 } else { 54.0 };
+        if vx != 0.0 || vy != 0.0 {
+            x = clamp(x + vx * speed * dt * if vy != 0.0 { 0.8 } else { 1.0 }, min_x, max_x);
+            y = clamp(y + vy * speed * 0.7 * dt * if vx != 0.0 { 0.8 } else { 1.0 }, top, bottom);
+            if vx != 0.0 {
+                dir = if vx > 0.0 { 1.0 } else { -1.0 };
+            }
+            ft += dt * 9.0;
+            fr = ft.floor().rem_euclid(4.0);
+            if until == 0.0 {
+                pose = "walk".to_owned();
+            }
+            moved = true;
+        } else if until == 0.0 {
+            pose = "idle".to_owned();
+        }
+    }
+
+    // El jefe es sólido mientras el combate o su pregunta están activos.
+    if matches!(mode, "fight" | "ask" | "special") {
+        let boss_x = field_number(input, "bossX");
+        let boss_y = field_number(input, "bossY");
+        let half_width = field_number(input, "bossHalfWidth");
+        let x0 = boss_x - half_width;
+        let x1 = boss_x + half_width;
+        if (y - boss_y).abs() < 8.0 && x > x0 - 4.0 && x < x1 + 4.0 {
+            x = clamp(if x < boss_x { x0 - 4.0 } else { x1 + 4.0 }, min_x, max_x);
+        }
+    }
+
+    if kx != 0.0 {
+        let step = kx.signum() * js_min(kx.abs(), 90.0 * dt);
+        x = clamp(x + step, min_x, max_x);
+        kx -= step;
+    }
+
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("x".to_owned(), json!(x));
+        object.insert("y".to_owned(), json!(y));
+        object.insert("dir".to_owned(), json!(dir));
+        object.insert("ft".to_owned(), json!(ft));
+        object.insert("fr".to_owned(), json!(fr));
+        object.insert("pose".to_owned(), json!(pose));
+        object.insert("until".to_owned(), json!(until));
+        object.insert("flash".to_owned(), json!(flash));
+        object.insert("inv".to_owned(), json!(inv));
+        object.insert("atk".to_owned(), json!(atk));
+        object.insert("jz".to_owned(), json!(jz));
+        object.insert("jv".to_owned(), json!(jv));
+        object.insert("kx".to_owned(), json!(kx));
+    }
+
+    json!({"hero":hero,"red":red,"jumped":jumped,"landed":landed,"moved":moved})
+}
+
+#[cfg(test)]
+mod boss_hero_tests {
+    use super::advance_boss_hero;
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":34.0,"y":80.0,"dir":1.0,"fr":0,"ft":0.0,"pose":"idle",
+            "until":0.0,"t0":0.0,"flash":0.0,"inv":0.0,"atk":0.0,
+            "jz":0.0,"jv":0.0,"kx":0.0})
+    }
+
+    #[test]
+    fn moves_the_hero_and_updates_the_walk_animation() {
+        let result = advance_boss_hero(&json!({
+            "hero":hero(),"mode":"fight","weapon":"melee","dt":0.1,"t":0.1,
+            "left":0.0,"right":1.0,"up":0.0,"down":0.0,"red":0.0,
+            "minX":12.0,"maxX":180.0,"top":64.0,"bottom":102.0,
+            "bossX":300.0,"bossY":80.0,"bossHalfWidth":20.0
+        }));
+        assert!((result["hero"]["x"].as_f64().unwrap() - 39.4).abs() < 1e-9);
+        assert_eq!(result["hero"]["pose"], "walk");
+        assert_eq!(result["hero"]["dir"].as_f64(), Some(1.0));
+        assert!((result["hero"]["ft"].as_f64().unwrap() - 0.9).abs() < 1e-9);
+        assert_eq!(result["moved"], true);
+    }
+
+    #[test]
+    fn jumps_once_only_when_grounded_and_not_in_a_terminal_mode() {
+        let input = json!({
+            "hero":hero(),"mode":"fight","weapon":"melee","dt":0.0,"t":0.0,
+            "jump":true,"left":0.0,"right":0.0,"up":0.0,"down":0.0,"red":0.0
+        });
+        let jumped = advance_boss_hero(&input);
+        assert_eq!(jumped["jumped"], true);
+        assert!((jumped["hero"]["jz"].as_f64().unwrap() - 0.01).abs() < 1e-12);
+        assert_eq!(jumped["hero"]["jv"].as_f64(), Some(92.0));
+
+        let mut airborne = input.clone();
+        airborne["hero"]["jz"] = json!(2.0);
+        assert_eq!(advance_boss_hero(&airborne)["jumped"], false);
+
+        let mut dead = input;
+        dead["mode"] = json!("dying");
+        assert_eq!(advance_boss_hero(&dead)["jumped"], false);
+    }
+
+    #[test]
+    fn prevents_the_hero_from_crossing_the_boss_and_applies_knockback() {
+        let mut state = hero();
+        state["x"] = json!(290.0);
+        state["kx"] = json!(10.0);
+        let result = advance_boss_hero(&json!({
+            "hero":state,"mode":"ask","weapon":"melee","dt":0.1,"t":0.1,
+            "left":0.0,"right":0.0,"up":0.0,"down":0.0,"red":0.0,
+            "minX":12.0,"maxX":400.0,"top":64.0,"bottom":102.0,
+            "bossX":300.0,"bossY":80.0,"bossHalfWidth":20.0
+        }));
+        // Primero se resuelve la solidez del jefe y luego el empuje recibido.
+        assert!(result["hero"]["x"].as_f64().unwrap() > 276.0);
+        assert!((result["hero"]["kx"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+    }
+}
+
+
+
+
+/// Resuelve la transición de respuesta del modo carrera: el navegador recibe
+/// el input, pero estado, temporizadores lógicos y retroceso se calculan en Rust.
+pub fn resolve_run_answer(input: &Value) -> Value {
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut enemies = input.get("enemies").and_then(Value::as_array).cloned().unwrap_or_default();
+    let index = input.get("idx").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let time = field_number(input, "t");
+    let good = input.get("good").is_some_and(truthy);
+    let mut red = field_number(input, "red");
+
+    let Some(enemy) = enemies.get_mut(index) else {
+        return json!({"accepted":false,"hero":hero,"enemies":enemies,
+            "mode":input.get("mode").and_then(Value::as_str).unwrap_or("walk"),"red":red});
+    };
+
+    let mode;
+    if good {
+        mode = "good";
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("pose".to_owned(), json!("atk"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.45));
+        }
+        if let Some(object) = enemy.as_object_mut() {
+            object.insert("hitAt".to_owned(), json!(time + 0.28));
+            object.insert("deadAt".to_owned(), json!(time + 0.6));
+        }
+    } else {
+        mode = "bad";
+        red = 0.5;
+        let hero_x = field_number(&hero, "x");
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("x".to_owned(), json!(hero_x - 14.0));
+            object.insert("pose".to_owned(), json!("hit"));
+            object.insert("t0".to_owned(), json!(time));
+            object.insert("until".to_owned(), json!(time + 0.7));
+            object.insert("flash".to_owned(), json!(0.7));
+        }
+        if let Some(object) = enemy.as_object_mut() {
+            object.insert("lt".to_owned(), json!(time));
+        }
+    }
+    json!({"accepted":true,"hero":hero,"enemies":enemies,"mode":mode,"red":red})
+}
+
+
+pub fn advance_run_state(input: &Value) -> Value {
+    let dt = field_number(input, "dt");
+    let time = field_number(input, "t");
+    let mut hero = input.get("hero").cloned().unwrap_or_else(|| json!({}));
+    let mut enemies = input.get("enemies").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut mode = input.get("mode").and_then(Value::as_str).unwrap_or("walk").to_owned();
+    let idx = input.get("idx").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let mut camera = field_number(input, "cam");
+    let mut red = field_number(input, "red");
+    let mut moved = input.get("moved").is_some_and(truthy);
+    let mut just_moved = false;
+    let mut landed = false;
+    let mut ask = false;
+    let mut win = false;
+    let mut jumped = false;
+    let mut enemy_hit = Vec::new();
+    let mut enemy_dead = Vec::new();
+
+    let hero_x = field_number(&hero, "x");
+    let hero_dir = field_number(&hero, "dir");
+    let hero_pose = hero.get("pose").and_then(Value::as_str).unwrap_or("idle").to_owned();
+    let hero_until = field_number(&hero, "until");
+    let hero_t0 = field_number(&hero, "t0");
+    let hero_flash = field_number(&hero, "flash");
+    let hero_jz = field_number(&hero, "jz");
+    let hero_jv = field_number(&hero, "jv");
+    let mut next_x = hero_x;
+    let mut next_dir = hero_dir;
+    let mut next_pose = hero_pose;
+    let mut next_until = hero_until;
+    let mut next_flash = hero_flash;
+    let mut next_jz = hero_jz;
+    let mut next_jv = hero_jv;
+
+    if next_jz > 0.0 {
+        next_jv -= 260.0 * dt;
+        next_jz += next_jv * dt;
+        if next_jz <= 0.0 {
+            next_jz = 0.0;
+            next_jv = 0.0;
+            landed = true;
+        }
+    }
+    // Consume la pulsación una sola vez; el sonido sigue siendo responsabilidad del navegador.
+    if input.get("jump").is_some_and(truthy) && next_jz <= 0.0 && mode != "win" {
+        next_jv = 92.0;
+        next_jz = 0.01;
+        jumped = true;
+    }
+    next_flash = js_max(0.0, next_flash - dt);
+    red = js_max(0.0, red - dt * 1.6);
+    if next_until != 0.0 && time >= next_until {
+        next_until = 0.0;
+        next_pose = "idle".to_owned();
+    }
+    if next_pose == "atk" {
+        let attack = clamp((time - hero_t0) / 0.45, 0.0, 1.0);
+        if let Some(object) = hero.as_object_mut() {
+            object.insert("atk".to_owned(), json!(attack));
+        }
+    }
+
+    let enemy_x = enemies.get(idx).map(|enemy| field_number(enemy, "x"));
+    if mode == "walk" {
+        let velocity = field_number(input, "right") - field_number(input, "left");
+        if velocity != 0.0 {
+            next_dir = if velocity > 0.0 { 1.0 } else { -1.0 };
+            next_x = js_max(14.0, next_x + velocity * 58.0 * dt);
+            let foot_time = field_number(&hero, "ft") + dt * 9.0;
+            let frame = foot_time.floor().rem_euclid(4.0) as u64;
+            if next_until == 0.0 {
+                next_pose = "walk".to_owned();
+            }
+            if !moved {
+                moved = true;
+                just_moved = true;
+            }
+            if let Some(object) = hero.as_object_mut() {
+                object.insert("ft".to_owned(), json!(foot_time));
+                object.insert("fr".to_owned(), json!(frame));
+            }
+        } else if next_until == 0.0 {
+            next_pose = "idle".to_owned();
+        }
+
+        if let Some(target_x) = enemy_x {
+            let stop = field_number(input, "stop");
+            if next_x >= target_x - stop {
+                next_x = target_x - stop;
+                next_dir = 1.0;
+                mode = "ask".to_owned();
+                ask = true;
+                if let Some(enemy) = enemies.get_mut(idx).and_then(Value::as_object_mut) {
+                    enemy.insert("st".to_owned(), json!("ask"));
+                }
+            }
+        } else {
+            let trophy_x = field_number(input, "trophyX");
+            if next_x >= trophy_x - 8.0 {
+                next_x = trophy_x - 8.0;
+                mode = "win".to_owned();
+                win = true;
+            }
+        }
+    } else if matches!(mode.as_str(), "ask" | "bad" | "good") {
+        next_dir = 1.0;
+        if let Some(target_x) = enemy_x {
+            let stop = field_number(input, "stop");
+            if next_x < target_x - stop {
+                next_x = js_min(target_x - stop, next_x + 90.0 * dt);
+            }
+        }
+    }
+
+    for (enemy_index, enemy) in enemies.iter_mut().enumerate() {
+        let mut state = enemy.get("st").and_then(Value::as_str).unwrap_or("").to_owned();
+        let mut progress = field_number(enemy, "p");
+        let hit_at = enemy.get("hitAt").and_then(Value::as_f64);
+        let dead_at = enemy.get("deadAt").and_then(Value::as_f64);
+        let mut just_died = false;
+        if state != "dead" && hit_at.is_some_and(|at| time >= at) {
+            state = "hit".to_owned();
+            enemy_hit.push(enemy_index);
+        }
+        if state != "dead" && dead_at.is_some_and(|at| time >= at) {
+            state = "dead".to_owned();
+            progress = 0.0;
+            just_died = true;
+            enemy_dead.push(enemy_index);
+        }
+        if state == "dead" && progress < 1.0 && !just_died {
+            progress += dt / 0.7;
+        }
+        let last_hit = field_number(enemy, "lt");
+        let elapsed = time - last_hit;
+        let lunge = if elapsed < 0.5 {
+            (elapsed / 0.5 * std::f64::consts::PI).sin() * 13.0
+        } else {
+            0.0
+        };
+        if let Some(object) = enemy.as_object_mut() {
+            object.insert("st".to_owned(), json!(state));
+            object.insert("p".to_owned(), json!(progress));
+            object.insert("lunge".to_owned(), json!(lunge));
+            if hit_at.is_some_and(|at| time >= at) {
+                object.insert("hitAt".to_owned(), Value::Null);
+            }
+            if dead_at.is_some_and(|at| time >= at) {
+                object.insert("deadAt".to_owned(), Value::Null);
+            }
+        }
+    }
+
+    let trophy_x = field_number(input, "trophyX");
+    let width = input.get("width").map(|value| number(Some(value))).unwrap_or(192.0);
+    let max_camera = trophy_x + 60.0 - width;
+    let target_camera = clamp(next_x - 70.0, 0.0, max_camera);
+    camera += (target_camera - camera) * js_min(1.0, dt * 8.0);
+
+    if let Some(object) = hero.as_object_mut() {
+        object.insert("x".to_owned(), json!(next_x));
+        object.insert("dir".to_owned(), json!(next_dir));
+        object.insert("pose".to_owned(), json!(next_pose));
+        object.insert("until".to_owned(), json!(next_until));
+        object.insert("flash".to_owned(), json!(next_flash));
+        object.insert("jz".to_owned(), json!(next_jz));
+        object.insert("jv".to_owned(), json!(next_jv));
+    }
+
+    json!({
+        "hero":hero,"enemies":enemies,"mode":mode,"cam":camera,"red":red,"moved":moved,
+        "justMoved":just_moved,"landed":landed,"ask":ask,"win":win,"jumped":jumped,
+        "enemyHit":enemy_hit,"enemyDead":enemy_dead
+    })
+}
+
+
+
+#[cfg(test)]
+mod run_answer_tests {
+    use super::{advance_run_state, resolve_run_answer};
+    use serde_json::json;
+
+    fn hero() -> serde_json::Value {
+        json!({"x":174.0,"dir":1.0,"fr":0,"ft":0.0,"pose":"idle",
+            "until":0.0,"t0":0.0,"flash":0.0,"atk":0.0,"jz":0.0,"jv":0.0})
+    }
+
+    fn enemy() -> serde_json::Value {
+        json!({"x":210.0,"st":"ask","p":0.0,"lunge":0.0,"lt":-9.0})
+    }
+
+    #[test]
+    fn correct_answer_schedules_hit_and_death_states_in_rust() {
+        let result = resolve_run_answer(&json!({
+            "hero":hero(),"enemies":[enemy()],"idx":0,"t":1.0,"good":true,"red":0.0
+        }));
+        assert_eq!(result["accepted"], true);
+        assert_eq!(result["mode"], "good");
+        assert_eq!(result["hero"]["pose"], "atk");
+        assert!((result["hero"]["until"].as_f64().unwrap() - 1.45).abs() < 1e-9);
+        assert!((result["enemies"][0]["hitAt"].as_f64().unwrap() - 1.28).abs() < 1e-9);
+        assert!((result["enemies"][0]["deadAt"].as_f64().unwrap() - 1.6).abs() < 1e-9);
+
+        let mut state = json!({
+            "hero":result["hero"],"enemies":result["enemies"],"idx":0,
+            "mode":"good","cam":0.0,"red":0.0,"moved":true,
+            "t":1.3,"dt":0.02,"left":0.0,"right":0.0,
+            "trophyX":490.0,"width":192.0,"stop":36.0
+        });
+        let hit = advance_run_state(&state);
+        assert_eq!(hit["enemies"][0]["st"], "hit");
+        assert_eq!(hit["enemyHit"], json!([0]));
+        assert_eq!(hit["enemyDead"], json!([]));
+
+        state["enemies"] = hit["enemies"].clone();
+        state["t"] = json!(1.61);
+        state["dt"] = json!(0.01);
+        let dead = advance_run_state(&state);
+        assert_eq!(dead["enemies"][0]["st"], "dead");
+        assert_eq!(dead["enemyDead"], json!([0]));
+        assert_eq!(dead["enemies"][0]["p"], 0.0);
+    }
+
+    #[test]
+    fn wrong_answer_applies_the_legacy_hit_reaction_without_revealing_an_answer() {
+        let result = resolve_run_answer(&json!({
+            "hero":hero(),"enemies":[enemy()],"idx":0,"t":2.0,"good":false,"red":0.0
+        }));
+        assert_eq!(result["accepted"], true);
+        assert_eq!(result["mode"], "bad");
+        assert_eq!(result["hero"]["pose"], "hit");
+        assert_eq!(result["hero"]["x"], 160.0);
+        assert_eq!(result["hero"]["flash"], 0.7);
+        assert_eq!(result["red"], 0.5);
+        assert_eq!(result["enemies"][0]["lt"], 2.0);
+    }
+
+    #[test]
+    fn invalid_enemy_slot_is_rejected_without_mutating_state() {
+        let result = resolve_run_answer(&json!({
+            "hero":hero(),"enemies":[],"idx":0,"t":2.0,"good":true,"mode":"ask","red":0.1
+        }));
+        assert_eq!(result["accepted"], false);
+        assert_eq!(result["hero"]["x"], 174.0);
+        assert_eq!(result["mode"], "ask");
+    }
+}
+
+
+#[cfg(test)]
+mod run_state_tests {
+    use super::advance_run_state;
+    use serde_json::json;
+
+    fn hero(x: f64) -> serde_json::Value {
+        json!({
+            "x":x,"dir":1,"fr":0,"ft":0,"pose":"idle","until":0,"t0":0,
+            "flash":0,"atk":0,"jz":0,"jv":0
+        })
+    }
+
+    #[test]
+    fn walking_updates_hero_animation_camera_and_first_movement_event() {
+        let result = advance_run_state(&json!({
+            "hero":hero(90.0),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
+            "idx":0,"mode":"walk","cam":0,"red":0,"t":0.05,"dt":0.05,
+            "left":0,"right":1,"moved":false,"trophyX":490,"width":192,"stop":36
+        }));
+        assert_eq!(result["hero"]["x"].as_f64(),Some(92.9));
+        assert_eq!(result["hero"]["dir"].as_f64(),Some(1.0));
+        assert_eq!(result["hero"]["pose"],"walk");
+        assert_eq!(result["hero"]["ft"].as_f64(),Some(0.45));
+        assert_eq!(result["moved"],true);
+        assert_eq!(result["justMoved"],true);
+        assert!(result["cam"].as_f64().unwrap() > 0.0);
+        assert_eq!(result["ask"],false);
+    }
+
+    #[test]
+    fn reaching_an_enemy_stops_hero_and_enters_question_mode() {
+        let result = advance_run_state(&json!({
+            "hero":hero(174.0),"enemies":[{"x":210,"st":"idle","p":0,"lunge":0,"lt":-9}],
+            "idx":0,"mode":"walk","cam":0,"red":0,"t":1,"dt":0.016,
+            "left":0,"right":0,"moved":true,"trophyX":490,"width":192,"stop":36
+        }));
+        assert_eq!(result["hero"]["x"],174.0);
+        assert_eq!(result["mode"],"ask");
+        assert_eq!(result["ask"],true);
+        assert_eq!(result["enemies"][0]["st"],"ask");
+    }
+
+    #[test]
+    fn reaching_the_trophy_ends_the_walk_and_triggers_win_once() {
+        let result = advance_run_state(&json!({
+            "hero":hero(350.0),"enemies":[],
+            "idx":0,"mode":"walk","cam":0,"red":0,"t":1,"dt":0.016,
+            "left":0,"right":0,"moved":true,"trophyX":358,"width":192,"stop":36
+        }));
+        assert_eq!(result["hero"]["x"],350.0);
+        assert_eq!(result["mode"],"win");
+        assert_eq!(result["win"],true);
+    }
+
+    #[test]
+    fn updating_enemy_death_lunge_jump_landing_and_flash_remains_deterministic() {
+        let mut state = hero(26.0);
+        state["jz"] = json!(0.01);
+        state["jv"] = json!(-10.0);
+        state["flash"] = json!(0.3);
+        let result = advance_run_state(&json!({
+            "hero":state,
+            "enemies":[{"x":210,"st":"dead","p":0.2,"lunge":0,"lt":0.75}],
+            "idx":0,"mode":"ask","cam":0,"red":0.5,"t":1.0,"dt":0.1,
+            "left":0,"right":0,"moved":true,"trophyX":490,"width":192,"stop":36
+        }));
+        assert_eq!(result["landed"],true);
+        assert_eq!(result["hero"]["jz"],0.0);
+        assert!((result["hero"]["flash"].as_f64().unwrap() - 0.2).abs() < 1e-9);
+        assert!((result["red"].as_f64().unwrap() - 0.34).abs() < 1e-9);
+        assert!(result["enemies"][0]["p"].as_f64().unwrap() > 0.34);
+        assert!((result["enemies"][0]["lunge"].as_f64().unwrap() - 13.0).abs() < 1e-9);
+    }
+}
+
 
 fn person_color(color: &Value, light: f64, ambient: &Value) -> String {
     let channels = (0..3)
@@ -4585,6 +8586,343 @@ pub fn score_level(input: &Value) -> Value {
     })
 }
 
+
+
+/// Filtra los programas activos del jugador y combina sus metadatos con el nivel
+/// calculado por Rust. El programa actual siempre aparece aunque tenga score cero.
+
+
+
+/// Materializa los programas curriculares a partir de módulos compartidos.
+/// Rust asigna números de unidad/sección, metadatos de materia y etapas;
+/// los contenidos de cada módulo se suministran como datos JSON desde el host.
+pub fn compose_curriculum(input: &Value) -> Value {
+    let embedded_modules = serde_json::from_str::<Value>(include_str!("../data/curricular-modules.json"))
+        .unwrap_or_else(|_|json!({}));
+    let modules = input.get("modules").filter(|value|value.is_object()).unwrap_or(&embedded_modules);
+    let definitions = input.get("programs").and_then(Value::as_array).cloned()
+        .or_else(||serde_json::from_str::<Value>(include_str!("../data/program-definitions.json")).ok()
+            .and_then(|value|value.as_array().cloned()))
+        .unwrap_or_default();
+    let upcoming = input.get("upcomingPrograms").and_then(Value::as_array).cloned()
+        .or_else(||serde_json::from_str::<Value>(include_str!("../data/upcoming-programs.json")).ok()
+            .and_then(|value|value.as_array().cloned()))
+        .unwrap_or_default();
+    let mut courses = Vec::new();
+    let mut missing_modules = Vec::new();
+
+    for definition in definitions {
+        let module_ids = definition.get("moduleIds").and_then(Value::as_array).cloned().unwrap_or_default();
+        let stages = definition.get("stages").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut units = Vec::new();
+
+        for (module_index,module_id) in module_ids.iter().enumerate() {
+            let module_key = js_property_key(module_id);
+            let Some(module) = modules.get(&module_key) else {
+                missing_modules.push(module_id.clone());
+                continue;
+            };
+            let module_units = module.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+            let stage = stages.iter().find(|stage| {
+                stage.get("moduleIds").and_then(Value::as_array)
+                    .is_some_and(|ids|ids.iter().any(|id|id==module_id))
+            });
+            let unit_number = stage
+                .and_then(|stage|stage.get("moduleIds").and_then(Value::as_array))
+                .and_then(|ids|ids.iter().position(|id|id==module_id))
+                .unwrap_or(module_index) + 1;
+
+            for (section_index,unit) in module_units.iter().enumerate() {
+                let mut composed = unit.as_object().cloned().unwrap_or_default();
+                composed.insert("n".to_owned(),json!(unit_number));
+                composed.insert("section".to_owned(),json!(section_index+1));
+                if let Some(value)=module.get("id") { composed.insert("subjectId".to_owned(),value.clone()); }
+                if let Some(value)=module.get("name") { composed.insert("subjectName".to_owned(),value.clone()); }
+                composed.insert("etapa".to_owned(),stage.and_then(|value|value.get("n")).cloned().unwrap_or(Value::Null));
+                composed.insert("etapaName".to_owned(),stage.and_then(|value|value.get("name")).cloned().unwrap_or(Value::Null));
+                composed.insert("etapaAbout".to_owned(),stage.and_then(|value|value.get("about")).cloned().unwrap_or(Value::Null));
+                units.push(Value::Object(composed));
+            }
+        }
+
+        let mut program = definition.as_object().cloned().unwrap_or_default();
+        if !program.contains_key("plannedModules") { program.insert("plannedModules".to_owned(),json!([])); }
+        if !program.contains_key("stages") { program.insert("stages".to_owned(),json!([])); }
+        program.insert("units".to_owned(),Value::Array(units));
+        courses.push(Value::Object(program));
+    }
+
+    let mut catalog = courses.clone();
+    catalog.extend(upcoming.iter().cloned());
+    json!({
+        "courses":courses,
+        "upcomingPrograms":upcoming,
+        "programCatalog":catalog,
+        "missingModules":missing_modules
+    })
+}
+
+#[cfg(test)]
+mod curriculum_composition_tests {
+    use super::compose_curriculum;
+    use serde_json::json;
+
+    #[test]
+    fn composes_shared_modules_into_program_units_and_sections() {
+        let result=compose_curriculum(&json!({
+            "modules":{
+                "counting":{"id":"conteo","name":"Conteo","units":[
+                    {"id":"c1","title":"Conteo básico"},
+                    {"id":"c2","title":"Conteo avanzado"}
+                ]},
+                "calculus":{"id":"calculo","name":"Cálculo","units":[
+                    {"id":"d1","title":"Derivadas"}
+                ]},
+                "linear":{"id":"algebra-lineal","name":"Álgebra Lineal","units":[
+                    {"id":"l1","title":"Sistemas"}
+                ]}
+            },
+            "programs":[
+                {"id":"preschool","name":"Preescolar","moduleIds":["counting"]},
+                {"id":"engineering","name":"Ingeniería","moduleIds":["calculus","linear"],
+                    "stages":[
+                        {"n":1,"name":"Etapa 1","moduleIds":["calculus"]},
+                        {"n":2,"name":"Etapa 2","moduleIds":["linear"],"about":"Vectores"}
+                    ]}
+            ],
+            "upcomingPrograms":[{"id":"primary","status":"Próximamente"}]
+        }));
+        assert_eq!(result["courses"][0]["units"][0]["n"],1);
+        assert_eq!(result["courses"][0]["units"][1]["section"],2);
+        assert_eq!(result["courses"][0]["units"][0]["subjectId"],"conteo");
+        assert_eq!(result["courses"][0]["plannedModules"],json!([]));
+        assert_eq!(result["courses"][1]["units"][0]["n"],1);
+        assert_eq!(result["courses"][1]["units"][0]["section"],1);
+        assert_eq!(result["courses"][1]["units"][0]["etapa"],1);
+        assert_eq!(result["courses"][1]["units"][1]["n"],1);
+        assert_eq!(result["courses"][1]["units"][1]["etapa"],2);
+        assert_eq!(result["courses"][1]["units"][1]["etapaAbout"],"Vectores");
+        assert_eq!(result["programCatalog"].as_array().unwrap().len(),3);
+        assert_eq!(result["missingModules"],json!([]));
+    }
+
+    #[test]
+    fn reports_missing_module_ids_instead_of_silently_failing() {
+        let result=compose_curriculum(&json!({
+            "modules":{},
+            "programs":[{"id":"x","moduleIds":["missing"]}],
+            "upcomingPrograms":[]
+        }));
+        assert_eq!(result["missingModules"],json!(["missing"]));
+        assert_eq!(result["courses"][0]["units"],json!([]));
+    }
+
+    #[test]
+    fn loads_embedded_curriculum_when_the_host_does_not_supply_modules() {
+        let result = compose_curriculum(&json!({}));
+        assert_eq!(result["courses"].as_array().unwrap().len(), 2);
+        assert!(!result["courses"][0]["units"].as_array().unwrap().is_empty());
+        assert_eq!(result["upcomingPrograms"].as_array().unwrap().len(), 6);
+        assert_eq!(result["missingModules"], json!([]));
+    }
+
+}
+    
+pub fn migrate_course_state(input: &Value) -> Value {
+    fn score_value(scores: &Map<String,Value>, key: &str) -> f64 {
+        scores.get(key).map(|value|number(Some(value))).unwrap_or(0.0)
+    }
+    fn add_score(scores: &mut Map<String,Value>, key: &str, amount: f64) {
+        let current = scores.get(key).map(|value|number(Some(value))).unwrap_or(0.0);
+        scores.insert(key.to_owned(),json!(current + amount));
+    }
+    let mut state = input.get("state").cloned().filter(Value::is_object).unwrap_or_else(||json!({}));
+    let embedded_modules = serde_json::from_str::<Value>(include_str!("../data/curricular-modules.json"))
+        .unwrap_or_else(|_|json!({}));
+    let modules = input.get("modules").filter(|value|value.is_object()).unwrap_or(&embedded_modules);
+    let courses = input.get("courses").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut object = state.as_object().cloned().unwrap_or_default();
+    let mut scores = object.get("sc").and_then(Value::as_object).cloned().unwrap_or_default();
+    let progress = object.get("pl").unwrap_or(&Value::Null);
+    let mut migrated = false;
+    let mut legacy_ing_migrated = false;
+
+    let module_score = |module_id: &str| -> f64 {
+        let Some(module) = modules.get(module_id) else { return 0.0 };
+        let mut ids = HashSet::<String>::new();
+        if let Some(units) = module.get("units").and_then(Value::as_array) {
+            for unit in units {
+                if let Some(nodes) = unit.get("nodes").and_then(Value::as_array) {
+                    for node in nodes {
+                        if let Some(lesson_ids) = node.get("lessons").and_then(Value::as_array) {
+                            for id in lesson_ids {
+                                if truthy(id) { ids.insert(js_property_key(id)); }
+                            }
+                        } else if let Some(id) = node.get("lessonId").filter(|value|truthy(value)) {
+                            ids.insert(js_property_key(id));
+                        }
+                    }
+                }
+            }
+        }
+        ids.iter().filter(|id|progress.get(id.as_str()).is_some_and(truthy)).count() as f64 * 10.0
+    };
+
+    if scores.contains_key("ing") {
+        let legacy = js_max(0.0,score_value(&scores,"ing"));
+        let pre = module_score("conteo");
+        let systems = module_score("sistemas-numeracion");
+        let observed = pre + systems;
+        let scale = if observed > legacy && observed > 0.0 { legacy / observed } else { 1.0 };
+        let pre_share = js_min(legacy,((pre * scale / 10.0) + 0.5).floor() * 10.0);
+        let systems_share = js_min(js_max(0.0,legacy-pre_share),((systems * scale / 10.0)+0.5).floor()*10.0);
+        let computing_share = js_max(0.0,legacy-pre_share-systems_share);
+        add_score(&mut scores,"preescolar",pre_share);
+        add_score(&mut scores,"primaria",systems_share);
+        if computing_share > 0.0 { add_score(&mut scores,"ingenieria-computacion",computing_share); }
+        scores.remove("ing");
+        migrated = true;
+        legacy_ing_migrated = true;
+    }
+
+    if !legacy_ing_migrated {
+        let computing = js_max(0.0,score_value(&scores,"ingenieria-computacion"));
+        let systems = module_score("sistemas-numeracion");
+        let moved = js_min(computing,systems);
+        if moved > 0.0 {
+            let remainder = computing-moved;
+            if remainder == 0.0 { scores.remove("ingenieria-computacion"); }
+            else { scores.insert("ingenieria-computacion".to_owned(),json!(remainder)); }
+            add_score(&mut scores,"primaria",moved);
+            migrated = true;
+        }
+    }
+    if scores.contains_key("calc") {
+        let legacy = score_value(&scores,"calc");
+        add_score(&mut scores,"ingenieria-computacion",legacy);
+        scores.remove("calc");
+        migrated = true;
+    }
+
+    let mut current_id = object.get("cr").cloned().unwrap_or(Value::Null);
+    match current_id.as_str() {
+        Some("ing") => { current_id=json!("preescolar"); migrated=true; }
+        Some("calc") => { current_id=json!("ingenieria-computacion"); migrated=true; }
+        _ => {}
+    }
+    if !courses.iter().any(|course|course.get("id")==Some(&current_id)) {
+        current_id = courses.first().and_then(|course|course.get("id")).cloned().unwrap_or(Value::Null);
+        migrated = true;
+    }
+    object.insert("sc".to_owned(),Value::Object(scores));
+    object.insert("cr".to_owned(),current_id);
+    state=Value::Object(object);
+    json!({"state":state,"migrated":migrated})
+}
+
+#[cfg(test)]
+mod course_state_migration_tests {
+    use super::migrate_course_state;
+    use serde_json::json;
+    fn modules()->serde_json::Value {
+        json!({
+            "conteo":{"units":[{"nodes":[{"lessons":["c1","c2"]},{"lessonId":"c1"}]}]},
+            "sistemas-numeracion":{"units":[{"nodes":[{"lessons":["n1","n2"]}]}]}
+        })
+    }
+    fn courses()->serde_json::Value {
+        json!([{"id":"preescolar"},{"id":"ingenieria-computacion"},{"id":"primaria"}])
+    }
+    #[test]
+    fn distributes_legacy_score_using_completed_lessons_and_maps_course_id() {
+        let r=migrate_course_state(&json!({
+            "state":{"cr":"ing","pl":{"c1":true,"c2":true,"n1":true},
+                "sc":{"ing":40,"preescolar":5,"primaria":1,"ingenieria-computacion":2}},
+            "modules":modules(),"courses":courses()
+        }));
+        assert_eq!(r["state"]["cr"],"preescolar");
+        assert_eq!(r["state"]["sc"]["preescolar"],25.0);
+        assert_eq!(r["state"]["sc"]["primaria"],11.0);
+        assert_eq!(r["state"]["sc"]["ingenieria-computacion"],12.0);
+        assert_eq!(r["state"]["sc"].get("ing"),None);
+        assert_eq!(r["migrated"],true);
+    }
+    #[test]
+    fn relocates_numeration_score_and_merges_calc_legacy_score() {
+        let r=migrate_course_state(&json!({
+            "state":{"cr":"calc","pl":{"n1":true,"n2":true},
+                "sc":{"ingenieria-computacion":100,"calc":15}},
+            "modules":modules(),"courses":courses()
+        }));
+        assert_eq!(r["state"]["cr"],"ingenieria-computacion");
+        assert_eq!(r["state"]["sc"]["primaria"],20.0);
+        assert_eq!(r["state"]["sc"]["ingenieria-computacion"],95.0);
+        assert_eq!(r["state"]["sc"].get("calc"),None);
+    }
+    #[test]
+    fn falls_back_to_first_course_and_preserves_other_state() {
+        let r=migrate_course_state(&json!({
+            "state":{"cr":"missing","sc":{},"pl":{},"locale":"es-MX"},
+            "modules":modules(),"courses":courses()
+        }));
+        assert_eq!(r["state"]["cr"],"preescolar");
+        assert_eq!(r["state"]["locale"],"es-MX");
+        assert_eq!(r["migrated"],true);
+    }
+}
+
+pub fn my_courses(input: &Value) -> Value {
+    let courses = input.get("courses").and_then(Value::as_array).cloned().unwrap_or_default();
+    let scores = input.get("scores").unwrap_or(&Value::Null);
+    let current_id = input.get("currentId").unwrap_or(&Value::Null);
+    let mut result = Vec::new();
+    for course in courses {
+        let id = course.get("id").unwrap_or(&Value::Null);
+        let raw_score = scores.get(js_property_key(id))
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(|| json!(0));
+        if id != current_id && number(Some(&raw_score)) <= 0.0 { continue; }
+        let level = score_level(&json!({"score":raw_score}));
+        let mut row = Map::new();
+        for key in ["id","name","badge"] {
+            if let Some(value) = course.get(key) { row.insert(key.to_owned(),value.clone()); }
+        }
+        for key in ["score","lvl","into","need","pct"] {
+            if let Some(value) = level.get(key) { row.insert(key.to_owned(),value.clone()); }
+        }
+        result.push(Value::Object(row));
+    }
+    Value::Array(result)
+}
+
+#[cfg(test)]
+mod my_courses_tests {
+    use super::my_courses;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_current_course_and_courses_with_positive_score() {
+        let result = my_courses(&json!({
+            "currentId":"course-a",
+            "scores":{"course-b":10,"course-c":0,"course-d":-2},
+            "courses":[
+                {"id":"course-a","name":"A","badge":"A"},
+                {"id":"course-b","name":"B","badge":"B"},
+                {"id":"course-c","name":"C","badge":"C"},
+                {"id":"course-d","name":"D","badge":"D"}
+            ]
+        }));
+        assert_eq!(result.as_array().unwrap().len(),2);
+        assert_eq!(result[0]["id"],"course-a");
+        assert_eq!(result[0]["score"],0);
+        assert_eq!(result[1]["id"],"course-b");
+        assert_eq!(result[1]["score"],10);
+        assert_eq!(result[1]["lvl"],1);
+    }
+}
+
+
 pub fn update_score(input: &Value) -> Value {
     let previous = input
         .get("score")
@@ -4597,6 +8935,981 @@ pub fn update_score(input: &Value) -> Value {
     let after = score_level(&json!({"score":score}));
     json!({"score":score,"before":before["lvl"],"after":after["lvl"]})
 }
+
+fn hint_normalize(value: &str) -> String {
+    value.nfkd()
+        .filter(|character| !('\u{0300}'..='\u{036f}').contains(character))
+        .flat_map(char::to_lowercase)
+        .filter(|character| character.is_alphanumeric())
+        .collect()
+}
+
+fn numeric_answer(raw: &str) -> bool {
+    let mut chars = raw.trim().chars().peekable();
+    if matches!(chars.peek(), Some('+') | Some('-')) {
+        chars.next();
+    }
+    let mut digits = 0usize;
+    while chars.peek().is_some_and(|character| character.is_ascii_digit()) {
+        chars.next();
+        digits += 1;
+    }
+    if matches!(chars.peek(), Some('.') | Some(',')) {
+        chars.next();
+        while chars.peek().is_some_and(|character| character.is_ascii_digit()) {
+            chars.next();
+            digits += 1;
+        }
+    }
+    digits > 0 && chars.next().is_none()
+}
+
+fn ideographic_or_syllabic(character: char) -> bool {
+    let code = character as u32;
+    (0x3400..=0x4dbf).contains(&code)
+        || (0x4e00..=0x9fff).contains(&code)
+        || (0xf900..=0xfaff).contains(&code)
+        || (0x20000..=0x2fa1f).contains(&code)
+        || (0x3040..=0x309f).contains(&code)
+        || (0x30a0..=0x30ff).contains(&code)
+        || (0x31f0..=0x31ff).contains(&code)
+        || (0xac00..=0xd7af).contains(&code)
+        || (0x1100..=0x11ff).contains(&code)
+        || (0x3130..=0x318f).contains(&code)
+        || (0xa960..=0xa97f).contains(&code)
+        || (0xd7b0..=0xd7ff).contains(&code)
+}
+
+fn hint_direct_answers(exercise: &Value) -> Vec<String> {
+    if exercise.get("t").and_then(Value::as_str) == Some("mc") {
+        if let Some(index) = exercise.get("a").and_then(Value::as_u64) {
+            return exercise.get("o")
+                .and_then(Value::as_array)
+                .and_then(|options| options.get(index as usize))
+                .map(js_string)
+                .into_iter()
+                .collect();
+        }
+    }
+    let mut answers = Vec::new();
+    for key in [
+        "a",
+        "answer",
+        "answers",
+        "correctAnswer",
+        "correctAnswers",
+        "expected",
+        "expectedAnswer",
+        "expectedValue",
+    ] {
+        if let Some(value) = exercise.get(key) {
+            match value {
+                Value::Array(values) => answers.extend(values.iter().map(js_string)),
+                Value::String(_) | Value::Number(_) => answers.push(js_string(value)),
+                _ => {}
+            }
+        }
+    }
+    if exercise.get("t").and_then(Value::as_str) == Some("slide") {
+        if let Some(target) = exercise.get("target") {
+            answers.push(js_string(target));
+        }
+    }
+    answers
+}
+
+fn hint_answer_appears(hint: &str, answer: &str) -> bool {
+    let raw = answer.trim();
+    let token = hint_normalize(raw);
+    if token.is_empty() {
+        return false;
+    }
+    if numeric_answer(raw) {
+        return hint.contains(&token);
+    }
+    let mut characters = token.chars();
+    if let (Some(character), None) = (characters.next(), characters.next()) {
+        if ideographic_or_syllabic(character) {
+            return hint.contains(character);
+        }
+    }
+    token.chars().count() >= 3 && hint.contains(&token)
+}
+
+fn authored_hint_is_safe(exercise: &Value, hint: &str) -> bool {
+    let candidate = hint_normalize(hint);
+    if candidate.is_empty()
+        || [
+            "respuestaes",
+            "resultadocorrecto",
+            "opcioncorrecta",
+            "solucionfinal",
+        ]
+        .iter()
+        .any(|phrase| candidate.contains(phrase))
+    {
+        return false;
+    }
+    let explanation = exercise
+        .get("why")
+        .map(js_string)
+        .map(|value| hint_normalize(&value))
+        .unwrap_or_default();
+    if !explanation.is_empty()
+        && (candidate == explanation
+            || (explanation.chars().count() > 18 && candidate.contains(&explanation)))
+    {
+        return false;
+    }
+    hint_direct_answers(exercise)
+        .iter()
+        .all(|answer| !hint_answer_appears(&candidate, answer))
+}
+
+fn generic_hint(exercise_type: &str, level: usize) -> &'static str {
+    let hints = match exercise_type {
+        "mc" => [
+            "Identifica primero qué definición o regla relaciona los datos. Después compara cada opción con esa idea, sin elegir por parecido visual.",
+            "Separa el enunciado en datos y objetivo. Comprueba qué operación o propiedad corresponde y descarta las opciones que no respeten esa estructura.",
+        ],
+        "type" => [
+            "Antes de calcular, escribe qué representa cada variable y qué relación matemática las conecta. Todavía no sustituyas los valores.",
+            "Escribe la regla general en símbolos, identifica cada término y revisa las unidades. Después desarrolla un solo paso y comprueba si tiene sentido.",
+        ],
+        "order" => [
+            "Busca qué información debe estar disponible antes de poder realizar cada paso. Empieza por los datos iniciales y deja la conclusión para el final.",
+            "Distingue entre planteamiento, transformación y comprobación. Ordena primero las operaciones que no dependen de resultados posteriores.",
+        ],
+        "slide" => [
+            "Observa cómo se relaciona la variable que controlas con la magnitud que se muestra. Muévela poco a poco y busca el patrón.",
+            "Compara dos posiciones cercanas y observa qué cambia y qué permanece. Usa esa relación para decidir hacia dónde mover el control.",
+        ],
+        _ => [
+            "Vuelve a identificar qué te pide el problema y qué información ya tienes. Elige una idea del tema antes de hacer operaciones.",
+            "Divide el problema en pasos pequeños. Justifica el siguiente paso con una definición, propiedad o relación del contenido de esta lección.",
+        ],
+    };
+    hints[level.min(1)]
+}
+
+pub fn non_revealing_hint(input: &Value) -> Value {
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let level = if input.get("failedAttempts").map(|value| number(Some(value))).unwrap_or(1.0) >= 2.0 {
+        1
+    } else {
+        0
+    };
+    let authored = if exercise.get("safeHintsReviewed").and_then(Value::as_bool) == Some(true) {
+        exercise.get("safeHints").and_then(Value::as_array)
+    } else {
+        None
+    };
+    if let Some(hints) = authored.filter(|hints| !hints.is_empty()) {
+        let hint = hints.get(level.min(hints.len() - 1)).map(js_string).unwrap_or_default();
+        if !hint.trim().is_empty() && authored_hint_is_safe(exercise, &hint) {
+            return json!(hint.trim());
+        }
+    }
+    json!(generic_hint(exercise.get("t").and_then(Value::as_str).unwrap_or(""), level))
+}
+
+pub fn hint_does_not_expose_explanation(input: &Value) -> Value {
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let hint = input.get("hint").map(js_string).unwrap_or_default();
+    let candidate = hint_normalize(&hint);
+    if candidate.is_empty() {
+        return json!(false);
+    }
+    let explanation = exercise
+        .get("why")
+        .map(js_string)
+        .map(|value| hint_normalize(&value))
+        .unwrap_or_default();
+    let safe_explanation = explanation.is_empty()
+        || (candidate != explanation && !candidate.contains(&explanation));
+    json!(
+        safe_explanation
+            && hint_direct_answers(exercise)
+                .iter()
+                .all(|answer| !hint_answer_appears(&candidate, answer))
+    )
+}
+
+#[cfg(test)]
+mod safe_hint_tests {
+    use super::{hint_does_not_expose_explanation, non_revealing_hint};
+    use serde_json::json;
+
+    #[test]
+    fn second_generic_hint_never_contains_the_answer_or_explanation() {
+        let exercise = json!({
+            "t":"mc",
+            "q":"¿Cuál es la derivada de x³?",
+            "o":["3x²","x²"],
+            "a":0,
+            "why":"La regla de la potencia da 3x²."
+        });
+        let hint = non_revealing_hint(&json!({"exercise":exercise.clone(),"failedAttempts":2}));
+        let hint = hint.as_str().unwrap();
+        assert!(hint.len() > 20);
+        assert!(hint_does_not_expose_explanation(&json!({
+            "exercise":exercise,
+            "hint":hint
+        })) == json!(true));
+        assert!(!hint.contains("3x²"));
+        assert!(!hint.contains("x³"));
+    }
+
+    #[test]
+    fn only_editor_reviewed_authored_hints_are_accepted() {
+        let safe = json!({
+            "t":"type","a":["42"],"why":"La solución es 42.",
+            "safeHintsReviewed":true,
+            "safeHints":["Identifica las variables.","Descompón el problema en dos relaciones."]
+        });
+        assert_eq!(non_revealing_hint(&json!({"exercise":safe,"failedAttempts":1})), "Identifica las variables.");
+        assert_eq!(non_revealing_hint(&json!({"exercise":safe,"failedAttempts":2})), "Descompón el problema en dos relaciones.");
+
+        let unsafe_hint_exercise = json!({
+            "t":"type","a":["42"],"why":"La solución es 42.",
+            "safeHintsReviewed":true,
+            "safeHints":["La respuesta es 42.","El resultado correcto es 42."]
+        });
+        let hint = non_revealing_hint(&json!({"exercise":unsafe_hint_exercise,"failedAttempts":2}));
+        assert!(!hint.as_str().unwrap().contains("42"));
+    }
+
+    #[test]
+    fn numeric_and_non_latin_answers_are_protected() {
+        let seven = json!({
+            "t":"type","a":["7"],"safeHintsReviewed":true,
+            "safeHints":["La solución es 7.","El valor es 7."]
+        });
+        let hint = non_revealing_hint(&json!({"exercise":seven,"failedAttempts":2}));
+        assert!(!hint.as_str().unwrap().contains("7"));
+
+        let arabic = json!({
+            "t":"type","answer":"سبعة","safeHintsReviewed":true,
+            "safeHints":["La respuesta es سبعة."]
+        });
+        assert!(!non_revealing_hint(&json!({"exercise":arabic,"failedAttempts":2}))
+            .as_str().unwrap().contains("سبعة"));
+
+        let chinese = json!({
+            "t":"type","correctAnswer":"七","safeHintsReviewed":true,
+            "safeHints":["El valor es 七."]
+        });
+        assert!(!non_revealing_hint(&json!({"exercise":chinese,"failedAttempts":2}))
+            .as_str().unwrap().contains("七"));
+    }
+}
+
+pub fn settle_lesson(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let boss = input.get("boss").is_some_and(truthy);
+    let multiplier = input.get("multiplier").is_some_and(truthy);
+    let practice = input.get("practice").is_some_and(truthy);
+    let perfect = input.get("perfect").is_some_and(truthy);
+
+    let base_gain = number(input.get("gain")).max(0.0)
+        + if boss { 20.0 } else { 0.0 };
+    let earned_xp = base_gain * if multiplier { 2.0 } else { 1.0 };
+    let day = input.get("day").and_then(Value::as_str).unwrap_or("");
+    let xp = gain_xp(&json!({
+        "state":{
+            "xp":state.get("xp").unwrap_or(&Value::Null),
+            "wk":state.get("wk").unwrap_or(&Value::Null),
+            "xt":state.get("xt").unwrap_or(&Value::Null),
+            "xh":state.get("xh").cloned().unwrap_or_else(|| json!({}))
+        },
+        "amount":earned_xp,
+        "day":day
+    }));
+
+    let total_gems = 5 + if boss { 10 } else { 0 };
+    let gems = gain_gems(&json!({
+        "state":{
+            "g":state.get("g").unwrap_or(&Value::Null),
+            "c":state.get("c").cloned().unwrap_or_else(|| json!({}))
+        },
+        "amount":total_gems
+    }));
+
+    let mut patch = Map::new();
+    let mut score_metadata = Value::Null;
+    for key in ["xp", "wk", "xt", "xh"] {
+        patch.insert(key.to_owned(), xp.get(key).cloned().unwrap_or(Value::Null));
+    }
+    patch.insert("g".to_owned(), gems.get("g").cloned().unwrap_or(Value::Null));
+    patch.insert("c".to_owned(), gems.get("gem").map(|gem| {
+        let mut counters = state.get("c").and_then(Value::as_object).cloned().unwrap_or_default();
+        counters.insert("gem".to_owned(), gem.clone());
+        Value::Object(counters)
+    }).unwrap_or_else(|| state.get("c").cloned().unwrap_or_else(|| json!({}))));
+
+    if practice {
+        let hp = number(state.get("hp"));
+        let max_hp = input.get("maxHp").map(|value| number(Some(value))).unwrap_or(5.0);
+        patch.insert("hp".to_owned(), json!(js_min(max_hp, hp + 1.0)));
+    } else {
+        patch.insert("ls".to_owned(), json!(1));
+        let mut progress = state.get("pl").and_then(Value::as_object).cloned().unwrap_or_default();
+        if let Some(lesson_id) = input.get("lessonId") {
+            progress.insert(js_property_key(lesson_id), json!(1));
+        }
+        patch.insert("pl".to_owned(), Value::Object(progress));
+
+        let course_id = input.get("courseId").map(js_property_key).unwrap_or_default();
+        let scores = state.get("sc").and_then(Value::as_object).cloned().unwrap_or_default();
+        let previous = scores.get(&course_id).cloned().unwrap_or_else(|| json!(0));
+        let lesson_score = input.get("lessonScore").cloned().unwrap_or_else(|| json!(10));
+        let update = update_score(&json!({"score":previous,"amount":lesson_score}));
+        let mut next_scores = scores;
+        next_scores.insert(course_id, update["score"].clone());
+        patch.insert("sc".to_owned(), Value::Object(next_scores));
+        score_metadata = json!({
+            "before":update["before"],
+            "after":update["after"],
+            "value":update["score"]
+        });
+    }
+
+    if perfect {
+        patch.insert("pf".to_owned(), json!(1));
+    }
+
+    json!({
+        "patch":Value::Object(patch),
+        "earnedXp":earned_xp,
+        "totalGems":total_gems,
+        "score":score_metadata
+    })
+}
+
+#[cfg(test)]
+mod lesson_settlement_tests {
+    use super::settle_lesson;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn normal_lesson_settlement_applies_xp_gems_score_and_completion() {
+        let result = settle_lesson(&json!({
+            "state":{
+                "xp":100,"wk":20,"xt":300,"xh":{"2027-01-01":10},
+                "g":40,"c":{"gem":15},"hp":3,
+                "pl":{"lesson-a":1},"sc":{"course-a":50}
+            },
+            "gain":45,"boss":false,"multiplier":false,
+            "practice":false,"perfect":true,
+            "lessonId":"lesson-b","courseId":"course-a",
+            "lessonScore":10,"day":"2027-01-01","maxHp":5
+        }));
+        assert_eq!(result["earnedXp"],45.0);
+        assert_eq!(result["totalGems"],5);
+        assert_eq!(result["patch"]["xp"],145.0);
+        assert_eq!(result["patch"]["wk"],65.0);
+        assert_eq!(result["patch"]["xt"],345.0);
+        assert_eq!(result["patch"]["xh"]["2027-01-01"],55.0);
+        assert_eq!(result["patch"]["g"],45.0);
+        assert_eq!(result["patch"]["c"]["gem"],20.0);
+        assert_eq!(result["patch"]["pl"]["lesson-b"],1);
+        assert_eq!(result["patch"]["sc"]["course-a"],60.0);
+        assert_eq!(result["patch"]["ls"],1);
+        assert_eq!(result["patch"]["pf"],1);
+        assert_eq!(result["score"]["before"],2);
+        assert_eq!(result["score"]["after"],2);
+        assert_eq!(result["score"]["value"],60.0);
+    }
+
+    #[test]
+    fn boss_bonus_and_active_multiplier_are_applied_before_xp_history() {
+        let result = settle_lesson(&json!({
+            "state":{"xp":0,"wk":0,"xt":0,"xh":{},"g":0,"c":{},"hp":5},
+            "gain":30,"boss":true,"multiplier":true,
+            "practice":false,"perfect":false,
+            "lessonId":"boss-lesson","courseId":"course","lessonScore":10,
+            "day":"2027-01-01","maxHp":5
+        }));
+        assert_eq!(result["earnedXp"],100.0);
+        assert_eq!(result["totalGems"],15);
+        assert_eq!(result["patch"]["xp"],100.0);
+        assert_eq!(result["patch"]["g"],15.0);
+        assert_eq!(result["patch"]["xh"]["2027-01-01"],100.0);
+        assert_eq!(result["patch"]["pf"],Value::Null);
+    }
+
+    #[test]
+    fn practice_settlement_heals_once_and_does_not_mark_a_course_lesson() {
+        let result = settle_lesson(&json!({
+            "state":{
+                "xp":10,"wk":10,"xt":10,"xh":{},"g":8,"c":{"gem":2},
+                "hp":4,"pl":{"lesson-a":1},"sc":{"course-a":50}
+            },
+            "gain":12,"boss":false,"multiplier":false,
+            "practice":true,"perfect":false,
+            "lessonId":"practice-lesson","courseId":"course-a",
+            "lessonScore":10,"day":"2027-01-01","maxHp":5
+        }));
+        assert_eq!(result["patch"]["hp"],5.0);
+        assert!(result["patch"].get("ls").is_none());
+        assert!(result["patch"].get("pl").is_none());
+        assert!(result["patch"].get("sc").is_none());
+        assert_eq!(result["patch"]["xp"],22.0);
+        assert_eq!(result["patch"]["g"],13.0);
+    }
+}
+
+pub fn evaluate_skip_log(input: &Value) -> Value {
+    let log = input.get("log").and_then(Value::as_array).cloned().unwrap_or_default();
+    let total = input.get("total").map(|value| number(Some(value))).unwrap_or(0.0).max(0.0) as usize;
+    let max_wrong = input.get("maxWrong").map(|value| number(Some(value))).unwrap_or(0.0).max(0.0) as usize;
+    let wrong = log.iter().filter(|entry| !entry.get("ok").is_some_and(truthy)).count();
+    let answered = log.len();
+    let within_limit = wrong <= max_wrong;
+    json!({
+        "answered":answered,
+        "total":total,
+        "wrong":wrong,
+        "correct":answered.saturating_sub(wrong),
+        "canContinue":answered < total && within_limit,
+        "passed":answered == total && within_limit
+    })
+}
+
+#[cfg(test)]
+mod skip_log_tests {
+    use super::evaluate_skip_log;
+    use serde_json::json;
+
+    #[test]
+    fn allows_more_questions_until_the_error_limit_is_reached() {
+        let state = evaluate_skip_log(&json!({
+            "log":[{"ok":true},{"ok":false}],
+            "total":4,
+            "maxWrong":1
+        }));
+        assert_eq!(state["answered"],2);
+        assert_eq!(state["wrong"],1);
+        assert_eq!(state["correct"],1);
+        assert_eq!(state["canContinue"],true);
+        assert_eq!(state["passed"],false);
+    }
+
+    #[test]
+    fn passing_requires_all_questions_and_within_the_error_limit() {
+        let passed = evaluate_skip_log(&json!({
+            "log":[{"ok":true},{"ok":false},{"ok":true}],
+            "total":3,
+            "maxWrong":1
+        }));
+        assert_eq!(passed["passed"],true);
+        assert_eq!(passed["canContinue"],false);
+        assert_eq!(passed["correct"],2);
+
+        let failed = evaluate_skip_log(&json!({
+            "log":[{"ok":true},{"ok":false},{"ok":false}],
+            "total":3,
+            "maxWrong":1
+        }));
+        assert_eq!(failed["passed"],false);
+        assert_eq!(failed["canContinue"],false);
+        assert_eq!(failed["wrong"],2);
+    }
+
+    #[test]
+    fn incomplete_log_cannot_pass_even_with_no_errors() {
+        let state = evaluate_skip_log(&json!({
+            "log":[{"ok":true}],
+            "total":3,
+            "maxWrong":1
+        }));
+        assert_eq!(state["passed"],false);
+        assert_eq!(state["canContinue"],true);
+    }
+}
+
+pub fn mark_lessons_done(input: &Value) -> Value {
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let mut progress = state_object(state, "pl");
+    let lessons = input
+        .get("lessonIds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut completed = 0usize;
+    for lesson in lessons {
+        let key = js_property_key(&lesson);
+        if !progress.get(&key).is_some_and(truthy) {
+            progress.insert(key, json!(1));
+            completed += 1;
+        }
+    }
+
+    let score = input.get("score").cloned().unwrap_or_else(|| json!(0));
+    let lesson_score = input.get("lessonScore").cloned().unwrap_or_else(|| json!(10));
+    let update = update_score(&json!({
+        "score":score,
+        "amount":number(Some(&lesson_score)) * completed as f64
+    }));
+    json!({
+        "pl":Value::Object(progress),
+        "score":update["score"],
+        "before":update["before"],
+        "after":update["after"],
+        "completed":completed
+    })
+}
+
+#[cfg(test)]
+mod mark_lessons_tests {
+    use super::mark_lessons_done;
+    use serde_json::json;
+
+    #[test]
+    fn marks_only_new_lessons_and_rewards_their_score_once() {
+        let result = mark_lessons_done(&json!({
+            "state":{"pl":{"lesson-1":1,"lesson-3":1}},
+            "lessonIds":["lesson-1","lesson-2","lesson-2","lesson-3","lesson-4"],
+            "score":50,
+            "lessonScore":10
+        }));
+        assert_eq!(result["completed"],2);
+        assert_eq!(result["pl"]["lesson-1"],1);
+        assert_eq!(result["pl"]["lesson-2"],1);
+        assert_eq!(result["pl"]["lesson-3"],1);
+        assert_eq!(result["pl"]["lesson-4"],1);
+        assert_eq!(result["score"],70.0);
+    }
+
+    #[test]
+    fn completing_no_new_lessons_does_not_add_score() {
+        let result = mark_lessons_done(&json!({
+            "state":{"pl":{"lesson-1":1}},
+            "lessonIds":["lesson-1"],
+            "score":100,
+            "lessonScore":10
+        }));
+        assert_eq!(result["completed"],0);
+        assert_eq!(result["score"],100.0);
+    }
+}
+
+
+fn question_value_key(value: Option<&Value>) -> String {
+    value.map(|item| serde_json::to_string(item).expect("question value must serialize"))
+        .unwrap_or_else(|| "undefined".to_owned())
+}
+
+fn replacement_candidates(
+    lesson_ids: &[Value],
+    pools: &Value,
+    used: &HashSet<String>,
+    require_typed: bool,
+) -> Vec<Value> {
+    let mut candidates = Vec::new();
+    for lesson in lesson_ids {
+        let key = js_string(lesson);
+        let Some(bank) = pools.get(&key).and_then(Value::as_array) else {
+            continue;
+        };
+        for (index, exercise) in bank.iter().enumerate() {
+            if used.contains(&question_value_key(exercise.get("q"))) {
+                continue;
+            }
+            if require_typed && exercise.get("t").and_then(Value::as_str) != Some("type") {
+                continue;
+            }
+            let mut selected = exercise.clone();
+            if let Some(object) = selected.as_object_mut() {
+                object.insert("_lessonId".to_owned(), json!(key));
+                object.insert("_exerciseIndex".to_owned(), json!(index));
+                object.insert("_exerciseId".to_owned(), json!(format!("{key}:{index}")));
+            }
+            candidates.push(selected);
+        }
+    }
+    candidates
+}
+
+pub fn select_replacement_exercise(input: &Value) -> Value {
+    let pools = input.get("pools").unwrap_or(&Value::Null);
+    let boss = input.get("boss").is_some_and(truthy);
+    let mut used = HashSet::<String>::new();
+
+    for question in input.get("seen").and_then(Value::as_array).into_iter().flatten() {
+        used.insert(question_value_key(Some(question)));
+    }
+    for exercise in input.get("session").and_then(Value::as_array).into_iter().flatten() {
+        used.insert(question_value_key(exercise.get("q")));
+    }
+
+    let tiers = input.get("tiers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut candidates = Vec::new();
+    for tier in &tiers {
+        let Some(lesson_ids) = tier.as_array() else { continue };
+        if boss {
+            candidates = replacement_candidates(lesson_ids, pools, &used, true);
+        }
+        if candidates.is_empty() {
+            candidates = replacement_candidates(lesson_ids, pools, &used, false);
+        }
+        if !candidates.is_empty() {
+            break;
+        }
+    }
+
+    if candidates.is_empty() {
+        let fallback = input.get("fallbackLessonIds")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let current = question_value_key(input.get("currentQuestion"));
+        for lesson in fallback {
+            let key = js_string(&lesson);
+            if let Some(bank) = pools.get(&key).and_then(Value::as_array) {
+                for (index, exercise) in bank.iter().enumerate() {
+                    if question_value_key(exercise.get("q")) == current {
+                        continue;
+                    }
+                    let mut selected = exercise.clone();
+                    if let Some(object) = selected.as_object_mut() {
+                        object.insert("_lessonId".to_owned(), json!(key));
+                        object.insert("_exerciseIndex".to_owned(), json!(index));
+                        object.insert("_exerciseId".to_owned(), json!(format!("{key}:{index}")));
+                    }
+                    candidates.push(selected);
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Value::Null;
+    }
+    let seed = input.get("randomSeed").map(|value| number(Some(value))).unwrap_or(0.0);
+    let bounded = if seed.is_finite() { seed.clamp(0.0, 0.999_999_999_999) } else { 0.0 };
+    let index = (bounded * candidates.len() as f64).floor() as usize;
+    candidates.get(index).cloned().unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod replacement_exercise_tests {
+    use super::select_replacement_exercise;
+    use serde_json::json;
+
+    #[test]
+    fn boss_prefers_typed_question_in_the_highest_priority_tier() {
+        let result = select_replacement_exercise(&json!({
+            "boss":true,
+            "tiers":[["unit"],["course"]],
+            "fallbackLessonIds":["unit","course"],
+            "pools":{
+                "unit":[
+                    {"q":"choice","t":"mc"},
+                    {"q":"typed","t":"type"}
+                ],
+                "course":[{"q":"course-typed","t":"type"}]
+            },
+            "session":[{"q":"current"}],
+            "seen":["current"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"typed");
+        assert_eq!(result["_lessonId"],"unit");
+        assert_eq!(result["_exerciseIndex"],1);
+        assert_eq!(result["_exerciseId"],"unit:1");
+    }
+
+    #[test]
+    fn falls_back_to_other_types_in_a_tier_before_searching_a_lower_tier() {
+        let result = select_replacement_exercise(&json!({
+            "boss":true,
+            "tiers":[["unit"],["course"]],
+            "fallbackLessonIds":["unit","course"],
+            "pools":{
+                "unit":[{"q":"choice","t":"mc"}],
+                "course":[{"q":"typed-course","t":"type"}]
+            },
+            "session":[{"q":"current"}],
+            "seen":["current"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"choice");
+        assert_eq!(result["_lessonId"],"unit");
+    }
+
+    #[test]
+    fn excludes_seen_and_session_questions_across_all_priority_tiers() {
+        let result = select_replacement_exercise(&json!({
+            "boss":false,
+            "tiers":[["unit"],["course"]],
+            "fallbackLessonIds":["unit","course"],
+            "pools":{
+                "unit":[{"q":"current","t":"mc"},{"q":"used","t":"mc"}],
+                "course":[{"q":"fresh","t":"type"}]
+            },
+            "session":[{"q":"current"},{"q":"used"}],
+            "seen":["already-seen"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"fresh");
+        assert_eq!(result["_lessonId"],"course");
+    }
+
+    #[test]
+    fn fallback_reuses_previously_seen_questions_but_not_current_question() {
+        let result = select_replacement_exercise(&json!({
+            "boss":true,
+            "tiers":[["unit"]],
+            "fallbackLessonIds":["unit"],
+            "pools":{"unit":[
+                {"q":"current","t":"type"},
+                {"q":"seen-before","t":"mc"}
+            ]},
+            "session":[{"q":"current"}],
+            "seen":["current","seen-before"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert_eq!(result["q"],"seen-before");
+        assert_eq!(result["_lessonId"],"unit");
+        assert_eq!(result["_exerciseId"],"unit:1");
+    }
+
+    #[test]
+    fn returns_null_when_no_replacement_exists() {
+        let result = select_replacement_exercise(&json!({
+            "boss":false,
+            "tiers":[["unit"]],
+            "fallbackLessonIds":["unit"],
+            "pools":{"unit":[{"q":"current","t":"mc"}]},
+            "session":[{"q":"current"}],
+            "seen":["current"],
+            "currentQuestion":"current",
+            "randomSeed":0.0
+        }));
+        assert!(result.is_null());
+    }
+}
+
+
+
+
+pub fn create_placement_plan(input: &Value) -> Value {
+    let pools = input.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let limit = number(input.get("limit")).max(0.0).trunc() as usize;
+    let mut state = field_number(input, "randomSeed").to_bits();
+    if state == 0 { state = 0x9e37_79b9_7f4a_7c15; }
+    let plan = pools.iter().map(|pool| {
+        let mut values = pool.as_array().cloned().unwrap_or_default()
+            .into_iter().map(|q| (random_unit(&mut state), q)).collect::<Vec<_>>();
+        values.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut seen = HashSet::<String>::new();
+        values.into_iter().map(|(_,q)| q)
+            .filter(|q| seen.insert(question_key(q))).take(limit).collect::<Vec<_>>()
+    }).collect::<Vec<_>>();
+    let counts = plan.iter().map(Vec::len).collect::<Vec<_>>();
+    let total = counts.iter().sum::<usize>();
+    json!({"plan":plan,"counts":counts,"total":total})
+}
+
+pub fn placement_progress(input: &Value) -> Value {
+    let counts = input.get("counts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let log = input.get("log").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut cursor = 0usize;
+    for (unit, count_value) in counts.iter().enumerate() {
+        let count = number(Some(count_value)).max(0.0).trunc() as usize;
+        for question in 0..count {
+            match log.get(cursor) {
+                None => return json!({"finished":false,"passed":unit,"unit":unit,"question":question,"tag":unit}),
+                Some(answer) if !truthy(answer.get("ok").unwrap_or(&Value::Null)) =>
+                    return json!({"finished":true,"passed":unit,"failedAt":unit,"unit":null,"question":null,"tag":null}),
+                Some(_) => cursor += 1
+            }
+        }
+    }
+    json!({"finished":true,"passed":counts.len(),"failedAt":null,"unit":null,"question":null,"tag":null})
+}
+
+pub fn placement_summary(input: &Value) -> Value {
+    let units = input.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+    let passed = (field_number(input, "passed").max(0.0) as usize).min(units.len());
+    let mut lesson_ids = Vec::new();
+    for unit in units.iter().take(passed) {
+        if let Some(nodes) = unit.get("nodes").and_then(Value::as_array) {
+            for node in nodes {
+                if let Some(ids) = node.get("lessons").and_then(Value::as_array) {
+                    lesson_ids.extend(ids.iter().cloned());
+                } else if let Some(id) = node.get("lessonId") { lesson_ids.push(id.clone()); }
+            }
+        }
+    }
+    let (mood,title,message) = if passed == 0 {
+        ("talk","Empezaremos desde el principio","Todavía no hay ninguna unidad aprobada, y está bien: vamos paso a paso.".to_owned())
+    } else if let Some(next) = units.get(passed) {
+        let previous = &units[passed-1];
+        let previous_title = previous.get("title").and_then(Value::as_str).unwrap_or("");
+        let next_number = next.get("n").map(js_string).unwrap_or_default();
+        let next_section = next.get("section").map(js_string).unwrap_or_default();
+        let next_title = next.get("title").and_then(Value::as_str).unwrap_or("");
+        ("happy","¡Ya sabes bastante!",format!("Como ya dominas «{}», deberías empezar por la Unidad {}, Sección {}: {}.",previous_title,next_number,next_section,next_title))
+    } else {
+        ("happy","¡Dominas todo el programa!","Puedes repasar cuando quieras o retar a los jefes.".to_owned())
+    };
+    json!({"passed":passed,"mood":mood,"title":title,"text":message,"lessonIds":lesson_ids})
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::{create_placement_plan, placement_progress, placement_summary};
+    use serde_json::json;
+
+    #[test]
+    fn selects_unique_questions_per_unit() {
+        let plan = create_placement_plan(&json!({
+            "limit":2,"randomSeed":0.25,
+            "pools":[[{"q":"a1"},{"q":"a2"},{"q":"a3"},{"q":"a1"}],[{"q":"b1"},{"q":"b2"},{"q":"b3"}]]
+        }));
+        assert_eq!(plan["counts"], json!([2,2]));
+        assert_eq!(plan["total"], 4);
+        assert_ne!(plan["plan"][0][0]["q"], plan["plan"][0][1]["q"]);
+    }
+
+    #[test]
+    fn stops_at_first_failed_unit_and_advances_in_unit_order() {
+        let counts = json!([2,2,2]);
+        let next = placement_progress(&json!({"counts":counts,"log":[{"ok":true}]}));
+        assert_eq!(next["finished"], false);
+        assert_eq!(next["unit"], 0);
+        assert_eq!(next["question"], 1);
+        let failed = placement_progress(&json!({
+            "counts":counts,"log":[{"ok":true},{"ok":true},{"ok":false},{"ok":true}]
+        }));
+        assert_eq!(failed["finished"], true);
+        assert_eq!(failed["passed"], 1);
+        assert_eq!(failed["failedAt"], 1);
+    }
+
+    #[test]
+    fn summarizes_recommendation_and_completed_lesson_ids() {
+        let units = json!([
+            {"title":"Fundamentos","n":1,"section":"A","nodes":[{"lessons":["l1","l2"]},{"lessonId":"l3"}]},
+            {"title":"Álgebra","n":2,"section":"B","nodes":[{"lessonId":"l4"}]}
+        ]);
+        let summary = placement_summary(&json!({"passed":1,"units":units}));
+        assert_eq!(summary["title"], "¡Ya sabes bastante!");
+        assert_eq!(summary["text"], "Como ya dominas «Fundamentos», deberías empezar por la Unidad 2, Sección B: Álgebra.");
+        assert_eq!(summary["lessonIds"], json!(["l1","l2","l3"]));
+        let all = placement_summary(&json!({"passed":2,"units":units}));
+        assert_eq!(all["title"], "¡Dominas todo el programa!");
+        assert_eq!(all["lessonIds"], json!(["l1","l2","l3","l4"]));
+    }
+}
+
+
+
+
+/// Construye el set de práctica de emergencia (vidas incompletas): prioriza
+/// las lecciones ya completadas; si no hay ninguna, toma las primeras tres
+/// lecciones disponibles. Excluye ejercicios de código, mezcla y limita a N.
+pub fn practice_heart_set(input: &Value) -> Value {
+    let lesson_ids = input.get("lessonIds").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pools = input.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let completed = input.get("completed").unwrap_or(&Value::Null);
+    let limit = number(input.get("limit")).max(0.0).trunc() as usize;
+    let mut available = Vec::new();
+
+    for (index, lesson_id) in lesson_ids.iter().enumerate() {
+        let pool = pools.get(index).and_then(Value::as_array);
+        if pool.is_some_and(|items| !items.is_empty()) {
+            available.push((lesson_id.clone(), pool.unwrap().clone()));
+        }
+    }
+    if available.is_empty() || limit == 0 {
+        return Value::Array(Vec::new());
+    }
+
+    let done = available.iter()
+        .filter(|(id, _)| completed.get(js_property_key(id)).is_some_and(truthy))
+        .cloned()
+        .collect::<Vec<_>>();
+    let selected_lessons = if done.is_empty() {
+        available.into_iter().take(3).collect::<Vec<_>>()
+    } else {
+        done
+    };
+
+    let mut state = field_number(input, "randomSeed").to_bits();
+    if state == 0 { state = 0x9e37_79b9_7f4a_7c15; }
+    let mut candidates = Vec::new();
+    for (lesson_id, pool) in selected_lessons {
+        for (exercise_index, exercise) in pool.into_iter().enumerate() {
+            if exercise.get("t").and_then(Value::as_str) == Some("code") {
+                continue;
+            }
+            let mut exercise = exercise;
+            if let Some(object) = exercise.as_object_mut() {
+                object.insert("_lessonId".to_owned(), lesson_id.clone());
+                object.insert("_exerciseIndex".to_owned(), json!(exercise_index));
+            }
+            candidates.push((random_unit(&mut state), exercise));
+        }
+    }
+    candidates.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    Value::Array(candidates.into_iter().take(limit).map(|(_,exercise)| exercise).collect())
+}
+
+#[cfg(test)]
+mod practice_heart_set_tests {
+    use super::practice_heart_set;
+    use serde_json::json;
+
+    #[test]
+    fn prefers_completed_lessons_and_excludes_code_exercises() {
+        let result = practice_heart_set(&json!({
+            "lessonIds":["first","second","third"],
+            "completed":{"second":true},
+            "pools":[
+                [{"q":"a","t":"mc"}],
+                [{"q":"b","t":"code"},{"q":"c","t":"mc"},{"q":"d","t":"type"}],
+                [{"q":"e","t":"mc"}]
+            ],
+            "limit":6,
+            "randomSeed":0.3
+        }));
+        assert_eq!(result.as_array().unwrap().len(), 2);
+        for exercise in result.as_array().unwrap() {
+            assert_eq!(exercise["_lessonId"], "second");
+            assert_ne!(exercise["t"], "code");
+            assert!(exercise["_exerciseIndex"].is_number());
+        }
+    }
+
+    #[test]
+    fn falls_back_to_first_three_available_lessons_when_progress_is_empty() {
+        let result = practice_heart_set(&json!({
+            "lessonIds":["a","b","empty","d"],
+            "completed":{},
+            "pools":[
+                [{"q":"a","t":"mc"}],
+                [{"q":"b","t":"mc"}],
+                [],
+                [{"q":"d","t":"mc"}]
+            ],
+            "limit":6,
+            "randomSeed":0.8
+        }));
+        let mut ids = result.as_array().unwrap().iter()
+            .map(|item| item["_lessonId"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        ids.sort();
+        assert_eq!(ids, vec!["a","b","d"]);
+    }
+}
+
 
 pub fn pick_questions(input: &Value) -> Value {
     let questions = input
@@ -4643,6 +9956,102 @@ fn question_key(question: &Value) -> String {
         .map(|value| serde_json::to_string(value).expect("question ID must serialize"))
         .unwrap_or_else(|| "undefined".to_owned())
 }
+
+
+
+/// Calcula las unidades previas pendientes, las lecciones que se marcarán
+/// como completadas y el banco de preguntas para saltar a una sección.
+pub fn section_skip_progress_plan(input: &Value) -> Value {
+    let units = input.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pools = input.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let progress = input.get("progress").unwrap_or(&Value::Null);
+    let mut skipped_indices = Vec::new();
+    let mut lesson_ids = Vec::new();
+    let mut selected_pools = Vec::new();
+
+    for (index, unit) in units.iter().enumerate() {
+        let nodes = unit.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut unit_ids = Vec::new();
+        let mut done = true;
+        for node in &nodes {
+            if let Some(ids) = node.get("lessons").and_then(Value::as_array) {
+                for id in ids {
+                    unit_ids.push(id.clone());
+                    if !progress.get(js_property_key(id)).is_some_and(truthy) { done = false; }
+                }
+            } else if let Some(id) = node.get("lessonId") {
+                unit_ids.push(id.clone());
+                if !progress.get(js_property_key(id)).is_some_and(truthy) { done = false; }
+            } else {
+                done = false;
+            }
+        }
+        if !done {
+            skipped_indices.push(index);
+            lesson_ids.extend(unit_ids);
+            if let Some(pool) = pools.get(index) { selected_pools.push(pool.clone()); }
+        }
+    }
+
+    let plan = section_skip_plan(&json!({
+        "pools":selected_pools,
+        "randomSeed":input.get("randomSeed").cloned().unwrap_or(json!(0.0))
+    }));
+    json!({
+        "skippedIndices":skipped_indices,
+        "lessonIds":lesson_ids,
+        "list":plan["list"],
+        "N":plan["N"],
+        "maxWrong":plan["maxWrong"]
+    })
+}
+
+#[cfg(test)]
+mod section_skip_progress_tests {
+    use super::section_skip_progress_plan;
+    use serde_json::json;
+
+    #[test]
+    fn excludes_completed_units_and_returns_only_pending_lesson_ids() {
+        let result = section_skip_progress_plan(&json!({
+            "units":[
+                {"nodes":[{"lessons":["done-a","done-b"]}]},
+                {"nodes":[{"lessons":["todo-a","todo-b"]}]},
+                {"nodes":[{"lessonId":"done-c"}]}
+            ],
+            "progress":{"done-a":true,"done-b":true,"todo-a":false,"todo-b":false,"done-c":true},
+            "pools":[
+                [{"q":"done-1"}],
+                [{"q":"todo-1"},{"q":"todo-2"},{"q":"todo-3"}],
+                [{"q":"done-2"}]
+            ],
+            "randomSeed":0.4
+        }));
+        assert_eq!(result["skippedIndices"], json!([1]));
+        assert_eq!(result["lessonIds"], json!(["todo-a","todo-b"]));
+        assert_eq!(result["N"], 3);
+        assert_eq!(result["maxWrong"], 1);
+        assert_eq!(result["list"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn keeps_multiple_incomplete_units_in_nearest_first_order() {
+        let result = section_skip_progress_plan(&json!({
+            "units":[
+                {"nodes":[{"lessonId":"a"}]},
+                {"nodes":[{"lessonId":"b"}]},
+                {"nodes":[{"lessonId":"c"}]}
+            ],
+            "progress":{"a":false,"b":false},
+            "pools":[[{"q":"qa"}],[{"q":"qb"}],[{"q":"qc"}]],
+            "randomSeed":0.1
+        }));
+        assert_eq!(result["skippedIndices"], json!([0,1,2]));
+        assert_eq!(result["lessonIds"], json!(["a","b","c"]));
+        assert_eq!(result["list"].as_array().unwrap().len(), 3);
+    }
+}
+
 
 pub fn section_skip_plan(input: &Value) -> Value {
     let mut random_state = field_number(input, "randomSeed").to_bits();
@@ -5243,6 +10652,85 @@ pub fn achievement_condition(input: &Value) -> Value {
         achievement_count
     ))
 }
+
+
+
+/// Calcula valor, condición de desbloqueo y barra de progreso de un logro.
+pub fn achievement_status(input: &Value) -> Value {
+    let achievement = input.get("achievement").unwrap_or(&Value::Null);
+    let state = input.get("state").unwrap_or(&Value::Null);
+    let context = input.get("context").unwrap_or(&Value::Null);
+    let count = input.get("achievementCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let stats = input.get("stats")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| achievement_stats(&json!({
+            "state":state,
+            "leagueIndex":input.get("leagueIndex").cloned().unwrap_or(json!(0))
+        })));
+    let key = achievement.get("key")
+        .filter(|value| truthy(value))
+        .and_then(Value::as_str);
+    let value = key.map(|key| number(stats.get(key))).unwrap_or(0.0);
+    let target = number(achievement.get("n"));
+    let done = if let Some(rule) = achievement.get("rule").filter(|value| truthy(value)) {
+        achievement_condition_matches(rule,state,context,count)
+    } else {
+        value >= target
+    };
+    let progress = if key.is_some() {
+        json!({"v":js_min(value,target),"n":target})
+    } else {
+        Value::Null
+    };
+    json!({"value":value,"done":done,"progress":progress})
+}
+
+#[cfg(test)]
+mod achievement_status_tests {
+    use super::achievement_status;
+    use serde_json::json;
+
+    #[test]
+    fn calculates_key_based_value_completion_and_progress() {
+        let result = achievement_status(&json!({
+            "achievement":{"key":"les","n":10},
+            "stats":{"les":8},
+            "state":{},
+            "context":{}
+        }));
+        assert_eq!(result["value"], 8.0);
+        assert_eq!(result["done"], false);
+        assert_eq!(result["progress"], json!({"v":8.0,"n":10.0}));
+
+        let complete = achievement_status(&json!({
+            "achievement":{"key":"xp","n":20},
+            "stats":{"xp":25},
+            "state":{},
+            "context":{}
+        }));
+        assert_eq!(complete["done"], true);
+        assert_eq!(complete["progress"], json!({"v":20.0,"n":20.0}));
+    }
+
+    #[test]
+    fn uses_special_rule_for_completion_without_changing_numeric_progress() {
+        let result = achievement_status(&json!({
+            "achievement":{
+                "key":"les","n":10,
+                "rule":{"path":"ach","keysGte":"allButOne"}
+            },
+            "stats":{"les":8},
+            "state":{"ach":{"one":1,"two":1}},
+            "context":{},
+            "achievementCount":3
+        }));
+        assert_eq!(result["done"], true);
+        assert_eq!(result["value"], 8.0);
+        assert_eq!(result["progress"], json!({"v":8.0,"n":10.0}));
+    }
+}
+
 
 pub fn evaluate_achievements(input: &Value) -> Value {
     let mut state = input
@@ -6941,6 +12429,207 @@ pub fn rebuild_learning_rollups(input: &Value) -> Value {
     json!({"lessonStats":lesson_stats,"programs":programs})
 }
 
+pub fn append_learning_event(input: &Value) -> Value {
+    let mut event_input = input
+        .get("event")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    event_input.insert(
+        "eventId".to_owned(),
+        input.get("eventId").cloned().unwrap_or(Value::Null),
+    );
+    event_input.insert(
+        "at".to_owned(),
+        input.get("at").cloned().unwrap_or(Value::Null),
+    );
+    let saved = build_learning_event(&Value::Object(event_input));
+    if saved.is_null() {
+        return json!({
+            "added":false,
+            "event":Value::Null,
+            "learning":input.get("learning").cloned().unwrap_or(Value::Null)
+        });
+    }
+
+    let mut learning = input
+        .get("learning")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            json!({
+                "version":4,
+                "events":[],
+                "lessonStats":{},
+                "programs":{},
+                "updatedAt":Value::Null
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+        });
+    let mut events = learning
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let programs = learning
+        .get("programs")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let lesson_stats_valid = learning.get("lessonStats").is_some_and(Value::is_object);
+    let version = learning.get("version").and_then(Value::as_u64).unwrap_or(0);
+
+    if version < 4 || !lesson_stats_valid {
+        let had_program_rollups = programs.as_object().is_some_and(|values| !values.is_empty());
+        let rebuilt = rebuild_learning_rollups(&json!({
+            "events":events,
+            "programs":programs,
+            "now":field_number(input,"now"),
+            "updateProgram":!had_program_rollups
+        }));
+        learning.insert("lessonStats".to_owned(), rebuilt["lessonStats"].clone());
+        learning.insert("programs".to_owned(), rebuilt["programs"].clone());
+        learning.insert("version".to_owned(), json!(4));
+    }
+
+    events.push(saved.clone());
+    let trimmed = trim_learning_history(&json!({"events":events}));
+    events = trimmed.as_array().cloned().unwrap_or_default();
+    learning.insert("events".to_owned(), Value::Array(events));
+
+    let course_id = clean_id(saved.get("courseId"));
+    let lesson_id = clean_id(saved.get("lessonId"));
+    if !course_id.is_empty() && !lesson_id.is_empty() {
+        let key = format!("{course_id}::{lesson_id}");
+        let lesson_stats = learning
+            .get("lessonStats")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let programs = learning
+            .get("programs")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let updated = apply_learning_event(&json!({
+            "lesson":lesson_stats.get(&key).cloned().unwrap_or_else(empty_lesson_rollup),
+            "program":programs.get(&course_id).cloned().unwrap_or_else(empty_program_rollup),
+            "event":saved,
+            "now":field_number(input,"now"),
+            "updateProgram":true
+        }));
+        let mut next_lesson_stats = lesson_stats;
+        next_lesson_stats.insert(key, updated["lesson"].clone());
+        let mut next_programs = programs;
+        next_programs.insert(course_id, updated["program"].clone());
+        learning.insert("lessonStats".to_owned(), Value::Object(next_lesson_stats));
+        learning.insert("programs".to_owned(), Value::Object(next_programs));
+    }
+
+    let at = saved.get("at").cloned().unwrap_or(Value::Null);
+    learning.insert("updatedAt".to_owned(), at);
+    json!({
+        "added":true,
+        "event":saved,
+        "learning":Value::Object(learning)
+    })
+}
+
+#[cfg(test)]
+mod append_learning_event_tests {
+    use super::append_learning_event;
+    use serde_json::json;
+
+    #[test]
+    fn appends_validated_answer_events_and_updates_both_rollups() {
+        let result = append_learning_event(&json!({
+            "learning":null,
+            "eventId":"evt-1",
+            "at":1735750000000_i64,
+            "now":1735750000000_i64,
+            "event":{
+                "kind":"answer","courseId":" course-one ","lessonId":"lesson-one",
+                "sessionId":"session-one","exerciseId":"exercise-one","correct":true,
+                "attemptNo":1,"responseMs":1200,"type":"mc","mode":"lesson",
+                "unitId":"unit-one","unitNumber":2,"sectionId":"section-one",
+                "sectionNumber":1,"sectionTitle":"Section","subjectId":"subject-one",
+                "rawAnswer":"must-not-be-stored"
+            }
+        }));
+        assert_eq!(result["added"],true);
+        assert_eq!(result["event"]["eventId"],"evt-1");
+        assert_eq!(result["event"]["courseId"]," course-one ");
+        assert!(result["event"].get("rawAnswer").is_none());
+        assert_eq!(result["learning"]["version"],4);
+        assert_eq!(result["learning"]["events"].as_array().unwrap().len(),1);
+        assert_eq!(result["learning"]["updatedAt"],1735750000000_i64);
+        // clean_id truncates identifiers but intentionally preserves surrounding whitespace.
+        assert_eq!(result["learning"]["lessonStats"][" course-one ::lesson-one"]["attempts"],1);
+        assert_eq!(result["learning"]["lessonStats"][" course-one ::lesson-one"]["correct"],1);
+        assert_eq!(result["learning"]["programs"][" course-one "]["attempts"],1);
+        assert_eq!(result["learning"]["programs"][" course-one "]["correct"],1);
+    }
+
+    #[test]
+    fn migrates_v3_rollups_without_double_counting_program_totals() {
+        let previous_event = json!({
+            "eventId":"old","at":1000,"kind":"answer",
+            "courseId":"c","lessonId":"l","sessionId":"s",
+            "exerciseId":"e","correct":true,"attemptNo":1,
+            "responseMs":500,"type":"type","mode":"lesson"
+        });
+        let result = append_learning_event(&json!({
+            "learning":{
+                "version":3,
+                "events":[previous_event],
+                "programs":{"c":{"attempts":7,"correct":5,"wrong":2,"hints":0,"completedLessons":1,"lastAt":900}},
+                "updatedAt":1000
+            },
+            "eventId":"new","at":2000,"now":2000,
+            "event":{
+                "kind":"answer","courseId":"c","lessonId":"l",
+                "sessionId":"s2","exerciseId":"e2","correct":false,
+                "attemptNo":1,"responseMs":800,"type":"type","mode":"practice"
+            }
+        }));
+        assert_eq!(result["learning"]["version"],4);
+        assert_eq!(result["learning"]["lessonStats"]["c::l"]["attempts"],2);
+        assert_eq!(result["learning"]["programs"]["c"]["attempts"],8);
+        assert_eq!(result["learning"]["programs"]["c"]["correct"],5);
+        assert_eq!(result["learning"]["programs"]["c"]["wrong"],3);
+    }
+
+    #[test]
+    fn trims_event_history_and_ignores_invalid_events() {
+        let events: Vec<_> = (0..5000)
+            .map(|index| json!({
+                "eventId":format!("old-{index}"),"at":index,"kind":"answer",
+                "courseId":"c","lessonId":"l","sessionId":"s",
+                "exerciseId":"e","correct":true,"attemptNo":1,
+                "responseMs":100,"type":"mc","mode":"lesson"
+            }))
+            .collect();
+        let trimmed = append_learning_event(&json!({
+            "learning":{"version":4,"events":events,"lessonStats":{},"programs":{}},
+            "eventId":"latest","at":6000,"now":6000,
+            "event":{"kind":"answer","courseId":"c","lessonId":"l","correct":true}
+        }));
+        assert_eq!(trimmed["learning"]["events"].as_array().unwrap().len(),5000);
+        assert_eq!(trimmed["learning"]["events"][0]["eventId"],"old-1");
+        assert_eq!(trimmed["learning"]["events"][4999]["eventId"],"latest");
+
+        let invalid = append_learning_event(&json!({
+            "learning":{"version":4,"events":[],"lessonStats":{},"programs":{}},
+            "eventId":"invalid","at":7000,
+            "event":{"kind":"unknown","courseId":"c","lessonId":"l"}
+        }));
+        assert_eq!(invalid["added"],false);
+        assert_eq!(invalid["learning"]["events"].as_array().unwrap().len(),0);
+    }
+}
+
 pub fn lesson_statistics(input: &Value) -> Value {
     let stats = input.get("stats").unwrap_or(&Value::Null);
     let course_id = input.get("courseId").cloned().unwrap_or(Value::Null);
@@ -7104,6 +12793,234 @@ pub fn grade_exercise(input: &Value) -> Value {
     };
     Value::Bool(correct)
 }
+
+
+pub fn grade_lesson_answer(input: &Value) -> Value {
+    if input.get("locked").is_some_and(truthy) {
+        return json!({"accepted":false});
+    }
+
+    let exercise = input.get("exercise").unwrap_or(&Value::Null);
+    let value = input.get("value").unwrap_or(&Value::Null);
+    let good = grade_exercise(&json!({"exercise":exercise,"value":value}))
+        .as_bool().unwrap_or(false);
+    let state = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    let tries_value = input.get("tries").cloned().unwrap_or_else(|| json!(0));
+    let tries = number(Some(&tries_value)).max(0.0);
+    let first_try = !truthy(&tries_value);
+    let response_ms = number(input.get("ms"));
+    let practice = input.get("practice").is_some_and(truthy);
+    let infinite = input.get("infinite").is_some_and(truthy);
+    let exercise_type = exercise.get("t").cloned().unwrap_or(Value::Null);
+
+    let hp_after = if good {
+        number(state.get("hp"))
+    } else {
+        let current_hp = number(state.get("hp"));
+        if practice || infinite { current_hp } else { js_max(0.0, current_hp - 1.0) }
+    };
+    let tracked = track_progress(&json!({
+        "state":state,
+        "action":if good {"right"} else {"wrong"},
+        "type":exercise_type,
+        "tries":tries_value,
+        "ms":response_ms,
+        "hp":hp_after
+    }));
+    let mut next_state = tracked.get("state").cloned().unwrap_or_else(|| json!({}));
+    if let Some(object) = next_state.as_object_mut() {
+        object.insert("hp".to_owned(), json!(hp_after));
+    }
+
+    let mut bonus = 0.0;
+    let mut combo = next_state.get("cmb").cloned().unwrap_or_else(|| json!(0));
+    let mut gain = 0.0;
+    let mut next_tries = tries;
+    let mut hint = Value::Null;
+    let visible_hp;
+
+    if good {
+        bonus = tracked.get("result").and_then(|result| result.get("bonus"))
+            .map(|value| number(Some(value))).unwrap_or(0.0);
+        combo = tracked.get("result").and_then(|result| result.get("combo"))
+            .cloned().unwrap_or(combo);
+        gain = (if first_try { 10.0 } else { 5.0 }) + bonus;
+        let gems = gain_gems(&json!({
+            "state":{
+                "g":next_state.get("g").cloned().unwrap_or(Value::Null),
+                "c":next_state.get("c").cloned().unwrap_or_else(|| json!({}))
+            },
+            "amount":2
+        }));
+        if let Some(object) = next_state.as_object_mut() {
+            object.insert("g".to_owned(), gems.get("g").cloned().unwrap_or(Value::Null));
+            let counters = object.entry("c".to_owned()).or_insert_with(|| json!({}));
+            if !counters.is_object() { *counters = json!({}); }
+            if let Some(counters) = counters.as_object_mut() {
+                counters.insert("gem".to_owned(), gems.get("gem").cloned().unwrap_or(Value::Null));
+            }
+        }
+        visible_hp = hp_after;
+    } else {
+        next_tries += 1.0;
+        hint = non_revealing_hint(&json!({"exercise":exercise,"failedAttempts":next_tries}));
+        visible_hp = if practice { js_max(1.0, hp_after) } else { hp_after };
+    }
+
+    json!({
+        "accepted":true,"good":good,"state":next_state,"tries":next_tries,
+        "gain":gain,"bonus":bonus,"combo":combo,"firstTry":first_try,
+        "fast":first_try && response_ms < 6_000.0,"hp":visible_hp,"hint":hint
+    })
+}
+
+#[cfg(test)]
+mod lesson_answer_tests {
+    use super::grade_lesson_answer;
+    use serde_json::json;
+
+    #[test]
+    fn correct_first_answer_updates_combo_xp_gems_and_progress_in_rust() {
+        let result = grade_lesson_answer(&json!({
+            "exercise":{"t":"mc","q":"Choose","a":1},"value":1,"tries":0,"ms":1200,
+            "practice":false,"infinite":false,
+            "state":{"hp":3,"g":10,"c":{"gem":4},"dc":{},"cmb":2,"la":0,"seen":{}}
+        }));
+        assert_eq!(result["accepted"],true);
+        assert_eq!(result["good"],true);
+        assert_eq!(result["gain"].as_f64(),Some(13.0));
+        assert_eq!(result["bonus"].as_f64(),Some(3.0));
+        assert_eq!(result["combo"].as_f64(),Some(3.0));
+        assert_eq!(result["firstTry"],true);
+        assert_eq!(result["fast"],true);
+        assert_eq!(result["state"]["g"].as_f64(),Some(12.0));
+        assert_eq!(result["state"]["c"]["gem"].as_f64(),Some(6.0));
+        assert_eq!(result["state"]["c"]["ok"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["dc"]["ft"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["hp"].as_f64(),Some(3.0));
+    }
+
+    #[test]
+    fn wrong_answer_updates_lives_counters_and_returns_a_safe_hint() {
+        let result = grade_lesson_answer(&json!({
+            "exercise":{"t":"type","a":["42"],"why":"La respuesta es 42."},
+            "value":"incorrecto","tries":0,"ms":9000,"practice":false,"infinite":false,
+            "state":{"hp":2,"g":0,"c":{},"dc":{},"cmb":2}
+        }));
+        assert_eq!(result["good"],false);
+        assert_eq!(result["tries"].as_f64(),Some(1.0));
+        assert_eq!(result["hp"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["hp"].as_f64(),Some(1.0));
+        assert_eq!(result["state"]["c"]["bad"].as_f64(),Some(1.0));
+        assert!(!result["hint"].as_str().unwrap().contains("42"));
+        assert!(!result["hint"].as_str().unwrap().contains("La respuesta"));
+    }
+
+    #[test]
+    fn practice_and_infinite_health_rules_remain_compatible() {
+        let practice = grade_lesson_answer(&json!({
+            "exercise":{"t":"mc","a":0},"value":1,"tries":0,"ms":1000,
+            "practice":true,"infinite":false,"state":{"hp":0,"g":0,"c":{},"dc":{}}
+        }));
+        assert_eq!(practice["good"],false);
+        assert_eq!(practice["state"]["hp"].as_f64(),Some(0.0));
+        assert_eq!(practice["hp"].as_f64(),Some(1.0));
+
+        let elite = grade_lesson_answer(&json!({
+            "exercise":{"t":"mc","a":0},"value":1,"tries":0,"ms":1000,
+            "practice":false,"infinite":true,"state":{"hp":2,"g":0,"c":{},"dc":{}}
+        }));
+        assert_eq!(elite["state"]["hp"].as_f64(),Some(2.0));
+        assert_eq!(elite["hp"].as_f64(),Some(2.0));
+    }
+
+    #[test]
+    fn locked_answers_are_ignored_without_changing_state() {
+        let result = grade_lesson_answer(&json!({
+            "locked":true,"exercise":{"t":"mc","a":1},"value":1,
+            "state":{"hp":2,"c":{}}
+        }));
+        assert_eq!(result,json!({"accepted":false}));
+    }
+}
+
+
+
+pub fn aggregate_lesson_completion(input: &Value) -> Value {
+    let exercises = input.get("exercises").and_then(Value::as_array).cloned().unwrap_or_default();
+    let bad = input.get("bad").and_then(Value::as_array).cloned().unwrap_or_default();
+    let bad_indices = bad.iter().filter_map(Value::as_u64).map(|index| index as usize).collect::<HashSet<_>>();
+    let default_lesson = input.get("lessonId").map(js_string).unwrap_or_default();
+    let durations = input.get("durationMs").and_then(Value::as_object);
+    let mut indices = HashMap::<String, usize>::new();
+    let mut groups = Vec::<(String, usize, usize, f64)>::new();
+
+    for (index, exercise) in exercises.iter().enumerate() {
+        let lesson_id = exercise.get("_lessonId")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&default_lesson)
+            .to_owned();
+        let group_index = *indices.entry(lesson_id.clone()).or_insert_with(|| {
+            groups.push((lesson_id.clone(), 0, 0, 0.0));
+            groups.len() - 1
+        });
+        let group = &mut groups[group_index];
+        group.1 += 1;
+        if !bad_indices.contains(&index) {
+            group.2 += 1;
+        }
+        group.3 = durations
+            .and_then(|values| values.get(&lesson_id))
+            .map(|value| number(Some(value)))
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0);
+    }
+
+    json!(groups.into_iter().map(|(lesson_id,count,first_try_correct,duration_ms)| {
+        json!({"lessonId":lesson_id,"count":count,"firstTryCorrect":first_try_correct,"durationMs":duration_ms})
+    }).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod lesson_completion_aggregate_tests {
+    use super::aggregate_lesson_completion;
+    use serde_json::json;
+
+    #[test]
+    fn groups_mixed_practice_exercises_by_original_lesson_in_stable_order() {
+        let result = aggregate_lesson_completion(&json!({
+            "lessonId":"fallback",
+            "exercises":[
+                {"_lessonId":"lesson-a"},
+                {"_lessonId":"lesson-b"},
+                {"_lessonId":"lesson-a"},
+                {}
+            ],
+            "bad":[1,3],
+            "durationMs":{"lesson-a":3400,"lesson-b":500,"fallback":900}
+        }));
+        assert_eq!(result.as_array().unwrap().len(),3);
+        assert_eq!(result[0]["lessonId"],"lesson-a");
+        assert_eq!(result[0]["count"],2);
+        assert_eq!(result[0]["firstTryCorrect"],2);
+        assert_eq!(result[0]["durationMs"].as_f64(),Some(3400.0));
+        assert_eq!(result[1]["lessonId"],"lesson-b");
+        assert_eq!(result[1]["count"],1);
+        assert_eq!(result[1]["firstTryCorrect"],0);
+        assert_eq!(result[2]["lessonId"],"fallback");
+        assert_eq!(result[2]["firstTryCorrect"],0);
+    }
+
+    #[test]
+    fn empty_sessions_produce_no_completion_groups() {
+        assert_eq!(
+            aggregate_lesson_completion(&json!({"exercises":[],"bad":[],"durationMs":{}})),
+            json!([])
+        );
+    }
+}
+
 
 struct SubjectRows {
     id: Value,
@@ -7863,6 +13780,102 @@ pub fn theory_card(exercise: &Value) -> Value {
     )
 }
 
+
+
+/// Avanza el estado local de una sesión de tarjetas de teoría.
+/// Una tarjeta con grado 1 vuelve al final una sola vez; en el siguiente fallo
+/// de esa misma tarjeta se cuenta como completada para evitar un bucle infinito.
+pub fn grade_theory_session(input: &Value) -> Value {
+    let mut queue = input.get("queue").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut done = field_number(input, "done");
+    let mut again = input.get("again").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut counts = input.get("counts").and_then(Value::as_object).cloned().unwrap_or_default();
+    let grade = field_number(input, "grade").trunc() as i64;
+
+    if queue.is_empty() {
+        return json!({
+            "queue":queue,"done":done,"again":again,"counts":counts,
+            "repeated":counts.get("1").cloned().unwrap_or_else(||json!(0)),
+            "card":Value::Null
+        });
+    }
+
+    let card = queue.remove(0);
+    let grade_key = grade.to_string();
+    let previous_count = number(counts.get(&grade_key));
+    counts.insert(grade_key, json!(previous_count + 1.0));
+
+    let card_id = card.get("id").cloned().unwrap_or(Value::Null);
+    let was_repeated = again.iter().any(|id| id == &card_id);
+    if grade == 1 && !was_repeated {
+        again.push(card_id);
+        queue.push(card.clone());
+    } else {
+        done += 1.0;
+    }
+
+    json!({
+        "queue":queue,
+        "done":done,
+        "again":again,
+        "counts":counts,
+        "repeated":counts.get("1").cloned().unwrap_or_else(||json!(0)),
+        "card":card
+    })
+}
+
+#[cfg(test)]
+mod theory_session_tests {
+    use super::grade_theory_session;
+    use serde_json::json;
+
+    #[test]
+    fn repeats_a_card_once_after_grade_one_and_then_completes_it() {
+        let initial = json!({
+            "queue":[{"id":"a"},{"id":"b"}],
+            "done":0,
+            "again":[],
+            "counts":{"1":0,"2":0,"3":0,"4":0},
+            "grade":1
+        });
+        let first = grade_theory_session(&initial);
+        assert_eq!(first["card"]["id"],"a");
+        assert_eq!(first["queue"],json!([{"id":"b"},{"id":"a"}]));
+        assert_eq!(first["done"].as_f64(),Some(0.0));
+        assert_eq!(first["again"],json!(["a"]));
+        assert_eq!(first["repeated"].as_f64(),Some(1.0));
+
+        let second = grade_theory_session(&json!({
+            "queue":first["queue"],"done":first["done"],"again":first["again"],
+            "counts":first["counts"],"grade":4
+        }));
+        assert_eq!(second["card"]["id"],"b");
+        assert_eq!(second["done"].as_f64(),Some(1.0));
+        assert_eq!(second["queue"],json!([{"id":"a"}]));
+
+        let third = grade_theory_session(&json!({
+            "queue":second["queue"],"done":second["done"],"again":second["again"],
+            "counts":second["counts"],"grade":1
+        }));
+        assert_eq!(third["card"]["id"],"a");
+        assert_eq!(third["queue"],json!([]));
+        assert_eq!(third["done"].as_f64(),Some(2.0));
+        assert_eq!(third["again"],json!(["a"]));
+        assert_eq!(third["repeated"].as_f64(),Some(2.0));
+    }
+
+    #[test]
+    fn empty_queue_does_not_increment_counts_or_completed_cards() {
+        let result = grade_theory_session(&json!({
+            "queue":[],"done":3,"again":[],"counts":{"1":2},"grade":1
+        }));
+        assert_eq!(result["done"].as_f64(),Some(3.0));
+        assert_eq!(result["counts"]["1"],2);
+        assert_eq!(result["card"],serde_json::Value::Null);
+    }
+}
+
+
 pub fn review_theory_card(input: &Value) -> Value {
     let mut card = fresh_theory_card().as_object().cloned().unwrap_or_default();
     if let Some(overrides) = input.get("card").and_then(Value::as_object) {
@@ -8102,6 +14115,98 @@ fn adaptive_rank(exercise: &Value) -> f64 {
     }
 }
 
+
+
+/// Adapta todas las ranuras iniciales de una lección en una transición Rust.
+/// Conserva el ejercicio original si no hay reemplazo y evita repetir preguntas.
+pub fn tune_lesson_exercises(input: &Value) -> Value {
+    let mut session = input.get("session")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let pools = input.get("pools").unwrap_or(&Value::Null);
+    let lesson_id = input.get("lessonId").cloned().unwrap_or(Value::Null);
+    let level = input.get("level").cloned().unwrap_or_else(||json!(2));
+    let seeds = input.get("randomSeeds").and_then(Value::as_array);
+
+    for slot in 0..session.len() {
+        let key = session[slot].get("_lessonId")
+            .filter(|value|truthy(value))
+            .cloned()
+            .unwrap_or_else(||lesson_id.clone());
+        let pool = pools.get(js_property_key(&key))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if pool.is_empty() { continue; }
+        let seed = seeds.and_then(|items|items.get(slot))
+            .cloned().unwrap_or_else(||json!(0));
+        let selection = select_adaptive_exercise(&json!({
+            "session":session,
+            "slot":slot,
+            "exercises":pool,
+            "level":level,
+            "randomSeed":seed
+        }));
+        let Some(index) = selection.as_u64().map(|value|value as usize) else {
+            continue;
+        };
+        let Some(source) = pool.get(index) else { continue };
+        let mut replacement = source.as_object().cloned().unwrap_or_default();
+        let exercise_id = json!(format!("{}:{index}",js_string(&key)));
+        replacement.insert("_lessonId".to_owned(),key);
+        replacement.insert("_exerciseIndex".to_owned(),json!(index));
+        replacement.insert("_exerciseId".to_owned(),exercise_id);
+        session[slot] = Value::Object(replacement);
+    }
+    Value::Array(session)
+}
+
+#[cfg(test)]
+mod tune_lesson_exercises_tests {
+    use super::tune_lesson_exercises;
+    use serde_json::json;
+
+    #[test]
+    fn adapts_each_slot_with_its_own_lesson_pool_and_stable_metadata() {
+        let result = tune_lesson_exercises(&json!({
+            "lessonId":"lesson-a",
+            "level":2,
+            "randomSeeds":[0.2,0.8],
+            "session":[
+                {"q":"old-a","t":"mc","_lessonId":"lesson-a"},
+                {"q":"old-b","t":"type","_lessonId":"lesson-b"}
+            ],
+            "pools":{
+                "lesson-a":[{"q":"old-a","t":"mc"},{"q":"new-a","t":"mc"}],
+                "lesson-b":[{"q":"old-b","t":"type"},{"q":"new-b","t":"type"}]
+            }
+        }));
+        assert_eq!(result[0]["q"],"new-a");
+        assert_eq!(result[0]["_lessonId"],"lesson-a");
+        assert_eq!(result[0]["_exerciseIndex"],1);
+        assert_eq!(result[0]["_exerciseId"],"lesson-a:1");
+        assert_eq!(result[1]["q"],"new-b");
+        assert_eq!(result[1]["_lessonId"],"lesson-b");
+        assert_eq!(result[1]["_exerciseIndex"],1);
+        assert_eq!(result[1]["_exerciseId"],"lesson-b:1");
+    }
+
+    #[test]
+    fn leaves_a_slot_unchanged_when_the_lesson_pool_has_no_safe_candidate() {
+        let result = tune_lesson_exercises(&json!({
+            "lessonId":"lesson-a",
+            "level":2,
+            "randomSeeds":[0.5],
+            "session":[{"q":"current","t":"mc","_lessonId":"lesson-a","_exerciseIndex":7}],
+            "pools":{"lesson-a":[{"q":"current","t":"mc"}]}
+        }));
+        assert_eq!(result[0]["q"],"current");
+        assert_eq!(result[0]["_exerciseIndex"],7);
+    }
+}
+
+
 pub fn select_adaptive_exercise(input: &Value) -> Value {
     let Some(session) = input.get("session").and_then(Value::as_array) else {
         return Value::Null;
@@ -8214,6 +14319,99 @@ impl ClientRng {
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
     }
 }
+
+
+
+/// Añade IDs estables y metadatos de lección a los ejercicios y, a continuación,
+/// intercala los retos. La aleatoriedad se suministra desde el host del navegador.
+pub fn prepare_lesson_session(input: &Value) -> Value {
+    let exercises = input.get("exercises").and_then(Value::as_array).cloned().unwrap_or_default();
+    let default_lesson = input.get("lessonId").cloned().unwrap_or(Value::Null);
+    let mut identified = Vec::with_capacity(exercises.len());
+
+    for (index, exercise) in exercises.into_iter().enumerate() {
+        let mut object = exercise.as_object().cloned().unwrap_or_default();
+        let lesson_id = object.get("_lessonId")
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(||default_lesson.clone());
+        let exercise_index = object.get("_exerciseIndex")
+            .filter(|value| !value.is_null())
+            .cloned()
+            .unwrap_or_else(||json!(index));
+        let challenge_id = object.get("challengeId")
+            .filter(|value| truthy(value))
+            .map(js_string)
+            .unwrap_or_else(||js_string(&exercise_index));
+        let exercise_id = object.get("_exerciseId")
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(||json!(format!("{}:{}",js_string(&lesson_id),challenge_id)));
+
+        object.insert("_lessonId".to_owned(),lesson_id);
+        object.insert("_exerciseIndex".to_owned(),exercise_index);
+        object.insert("_exerciseId".to_owned(),exercise_id);
+        identified.push(Value::Object(object));
+    }
+
+    interleave_challenges(&json!({
+        "items":identified,
+        "randomSeed":input.get("randomSeed").cloned().unwrap_or_else(||json!(0))
+    }))
+}
+
+#[cfg(test)]
+mod lesson_session_preparation_tests {
+    use super::prepare_lesson_session;
+    use serde_json::json;
+
+    #[test]
+    fn assigns_default_ids_and_preserves_explicit_metadata() {
+        let result = prepare_lesson_session(&json!({
+            "lessonId":"lesson-a",
+            "randomSeed":0.4,
+            "exercises":[
+                {"q":"first","t":"mc"},
+                {"q":"second","t":"type","challengeId":"challenge-2",
+                    "_lessonId":"lesson-b","_exerciseIndex":9,"_exerciseId":"custom-id"}
+            ]
+        }));
+        let regular = result.as_array().unwrap().iter()
+            .find(|item| item["q"] == "first").unwrap();
+        let explicit = result.as_array().unwrap().iter()
+            .find(|item| item["q"] == "second").unwrap();
+        assert_eq!(regular["_lessonId"],"lesson-a");
+        assert_eq!(regular["_exerciseIndex"],0);
+        assert_eq!(regular["_exerciseId"],"lesson-a:0");
+        assert_eq!(explicit["_lessonId"],"lesson-b");
+        assert_eq!(explicit["_exerciseIndex"],9);
+        assert_eq!(explicit["_exerciseId"],"custom-id");
+    }
+
+    #[test]
+    fn creates_challenge_ids_from_challenge_id_and_interleaves_without_reordering_regular_items() {
+        let result = prepare_lesson_session(&json!({
+            "lessonId":"lesson-x",
+            "randomSeed":0.6,
+            "exercises":[
+                {"q":"regular-a","t":"mc"},
+                {"q":"special","t":"challenge","challengeKind":"bonus","challengeId":"extra"},
+                {"q":"regular-b","t":"type"},
+                {"q":"regular-c","t":"mc"}
+            ]
+        }));
+        let items = result.as_array().unwrap();
+        let regular = items.iter().filter(|item| item.get("challengeKind").is_none()).collect::<Vec<_>>();
+        assert_eq!(regular.iter().map(|item|item["q"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["regular-a","regular-b","regular-c"]);
+        let special = items.iter().find(|item|item["q"]=="special").unwrap();
+        assert_eq!(special["_lessonId"],"lesson-x");
+        assert_eq!(special["_exerciseIndex"],1);
+        assert_eq!(special["_exerciseId"],"lesson-x:extra");
+        assert_eq!(items.len(),4);
+    }
+}
+
 
 pub fn interleave_challenges(input: &Value) -> Value {
     let items = input
@@ -8669,6 +14867,152 @@ pub fn track_progress(input: &Value) -> Value {
             let key = input.get("key").map(js_property_key).unwrap_or_default();
             increment_progress_counter(&mut state, "c", &key, &json!(1));
         }
+        "lesson_counters" => {
+            let practice = input.get("practice").is_some_and(truthy);
+            increment_both(&mut state, "les", &json!(1));
+            if practice {
+                increment_both(&mut state, "prac", &json!(1));
+                if input.get("hpBefore").is_some_and(|value| number(Some(value)) < 5.0) {
+                    increment_progress_counter(&mut state, "c", "refill", &json!(1));
+                }
+                if !input.get("hpBefore").is_some_and(truthy) {
+                    increment_progress_counter(&mut state, "c", "revive", &json!(1));
+                }
+            } else {
+                increment_progress_counter(&mut state, "c", "path", &json!(1));
+            }
+
+            if input.get("perfect").is_some_and(truthy) {
+                increment_both(&mut state, "perf", &json!(1));
+                let previous = state
+                    .get("c")
+                    .and_then(|counters| counters.get("ps"))
+                    .filter(|value| truthy(value))
+                    .cloned()
+                    .unwrap_or_else(|| json!(0));
+                let streak = js_add(&previous, &json!(1));
+                state.entry("c".to_owned())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .expect("progress counters must be an object")
+                    .insert("ps".to_owned(), streak.clone());
+                raise_progress_peak(&mut state, "c", "bps", number(Some(&streak)));
+
+                if input.get("ms").is_some_and(|value| number(Some(value)) < 30_000.0) {
+                    increment_progress_counter(&mut state, "c", "sprint", &json!(1));
+                }
+            } else {
+                state.entry("c".to_owned())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .expect("progress counters must be an object")
+                    .insert("ps".to_owned(), json!(0));
+            }
+
+            if input.get("flash").is_some_and(truthy) {
+                increment_progress_counter(&mut state, "c", "flash", &json!(1));
+            }
+            if !practice && input.get("hp").and_then(Value::as_f64).is_some_and(|hp| hp == 1.0) {
+                increment_progress_counter(&mut state, "c", "thread", &json!(1));
+            }
+            if input.get("muted").is_some_and(truthy) {
+                increment_progress_counter(&mut state, "c", "muted", &json!(1));
+            }
+            if let Some(bonus) = input.get("bonus").filter(|value| truthy(value)) {
+                increment_both(&mut state, "bonus", bonus);
+            }
+
+            let hour = input.get("hour").map(|value| number(Some(value))).unwrap_or(f64::NAN);
+            if (4.0..7.0).contains(&hour) {
+                increment_progress_counter(&mut state, "c", "dawn", &json!(1));
+            }
+            if hour >= 23.0 || hour < 4.0 {
+                increment_progress_counter(&mut state, "c", "night", &json!(1));
+            }
+        }
+        "lesson_calendar" => {
+            if input.get("newDay").is_some_and(truthy) {
+                let gap = number(input.get("gapDays"));
+                if gap >= 7.0 {
+                    increment_progress_counter(&mut state, "c", "back7", &json!(1));
+                }
+                if gap >= 30.0 {
+                    increment_progress_counter(&mut state, "c", "back30", &json!(1));
+                }
+
+                let previous = state.get("s").cloned().unwrap_or_else(|| json!(0));
+                let streak = js_add(&previous, &json!(1));
+                state.insert("s".to_owned(), streak.clone());
+                let best = number(state.get("bs"));
+                state.insert("bs".to_owned(), json_number_or_null(js_max(best, number(Some(&streak)))));
+                if let Some(today) = input.get("today") {
+                    state.insert("last".to_owned(), today.clone());
+                }
+                increment_progress_counter(&mut state, "c", "days", &json!(1));
+                if input.get("weekend").is_some_and(truthy) {
+                    increment_progress_counter(&mut state, "c", "wknd", &json!(1));
+                }
+            }
+
+            let week_id = input.get("weekId").cloned().unwrap_or(Value::Null);
+            if state.get("cw") != Some(&week_id) {
+                state.insert("cw".to_owned(), week_id);
+                increment_progress_counter(&mut state, "c", "wkc", &json!(1));
+            }
+
+            let month_key = input.get("monthKey").cloned().unwrap_or(Value::Null);
+            if state.get("cm") != Some(&month_key) {
+                state.insert("cm".to_owned(), month_key);
+                increment_progress_counter(&mut state, "c", "mo", &json!(1));
+            }
+
+            raise_progress_peak(&mut state, "c", "bd", number(input.get("xt")));
+            raise_progress_peak(&mut state, "c", "bw", number(input.get("wk")));
+            let daily_lessons = input.get("dailyLessons").map(|value| number(Some(value))).unwrap_or(0.0);
+            raise_progress_peak(&mut state, "c", "bl", daily_lessons);
+        }
+        "lesson_activity" => {
+            let mut activity = state
+                .get("act")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let today = input.get("today").and_then(Value::as_str).unwrap_or("");
+            if !today.is_empty() {
+                activity.insert(today.to_owned(), json!(1));
+            }
+            let mut ordered_keys = input
+                .get("activityKeys")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_else(|| activity.keys().map(|key| json!(key)).collect());
+            if !today.is_empty()
+                && !ordered_keys.iter().any(|key| key.as_str() == Some(today))
+            {
+                ordered_keys.push(json!(today));
+            }
+            if ordered_keys.len() > 60 {
+                if let Some(oldest) = ordered_keys.first().and_then(Value::as_str) {
+                    activity.remove(oldest);
+                }
+            }
+            state.insert("act".to_owned(), Value::Object(activity));
+
+            let week_id = input.get("weekId").and_then(Value::as_str).unwrap_or("");
+            let rank = number(input.get("rank"));
+            let mut weekly_ranks = state
+                .get("wr")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let previous = weekly_ranks
+                .get(week_id)
+                .filter(|value| !value.is_null())
+                .map(|value| number(Some(value)))
+                .unwrap_or(99.0);
+            weekly_ranks.insert(week_id.to_owned(), json_number_or_null(js_min(previous, rank)));
+            state.insert("wr".to_owned(), Value::Object(weekly_ranks));
+        }
         "claimed" | "sync" => {}
         _ => return json!({"error":"unknown_action"}),
     }
@@ -8969,6 +15313,659 @@ pub fn rank_exercises(input: &Value) -> Value {
     Value::Array(candidates)
 }
 
+fn merge_league_settlement(input: &Value) -> Value {
+    let mut state = input
+        .get("state")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let response = input.get("response").unwrap_or(&Value::Null);
+    let cycle = response.get("cycle").unwrap_or(&Value::Null);
+    let cycle_id = cycle.get("id").cloned().unwrap_or(Value::Null);
+    let same_cycle = state.get("cy") == Some(&cycle_id);
+
+    if let Some(level) = response.get("level") {
+        state.insert("lg".to_owned(), level.clone());
+    }
+    state.insert("cy".to_owned(), cycle_id);
+    if same_cycle {
+        let previous = state.get("wk").filter(|value| truthy(value));
+        let previous_xp = previous.map(|value| number(Some(value))).unwrap_or(0.0);
+        let current_xp = number(response.get("cycleXp"));
+        state.insert("wk".to_owned(), json_number_or_null(js_max(previous_xp, current_xp)));
+    } else if let Some(cycle_xp) = response.get("cycleXp") {
+        state.insert("wk".to_owned(), cycle_xp.clone());
+    }
+
+    let result = response.get("result").filter(|value| truthy(value));
+    let fresh = result.is_some_and(|result| {
+        !state.get("lres").is_some_and(truthy)
+            || state.get("lres").and_then(|old| old.get("cycle")) != result.get("cycle")
+    });
+    if fresh {
+        if let Some(result) = result {
+            state.insert("lres".to_owned(), result.clone());
+        }
+    }
+
+    json!({"state":Value::Object(state),"fresh":fresh})
+}
+
+#[cfg(test)]
+mod league_settlement_tests {
+    use super::merge_league_settlement;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_best_xp_inside_a_cycle_and_resets_it_on_a_new_cycle() {
+        let same = merge_league_settlement(&json!({
+            "state":{"lg":1,"cy":5,"wk":120,"lres":{"cycle":4}},
+            "response":{"level":2,"cycle":{"id":5},"cycleXp":150,"result":{"cycle":5}}
+        }));
+        assert_eq!(same["state"]["lg"],2);
+        assert_eq!(same["state"]["cy"],5);
+        assert_eq!(same["state"]["wk"],150.0);
+        assert_eq!(same["fresh"],true);
+        assert_eq!(same["state"]["lres"]["cycle"],5);
+
+        let lower = merge_league_settlement(&json!({
+            "state":same["state"],
+            "response":{"level":2,"cycle":{"id":5},"cycleXp":90,"result":{"cycle":5}}
+        }));
+        assert_eq!(lower["state"]["wk"],150.0);
+        assert_eq!(lower["fresh"],false);
+
+        let next = merge_league_settlement(&json!({
+            "state":lower["state"],
+            "response":{"level":3,"cycle":{"id":6},"cycleXp":25,"result":null}
+        }));
+        assert_eq!(next["state"]["lg"],3);
+        assert_eq!(next["state"]["cy"],6);
+        assert_eq!(next["state"]["wk"],25);
+        assert_eq!(next["fresh"],false);
+    }
+}
+
+fn normalize_api_response(input: &Value) -> Value {
+    let status = input.get("status").and_then(Value::as_u64).unwrap_or(0);
+    let ok = input.get("ok").and_then(Value::as_bool).unwrap_or(status < 400);
+    let body = input.get("body").cloned().unwrap_or(Value::Null);
+    if ok {
+        return json!({"ok":true,"data":body,"unauthorized":false});
+    }
+
+    let extra = body.get("error")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let code = extra.get("code").and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("error");
+    let fallback_message = format!("Error {status}");
+    let message = extra.get("message").and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&fallback_message);
+    json!({
+        "ok":false,
+        "unauthorized":status==401 && !input.get("quiet401").and_then(Value::as_bool).unwrap_or(false),
+        "error":{
+            "status":status,
+            "code":code,
+            "message":message,
+            "extra":extra
+        }
+    })
+}
+
+#[cfg(test)]
+mod api_response_tests {
+    use super::normalize_api_response;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_success_payloads_unchanged() {
+        assert_eq!(
+            normalize_api_response(&json!({"status":200,"ok":true,"body":{"user":{"id":"u1"}}})),
+            json!({"ok":true,"data":{"user":{"id":"u1"}},"unauthorized":false})
+        );
+    }
+
+    #[test]
+    fn normalizes_api_error_envelopes_and_defaults() {
+        assert_eq!(
+            normalize_api_response(&json!({
+                "status":403,
+                "ok":false,
+                "body":{"error":{"code":"forbidden","message":"No permitido."}}
+            })),
+            json!({
+                "ok":false,"unauthorized":false,
+                "error":{
+                    "status":403,
+                    "code":"forbidden",
+                    "message":"No permitido.",
+                    "extra":{"code":"forbidden","message":"No permitido."}
+                }
+            })
+        );
+        assert_eq!(
+            normalize_api_response(&json!({"status":502,"ok":false,"body":null})),
+            json!({
+                "ok":false,"unauthorized":false,
+                "error":{"status":502,"code":"error","message":"Error 502","extra":{}}
+            })
+        );
+    }
+
+    #[test]
+    fn only_non_quiet_unauthorized_responses_emit_the_session_signal() {
+        assert_eq!(
+            normalize_api_response(&json!({"status":401,"ok":false,"quiet401":true})),
+            json!({
+                "ok":false,"unauthorized":false,
+                "error":{"status":401,"code":"error","message":"Error 401","extra":{}}
+            })
+        );
+        assert_eq!(
+            normalize_api_response(&json!({"status":401,"ok":false})),
+            json!({
+                "ok":false,"unauthorized":true,
+                "error":{"status":401,"code":"error","message":"Error 401","extra":{}}
+            })
+        );
+    }
+}
+
+fn syncable_account_state(input: &Value) -> Value {
+    let mut state = input
+        .get("state")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for key in ["me", "since", "lg", "cy", "lres", "fr", "bl", "rp", "cl", "myclan"] {
+        state.remove(key);
+    }
+    if let Some(events) = state
+        .get_mut("learning")
+        .and_then(Value::as_object_mut)
+        .and_then(|learning| learning.get_mut("events"))
+        .and_then(Value::as_array_mut)
+    {
+        if events.len() > 300 {
+            events.drain(..events.len() - 300);
+        }
+    }
+    Value::Object(state)
+}
+
+fn should_adopt_server_state(input: &Value) -> Value {
+    let server = input.get("server").unwrap_or(&Value::Null);
+    let local = input.get("local").unwrap_or(&Value::Null);
+    let server_data = server.get("data").unwrap_or(&Value::Null);
+    let server_version = number(server.get("version"));
+    let local_version = number(input.get("localVersion"));
+    let should_adopt = truthy(server_data)
+        && (!truthy(local)
+            || (server_version > local_version
+                && number(server_data.get("xp")) >= number(local.get("xp"))));
+    json!(should_adopt)
+}
+
+fn sanitize_guest_xp_history(input: &Value) -> Value {
+    let mut history = Map::new();
+    if let Some(entries) = input.get("history").and_then(Value::as_object) {
+        for (day, amount) in entries {
+            let valid_day = day.len() == 10
+                && day.as_bytes()[0..4].iter().all(u8::is_ascii_digit)
+                && day.as_bytes()[4] == b'-'
+                && day.as_bytes()[5..7].iter().all(u8::is_ascii_digit)
+                && day.as_bytes()[7] == b'-'
+                && day.as_bytes()[8..10].iter().all(u8::is_ascii_digit);
+            let value = number(Some(amount));
+            if valid_day && value.is_finite() && value > 0.0 {
+                history.insert(day.clone(), json!(value.floor().min(4000.0)));
+            }
+        }
+    }
+    Value::Object(history)
+}
+
+fn merge_conflict_state(input: &Value) -> Value {
+    let mut merged = input
+        .get("local")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(server_data) = input.get("serverData").and_then(Value::as_object) {
+        for (key, value) in server_data {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(local) = input.get("local").and_then(Value::as_object) {
+        for key in ["me", "since", "lg", "cy", "wk", "fr", "bl"] {
+            if let Some(value) = local.get(key) {
+                merged.insert(key.to_owned(), value.clone());
+            } else {
+                merged.remove(key);
+            }
+        }
+    }
+    Value::Object(merged)
+}
+
+#[cfg(test)]
+mod account_sync_tests {
+    use super::{
+        merge_conflict_state, sanitize_guest_xp_history, should_adopt_server_state,
+        syncable_account_state,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn syncable_state_removes_server_mirrors_and_caps_learning_events() {
+        let events: Vec<_> = (0..305).map(|n| json!({"id":n})).collect();
+        let state = syncable_account_state(&json!({
+            "state":{
+                "me":{"name":"Player"},"since":"date","lg":4,"cy":3,
+                "lres":{},"fr":["friend"],"bl":["blocked"],"rp":[],"cl":{},"myclan":{},
+                "xp":100,"learning":{"events":events}
+            }
+        }));
+        assert!(state.get("me").is_none());
+        assert!(state.get("lg").is_none());
+        assert_eq!(state["xp"],100);
+        assert_eq!(state["learning"]["events"].as_array().unwrap().len(),300);
+        assert_eq!(state["learning"]["events"][0]["id"],5);
+    }
+
+    #[test]
+    fn server_state_adoption_requires_a_newer_version_without_losing_local_xp() {
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":4,"data":{"xp":100}},
+            "local":{"xp":80},"localVersion":3
+        })),true);
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":4,"data":{"xp":70}},
+            "local":{"xp":80},"localVersion":3
+        })),false);
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":2,"data":{"xp":100}},
+            "local":{"xp":80},"localVersion":3
+        })),false);
+        assert_eq!(should_adopt_server_state(&json!({
+            "server":{"version":2,"data":{"xp":100}},
+            "local":null,"localVersion":3
+        })),true);
+    }
+
+    #[test]
+    fn guest_xp_history_is_validated_and_capped() {
+        assert_eq!(
+            sanitize_guest_xp_history(&json!({
+                "history":{
+                    "2027-01-01":4500.9,
+                    "2027-01-02":0,
+                    "bad-date":500,
+                    "2027-01-03":-1
+                }
+            })),
+            json!({"2027-01-01":4000.0})
+        );
+    }
+
+    #[test]
+    fn conflict_merge_uses_server_progress_but_keeps_local_mirrors() {
+        assert_eq!(
+            merge_conflict_state(&json!({
+                "local":{"xp":10,"me":{"name":"local"},"wk":2,"fr":["friend"]},
+                "serverData":{"xp":20,"me":{"name":"server"},"wk":5,"fr":["server-friend"],"learning":{}}
+            })),
+            json!({
+                "xp":20,"me":{"name":"local"},"wk":2,"fr":["friend"],"learning":{}
+            })
+        );
+    }
+}
+
+fn is_guest_session(input: &Value) -> Value {
+    json!(!truthy(input)
+        || input.get("provider").and_then(Value::as_str) == Some("guest")
+        || input.get("id").and_then(Value::as_str) == Some("guest"))
+}
+
+fn session_store_key(input: &Value) -> Value {
+    if !truthy(input) || input.get("id").and_then(Value::as_str) == Some("guest") {
+        return json!("cq2");
+    }
+    let suffix = input
+        .get("id")
+        .map(js_string)
+        .unwrap_or_else(|| "undefined".to_owned());
+    json!(format!("cq2_{suffix}"))
+}
+
+fn google_client_session(input: &Value) -> Value {
+    let user = input.get("user").unwrap_or(&Value::Null);
+    let mut session = Map::new();
+    if let Some(id) = user.get("id") {
+        session.insert("id".to_owned(), id.clone());
+    }
+    let name = user.get("name").filter(|value| truthy(value))
+        .or_else(|| user.get("email"));
+    if let Some(name) = name {
+        session.insert("name".to_owned(), name.clone());
+    }
+    if let Some(email) = user.get("email") {
+        session.insert("email".to_owned(), email.clone());
+    }
+    if let Some(picture) = user.get("picture") {
+        session.insert("pic".to_owned(), picture.clone());
+    }
+    session.insert("provider".to_owned(), json!("google"));
+    Value::Object(session)
+}
+
+#[cfg(test)]
+mod session_state_tests {
+    use super::{google_client_session, is_guest_session, session_store_key};
+    use serde_json::json;
+
+    #[test]
+    fn guest_detection_and_course_state_keys_match_the_browser_contract() {
+        assert_eq!(is_guest_session(&json!(null)), true);
+        assert_eq!(is_guest_session(&json!({"id":"guest"})), true);
+        assert_eq!(is_guest_session(&json!({"provider":"guest","id":"temporary"})), true);
+        assert_eq!(is_guest_session(&json!({"id":"user-1","provider":"google"})), false);
+        assert_eq!(session_store_key(&json!(null)), "cq2");
+        assert_eq!(session_store_key(&json!({"id":"guest"})), "cq2");
+        assert_eq!(session_store_key(&json!({"id":"user-1"})), "cq2_user-1");
+        assert_eq!(session_store_key(&json!({})), "cq2_undefined");
+    }
+
+    #[test]
+    fn google_session_projection_preserves_server_profile_fields() {
+        let session = google_client_session(&json!({
+            "user": {
+                "id":"user-1",
+                "name":"",
+                "email":"learner@example.test",
+                "picture":"https://example.test/avatar.png"
+            }
+        }));
+        assert_eq!(session, json!({
+            "id":"user-1",
+            "name":"learner@example.test",
+            "email":"learner@example.test",
+            "pic":"https://example.test/avatar.png",
+            "provider":"google"
+        }));
+    }
+}
+
+fn xp_queue(input: &Value) -> serde_json::Map<String, Value> {
+    input.get("queue").and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+fn xp_queue_number(queue: &serde_json::Map<String, Value>, key: &str) -> i64 {
+    queue.get(key)
+        .map(|value| number(Some(value)))
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(0.0)
+        .min(i64::MAX as f64) as i64
+}
+
+fn queue_xp(input: &Value) -> Value {
+    let mut queue = xp_queue(input);
+    let amount = number(input.get("amount"));
+    if amount.is_finite() && amount > 0.0 {
+        let amount = amount.floor().min(1_000_000.0) as i64;
+        let pending = xp_queue_number(&queue, "pending").saturating_add(amount);
+        queue.insert("pending".to_owned(), json!(pending));
+    }
+    Value::Object(queue)
+}
+
+fn prepare_xp_batch(input: &Value) -> Value {
+    let mut queue = xp_queue(input);
+    let max = input.get("max")
+        .map(|value| number(Some(value)))
+        .filter(|value| value.is_finite() && *value >= 1.0)
+        .unwrap_or(600.0)
+        .min(100_000.0) as i64;
+
+    if let Some(inflight) = queue.get("inflight").filter(|value| value.is_object()).cloned() {
+        return json!({ "queue": Value::Object(queue), "batch": inflight });
+    }
+
+    let pending = xp_queue_number(&queue, "pending");
+    if pending <= 0 {
+        return json!({ "queue": Value::Object(queue), "batch": Value::Null });
+    }
+
+    let amount = pending.min(max);
+    let sequence = xp_queue_number(&queue, "seq").saturating_add(1).max(1);
+    let batch = json!({ "seq": sequence, "xp": amount });
+    queue.insert("pending".to_owned(), json!(pending - amount));
+    queue.insert("seq".to_owned(), json!(sequence));
+    queue.insert("inflight".to_owned(), batch.clone());
+    json!({ "queue": Value::Object(queue), "batch": batch })
+}
+
+fn settle_xp_batch(input: &Value) -> Value {
+    let mut queue = xp_queue(input);
+    let expected = input.get("seq").and_then(Value::as_i64);
+    let actual = queue.get("inflight")
+        .and_then(|batch| batch.get("seq"))
+        .and_then(Value::as_i64);
+    if expected.is_some() && expected == actual {
+        queue.insert("inflight".to_owned(), Value::Null);
+    }
+    Value::Object(queue)
+}
+
+#[cfg(test)]
+mod xp_queue_tests {
+    use super::{prepare_xp_batch, queue_xp, settle_xp_batch};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn queues_integer_xp_without_touching_an_inflight_batch() {
+        let initial = queue_xp(&json!({"queue":{"pending":4},"amount":2.9}));
+        assert_eq!(initial["pending"], 6);
+        let prepared = prepare_xp_batch(&json!({"queue":initial,"max":600}));
+        assert_eq!(prepared["batch"]["seq"], 1);
+        assert_eq!(prepared["batch"]["xp"], 6);
+        assert_eq!(prepared["queue"]["pending"], 0);
+
+        let queued = queue_xp(&json!({"queue":prepared["queue"],"amount":9}));
+        let still_inflight = prepare_xp_batch(&json!({"queue":queued,"max":600}));
+        assert_eq!(still_inflight["batch"]["seq"], 1);
+        assert_eq!(still_inflight["batch"]["xp"], 6);
+        assert_eq!(still_inflight["queue"]["pending"], 9);
+    }
+
+    #[test]
+    fn batches_respect_the_limit_and_acknowledgement_preserves_pending_xp() {
+        let prepared = prepare_xp_batch(&json!({"queue":{"pending":1250},"max":600}));
+        assert_eq!(prepared["batch"]["xp"], 600);
+        assert_eq!(prepared["queue"]["pending"], 650);
+
+        let acknowledged = settle_xp_batch(&json!({"queue":prepared["queue"],"seq":1}));
+        let next = prepare_xp_batch(&json!({"queue":acknowledged,"max":600}));
+        assert_eq!(next["batch"]["seq"], 2);
+        assert_eq!(next["batch"]["xp"], 600);
+        assert_eq!(next["queue"]["pending"], 50);
+    }
+
+    #[test]
+    fn discarding_a_permanently_rejected_batch_keeps_later_xp() {
+        let prepared = prepare_xp_batch(&json!({"queue":{"pending":20},"max":600}));
+        let with_more = queue_xp(&json!({"queue":prepared["queue"],"amount":7}));
+        let discarded = settle_xp_batch(&json!({"queue":with_more,"seq":1}));
+        assert_eq!(discarded["pending"], 7);
+        assert_eq!(discarded["inflight"], Value::Null);
+    }
+}
+
+
+fn preference_defaults(input: &Value) -> Value {
+    let lang = input
+        .get("defaultLanguage")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("es");
+    let translation_url = input
+        .get("defaultTranslationUrl")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    json!({
+        "sfx": 1,
+        "music": 1,
+        "anim": 1,
+        "msg": 1,
+        "ai": 1,
+        "theme": "auto",
+        "url": "",
+        "model": "",
+        "key": "",
+        "lang": lang,
+        "translationUrl": translation_url
+    })
+}
+
+fn normalize_preferences(input: &Value) -> Value {
+    let defaults = preference_defaults(input);
+    let mut output = defaults.as_object().cloned().unwrap_or_default();
+
+    let Some(saved) = input.get("saved").and_then(Value::as_object) else {
+        return Value::Object(output);
+    };
+
+    for (key, value) in saved {
+        match key.as_str() {
+            "sfx" | "music" | "anim" | "msg" | "ai" => {
+                let normalized = match value {
+                    Value::Bool(flag) => Some(json!(u8::from(*flag))),
+                    Value::Number(number)
+                        if number.as_f64().is_some_and(|number| number == 0.0 || number == 1.0) =>
+                    {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(normalized) = normalized {
+                    output.insert(key.clone(), normalized);
+                }
+            }
+            "theme" | "url" | "model" | "key" | "lang" | "translationUrl" => {
+                let max_bytes = match key.as_str() {
+                    "key" => 4096,
+                    "url" | "translationUrl" => 2048,
+                    "lang" => 64,
+                    "theme" => 80,
+                    _ => 128,
+                };
+                if let Some(text) = value.as_str().filter(|text| text.len() <= max_bytes) {
+                    output.insert(key.clone(), json!(text));
+                }
+            }
+            // Preserve forward-compatible preferences written by newer clients.
+            _ => {
+                output.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    Value::Object(output)
+}
+
+fn merge_preferences(input: &Value) -> Value {
+    let mut merged = input
+        .get("current")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    if let Some(patch) = input.get("patch").and_then(Value::as_object) {
+        for (key, value) in patch {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+
+    normalize_preferences(&json!({
+        "saved": Value::Object(merged),
+        "defaultLanguage": input.get("defaultLanguage").and_then(Value::as_str).unwrap_or("es"),
+        "defaultTranslationUrl": input.get("defaultTranslationUrl").and_then(Value::as_str).unwrap_or("")
+    }))
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::{merge_preferences, normalize_preferences};
+    use serde_json::json;
+
+    #[test]
+    fn defaults_match_existing_client_preferences() {
+        let value = normalize_preferences(&json!({
+            "defaultLanguage": "es-MX",
+            "defaultTranslationUrl": "/api/translation"
+        }));
+        assert_eq!(value["sfx"], 1);
+        assert_eq!(value["music"], 1);
+        assert_eq!(value["anim"], 1);
+        assert_eq!(value["msg"], 1);
+        assert_eq!(value["ai"], 1);
+        assert_eq!(value["theme"], "auto");
+        assert_eq!(value["lang"], "es-MX");
+        assert_eq!(value["translationUrl"], "/api/translation");
+    }
+
+    #[test]
+    fn saved_values_override_defaults_and_invalid_values_fall_back() {
+        let value = normalize_preferences(&json!({
+            "saved": {
+                "sfx": 0,
+                "music": false,
+                "anim": 2,
+                "theme": "dark",
+                "lang": "fr",
+                "key": "secret"
+            },
+            "defaultLanguage": "es"
+        }));
+        assert_eq!(value["sfx"], 0);
+        assert_eq!(value["music"], 0);
+        assert_eq!(value["anim"], 1);
+        assert_eq!(value["theme"], "dark");
+        assert_eq!(value["lang"], "fr");
+        assert_eq!(value["key"], "secret");
+    }
+
+    #[test]
+    fn patch_updates_only_requested_preferences() {
+        let value = merge_preferences(&json!({
+            "current": {"sfx": 1, "music": 0, "theme": "auto", "lang": "es"},
+            "patch": {"sfx": false, "theme": "dark"},
+            "defaultLanguage": "es"
+        }));
+        assert_eq!(value["sfx"], 0);
+        assert_eq!(value["music"], 0);
+        assert_eq!(value["theme"], "dark");
+        assert_eq!(value["lang"], "es");
+    }
+
+    #[test]
+    fn overlong_values_are_ignored() {
+        let value = normalize_preferences(&json!({
+            "saved": {"theme": "x".repeat(100), "key": "k".repeat(5000)},
+            "defaultLanguage": "es"
+        }));
+        assert_eq!(value["theme"], "auto");
+        assert_eq!(value["key"], "");
+    }
+}
+
 unsafe fn input_json(pointer: u32, length: u32) -> Value {
     let input = std::slice::from_raw_parts(pointer as *const u8, length as usize);
     let input = std::str::from_utf8(input).expect("client passed invalid UTF-8");
@@ -8988,6 +15985,111 @@ fn output_json(value: &Value) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn duel_expression_json(pointer: u32, length: u32) -> u64 {
     output_json(&duel_expression(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn syncable_account_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&syncable_account_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn should_adopt_server_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&should_adopt_server_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn sanitize_guest_xp_history_json(pointer: u32, length: u32) -> u64 {
+    output_json(&sanitize_guest_xp_history(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn merge_conflict_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&merge_conflict_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn merge_league_settlement_json(pointer: u32, length: u32) -> u64 {
+    output_json(&merge_league_settlement(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn append_learning_event_json(pointer: u32, length: u32) -> u64 {
+    output_json(&append_learning_event(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn normalize_api_response_json(pointer: u32, length: u32) -> u64 {
+    output_json(&normalize_api_response(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn is_guest_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&is_guest_session(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn session_store_key_json(pointer: u32, length: u32) -> u64 {
+    output_json(&session_store_key(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn google_client_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&google_client_session(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn queue_xp_json(pointer: u32, length: u32) -> u64 {
+    output_json(&queue_xp(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn prepare_xp_batch_json(pointer: u32, length: u32) -> u64 {
+    output_json(&prepare_xp_batch(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn settle_xp_batch_json(pointer: u32, length: u32) -> u64 {
+    output_json(&settle_xp_batch(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn normalize_preferences_json(pointer: u32, length: u32) -> u64 {
+    output_json(&normalize_preferences(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn merge_preferences_json(pointer: u32, length: u32) -> u64 {
+    output_json(&merge_preferences(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9118,6 +16220,20 @@ pub unsafe extern "C" fn grade_exercise_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn grade_lesson_answer_json(pointer: u32, length: u32) -> u64 {
+    output_json(&grade_lesson_answer(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn aggregate_lesson_completion_json(pointer: u32, length: u32) -> u64 {
+    output_json(&aggregate_lesson_completion(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn normalize_code_output_json(pointer: u32, length: u32) -> u64 {
     output_json(&json!(normalize_code_output(&input_json(pointer, length))))
 }
@@ -9147,6 +16263,13 @@ pub unsafe extern "C" fn review_theory_card_json(pointer: u32, length: u32) -> u
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn grade_theory_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&grade_theory_session(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn build_theory_session_json(pointer: u32, length: u32) -> u64 {
     output_json(&build_theory_session(&input_json(pointer, length)))
 }
@@ -9163,6 +16286,13 @@ pub unsafe extern "C" fn count_theory_json(pointer: u32, length: u32) -> u64 {
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn select_adaptive_exercise_json(pointer: u32, length: u32) -> u64 {
     output_json(&select_adaptive_exercise(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn tune_lesson_exercises_json(pointer: u32, length: u32) -> u64 {
+    output_json(&tune_lesson_exercises(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9191,6 +16321,13 @@ pub unsafe extern "C" fn initialize_local_state_json(pointer: u32, length: u32) 
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn achievement_condition_json(pointer: u32, length: u32) -> u64 {
     output_json(&achievement_condition(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn achievement_status_json(pointer: u32, length: u32) -> u64 {
+    output_json(&achievement_status(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9272,6 +16409,13 @@ pub unsafe extern "C" fn arrange_exercises_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn interleave_challenges_json(pointer: u32, length: u32) -> u64 {
     output_json(&interleave_challenges(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn prepare_lesson_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&prepare_lesson_session(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9510,6 +16654,13 @@ pub unsafe extern "C" fn path_stage_view_json(pointer: u32, length: u32) -> u64 
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn path_node_status_json(pointer: u32, length: u32) -> u64 {
+    output_json(&path_node_status(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_path_unit_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_path_unit(&input_json(pointer, length)))
 }
@@ -9529,6 +16680,13 @@ pub unsafe extern "C" fn render_previous_stage_json(pointer: u32, length: u32) -
     output_json(&render_previous_stage(
         input.get("stage").unwrap_or(&Value::Null),
     ))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn practice_home_model_json(pointer: u32, length: u32) -> u64 {
+    output_json(&practice_home_model(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9658,8 +16816,43 @@ pub unsafe extern "C" fn shop_item_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_item_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_item_view(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_store_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_store_view(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn shop_reward_json(pointer: u32, length: u32) -> u64 {
     output_json(&shop_reward(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_rotation_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_rotation(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn shop_pass_view_json(pointer: u32, length: u32) -> u64 {
+    output_json(&shop_pass_view(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn apply_shop_action_json(pointer: u32, length: u32) -> u64 {
+    output_json(&apply_shop_action(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9700,6 +16893,13 @@ pub unsafe extern "C" fn render_league_group_json(pointer: u32, length: u32) -> 
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_group_model_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_group_model(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_league_board_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_league_board(&input_json(pointer, length)))
 }
@@ -9707,8 +16907,22 @@ pub unsafe extern "C" fn render_league_board_json(pointer: u32, length: u32) -> 
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn league_board_model_json(pointer: u32, length: u32) -> u64 {
+    output_json(&league_board_model(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_clans_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_clans(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn clan_member_ranking_json(pointer: u32, length: u32) -> u64 {
+    output_json(&clan_member_ranking(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9833,6 +17047,27 @@ pub unsafe extern "C" fn render_lesson_summary_json(pointer: u32, length: u32) -
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn week_activity_days_json(pointer: u32, length: u32) -> u64 {
+    output_json(&week_activity_days(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn lesson_summary_copy_json(pointer: u32, length: u32) -> u64 {
+    output_json(&lesson_summary_copy(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn lesson_summary_steps_json(pointer: u32, length: u32) -> u64 {
+    output_json(&lesson_summary_steps(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_exercise_widget_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_exercise_widget(&input_json(pointer, length)))
 }
@@ -9849,6 +17084,83 @@ pub unsafe extern "C" fn render_code_exercise_json(pointer: u32, length: u32) ->
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn render_slide_graph_json(pointer: u32, length: u32) -> u64 {
     output_json(&render_slide_graph(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_xp_chart_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_xp_chart(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_xp_panel_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_xp_panel(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_league_badge_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_league_badge(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn render_difficulty_face_json(pointer: u32, length: u32) -> u64 {
+    output_json(&render_difficulty_face(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn social_ui_json(pointer: u32, length: u32) -> u64 {
+    output_json(&social_ui(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn iso_helpers_json(pointer: u32, length: u32) -> u64 {
+    output_json(&iso_helpers(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn game_sprite_draw_json(pointer: u32, length: u32) -> u64 {
+    output_json(&game_sprite_draw(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn intro_draw_json(pointer: u32, length: u32) -> u64 {
+    output_json(&intro_draw(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn intro_geometry_plot_json(pointer: u32, length: u32) -> u64 {
+    output_json(&intro_geometry_plot(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn pixel_draw_json(pointer: u32, length: u32) -> u64 {
+    output_json(&pixel_draw(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn game_timers_json(pointer: u32, length: u32) -> u64 {
+    output_json(&game_timers(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -9878,6 +17190,85 @@ pub unsafe extern "C" fn game_fx_burst_json(pointer: u32, length: u32) -> u64 {
 pub unsafe extern "C" fn game_fx_step_json(pointer: u32, length: u32) -> u64 {
     output_json(&game_fx_step(&input_json(pointer, length)))
 }
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_run_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_run_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn resolve_run_answer_json(pointer: u32, length: u32) -> u64 {
+    output_json(&resolve_run_answer(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_hero_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_hero(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_ai_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_ai(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_combat_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_combat(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn stun_boss_hero_json(pointer: u32, length: u32) -> u64 {
+    output_json(&stun_boss_hero(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn advance_boss_finish_json(pointer: u32, length: u32) -> u64 {
+    output_json(&advance_boss_finish(&input_json(pointer, length)))
+}
+
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn resolve_boss_answer_json(pointer: u32, length: u32) -> u64 {
+    output_json(&resolve_boss_answer(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn resume_boss_round_json(pointer: u32, length: u32) -> u64 {
+    output_json(&resume_boss_round(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn begin_boss_death_json(pointer: u32, length: u32) -> u64 {
+    output_json(&begin_boss_death(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// \`pointer\` must reference \`length\` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn finish_boss_win_json(pointer: u32, length: u32) -> u64 {
+    output_json(&finish_boss_win(&input_json(pointer, length)))
+}
+
 
 #[no_mangle]
 /// # Safety
@@ -9987,6 +17378,62 @@ pub unsafe extern "C" fn update_score_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn my_courses_json(pointer: u32, length: u32) -> u64 {
+    output_json(&my_courses(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn migrate_course_state_json(pointer: u32, length: u32) -> u64 {
+    output_json(&migrate_course_state(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn compose_curriculum_json(pointer: u32, length: u32) -> u64 {
+    output_json(&compose_curriculum(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn non_revealing_hint_json(pointer: u32, length: u32) -> u64 {
+    output_json(&non_revealing_hint(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn hint_does_not_expose_explanation_json(pointer: u32, length: u32) -> u64 {
+    output_json(&hint_does_not_expose_explanation(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn settle_lesson_json(pointer: u32, length: u32) -> u64 {
+    output_json(&settle_lesson(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn evaluate_skip_log_json(pointer: u32, length: u32) -> u64 {
+    output_json(&evaluate_skip_log(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// Input must point to valid UTF-8 JSON of the declared length.
+pub unsafe extern "C" fn mark_lessons_done_json(pointer: u32, length: u32) -> u64 {
+    output_json(&mark_lessons_done(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn pick_questions_json(pointer: u32, length: u32) -> u64 {
     output_json(&pick_questions(&input_json(pointer, length)))
 }
@@ -9994,8 +17441,50 @@ pub unsafe extern "C" fn pick_questions_json(pointer: u32, length: u32) -> u64 {
 #[no_mangle]
 /// # Safety
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn practice_heart_set_json(pointer: u32, length: u32) -> u64 {
+    output_json(&practice_heart_set(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn create_placement_plan_json(pointer: u32, length: u32) -> u64 {
+    output_json(&create_placement_plan(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn placement_progress_json(pointer: u32, length: u32) -> u64 {
+    output_json(&placement_progress(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn placement_summary_json(pointer: u32, length: u32) -> u64 {
+    output_json(&placement_summary(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn select_replacement_exercise_json(pointer: u32, length: u32) -> u64 {
+    output_json(&select_replacement_exercise(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn section_skip_plan_json(pointer: u32, length: u32) -> u64 {
     output_json(&section_skip_plan(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn section_skip_progress_plan_json(pointer: u32, length: u32) -> u64 {
+    output_json(&section_skip_progress_plan(&input_json(pointer, length)))
 }
 
 #[no_mangle]
@@ -10057,14 +17546,14 @@ mod tests {
         daily_challenge_ids, daily_quests, days_until_recall, due_topics, ensure_battle_pass,
         evaluate_achievements, filter_achievements, fresh_theory_card, gain_gems, gain_xp,
         game_clamp, game_fx_burst, game_fx_step, initialize_local_state, interleave_challenges,
-        iso_mix_component, iso_smoothstep, league_catalog, league_result_presentation,
+        game_sprite_draw, game_timers, intro_draw, intro_geometry_plot, iso_helpers, pixel_draw, iso_mix_component, iso_smoothstep, league_catalog, league_cycle, league_result_presentation,
         league_standing, lesson_models, lesson_statistics, local_study_plan, matches_code_output,
         migrate_xp_history, monthly_challenges_catalog, next_half_life, normalize_answer,
         normalize_code_output, normalize_profile_save, path_stage_view, person_sprite,
         pick_questions, profile_avatar, profile_avatar_payload, profile_defaults, recall_at,
         render_achievement_results, render_achievements_shell, render_app_shell, render_banner,
         render_boot_error, render_challenges, render_code_exercise, render_duel,
-        render_exercise_widget, render_game_controls, render_game_feedback_panel,
+        render_difficulty_face, render_league_badge, render_exercise_widget, render_game_controls, render_game_feedback_panel,
         render_game_question_panel, render_game_stage, render_header_pop, render_intro_dots,
         render_intro_shell, render_language_options, render_language_picker_shell, render_league,
         render_league_result, render_lesson_summary, render_next_stage, render_onboarding_step,
@@ -10072,7 +17561,7 @@ mod tests {
         render_previous_stage, render_quests, render_quiz_feedback, render_quiz_finish,
         render_quiz_question, render_score_overlay, render_score_scene, render_skip_intro,
         render_slide_graph, render_stats, render_theory_card, render_theory_end, render_toast,
-        render_world_talk_shell, review_theory_card, revision_unit_3_report, rollover_state,
+        render_world_talk_shell, review_theory_card, revision_unit_3_report, rollover_state, social_ui,
         score_level, secret_discovery, secret_gem_reward, section_skip_plan,
         select_adaptive_exercise, shop_catalog, shop_item, shop_reward, sky_gradient,
         sprite_enemy_box, sprite_shade_channel, sync_daily_quests, theory_card, track_progress,
@@ -10097,6 +17586,182 @@ mod tests {
         assert_eq!(game_clamp(5.0, 8.0, 4.0), 8.0);
         assert!(game_clamp(f64::NAN, 0.0, 1.0).is_nan());
         assert!(game_clamp(0.5, f64::NAN, 1.0).is_nan());
+    }
+
+
+
+
+
+    #[test]
+    fn renders_isometric_box_faces_and_tracks_game_timers_in_rust() {
+        let commands=iso_helpers(&json!({
+            "operation":"box","x":10,"y":20,"a":8,"h":3,
+            "color":[100,150,200],"ambient":[1,1,1]
+        }));
+        assert_eq!(commands.as_array().unwrap().len(),25);
+        assert_eq!(commands[0],json!({"x":2.0,"y":17.0,"w":1.0,"h":3.0,"color":"rgb(80,120,160)"}));
+        assert_eq!(commands[8],json!({"x":10.0,"y":21.0,"w":1.0,"h":3.0,"color":"rgb(62,93,124)"}));
+        assert_eq!(commands[16],json!({"x":10.0,"y":13.0,"w":0.0,"h":1.0,"color":"rgb(100,150,200)"}));
+
+        let mut state=json!({"now":0,"nextId":0,"items":[]});
+        let first=game_timers(&json!({"action":"at","state":state,"seconds":2}));
+        state=first["state"].clone();
+        assert_eq!(first["id"],0);
+        let second=game_timers(&json!({"action":"at","state":state,"seconds":1}));
+        state=second["state"].clone();
+        assert_eq!(second["id"],1);
+        let early=game_timers(&json!({"action":"tick","state":state,"now":0.5}));
+        state=early["state"].clone();
+        assert_eq!(early["due"],json!([]));
+        let due_second=game_timers(&json!({"action":"tick","state":state,"now":1}));
+        state=due_second["state"].clone();
+        assert_eq!(due_second["due"],json!([1]));
+        let due_first=game_timers(&json!({"action":"tick","state":state,"now":2}));
+        state=due_first["state"].clone();
+        assert_eq!(due_first["due"],json!([0]));
+        let cleared=game_timers(&json!({"action":"clear","state":state}));
+        assert_eq!(cleared["state"]["items"],json!([]));
+        assert_eq!(cleared["state"]["now"],2.0);
+    }
+
+    #[test]
+    fn generates_pixel_art_geometry_and_sprite_cells_in_rust() {
+        let rectangle=pixel_draw(&json!({"action":"rect","color":"red","x":1.9,"y":-2.9,"w":4,"h":5}));
+        assert_eq!(rectangle,json!([{"x":1,"y":-2,"w":4.0,"h":5.0,"color":"red"}]));
+
+        let disc=pixel_draw(&json!({"action":"disc","color":"white","cx":5,"cy":5,"r":2}));
+        assert_eq!(disc.as_array().unwrap().len(),5);
+        assert_eq!(disc[0]["x"],5);
+        assert_eq!(disc[0]["y"],3);
+        assert_eq!(disc[1]["x"],3);
+        assert_eq!(disc[1]["w"],5.0);
+
+        let bands=pixel_draw(&json!({"action":"bands","width":10,"height":6,"colors":["a","b"]}));
+        assert_eq!(bands,json!([
+            {"x":0,"y":0,"w":10.0,"h":4.0,"color":"a"},
+            {"x":0,"y":3,"w":10.0,"h":4.0,"color":"b"}
+        ]));
+
+        let sprite=pixel_draw(&json!({
+            "action":"sprite","rows":["ab",".b"],"palette":{"a":"red","b":"blue"},"x":4,"y":5
+        }));
+        assert_eq!(sprite,json!([
+            {"x":4,"y":5,"w":1.0,"h":1.0,"color":"red"},
+            {"x":5,"y":5,"w":1.0,"h":1.0,"color":"blue"},
+            {"x":5,"y":6,"w":1.0,"h":1.0,"color":"blue"}
+        ]));
+    }
+
+
+    #[test]
+    fn samples_geometry_and_physics_intro_curves_in_rust() {
+        let circle=intro_geometry_plot(&json!({"id":"ga-intro","mode":"known","t":0}));
+        assert_eq!(circle.as_array().unwrap().len(),21);
+        assert_eq!(circle[0],json!({"x":110.0,"y":45.0}));
+        let polar=intro_geometry_plot(&json!({"id":"ga-polar","mode":"known","t":0}));
+        assert_eq!(polar[0],json!({"x":114.0,"y":45.0}));
+        let physics=intro_geometry_plot(&json!({"id":"fi-newton","mode":"known","t":0}));
+        assert_eq!(physics[0],json!({"x":18.0,"y":15.0}));
+        let program=intro_geometry_plot(&json!({"id":"pr-algoritmos","mode":"program","index":0,"t":0}));
+        assert_eq!(program[0],json!({"x":18.0,"y":63.0}));
+        let linear=intro_geometry_plot(&json!({"id":"al-sistemas","mode":"linear","index":0,"t":0}));
+        assert_eq!(linear[0],json!({"x":18.0,"y":23.02}));
+        assert!(intro_geometry_plot(&json!({"id":"ga-intro","mode":"known","t":-10}))
+            .as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn generates_intro_sky_and_isometric_land_commands_in_rust() {
+        let sky = intro_draw(&json!({"action":"sky","a":[0,10,20],"b":[90,100,110]}));
+        let sky = sky.as_array().unwrap();
+        assert_eq!(sky.len(),90);
+        assert_eq!(sky[0],json!("rgb(0,10,20)"));
+        assert_eq!(sky[45],json!("rgb(45,55,65)"));
+        assert_eq!(sky[89],json!("rgb(89,99,109)"));
+
+        let land = intro_draw(&json!({"action":"land","y0":40}));
+        let land = land.as_array().unwrap();
+        assert_eq!(land.len(),172);
+        assert_eq!(land[0],json!({"x":0,"y":43,"width":8,"height":3,"color":[134,166,76]}));
+        assert_eq!(land[1],json!({"x":16,"y":43,"width":8,"height":3,"color":[124,156,68]}));
+        assert_eq!(land[11]["y"],47);
+        assert_eq!(land[11]["x"],-8);
+    }
+
+    #[test]
+    fn creates_adventure_sprite_draw_commands_in_rust() {
+        let hero=game_sprite_draw(&json!({
+            "action":"hero","x":10,"y":30,
+            "avatar":{"skin":"#f2c6a0","hair":"#645040","shirt":"#c05030","style":0,"glass":0,"acc":1},
+            "options":{"pose":"idle","dir":1}
+        }));
+        let hero=hero.as_array().unwrap();
+        assert!(hero.len()>=20);
+        assert!(hero.iter().any(|command|command["color"]=="#ffc800"));
+        assert!(hero.iter().any(|command|command["color"]=="#f2c6a0"));
+        let enemy=game_sprite_draw(&json!({
+            "action":"enemy","kind":"golem","x":50,"y":80,
+            "palette":{"body":"#999999","dark":"#333333","light":"#eeeeee","glow":"#ffcc00"},
+            "options":{"state":"ask","t":0,"k":1,"dir":-1}
+        }));
+        assert!(enemy.as_array().unwrap().len()>=16);
+        assert!(enemy.as_array().unwrap().iter().any(|command|command["color"]=="#ff4b4b"));
+        let dead=game_sprite_draw(&json!({
+            "action":"enemy","kind":"bird","x":50,"y":80,
+            "palette":{"body":"#999999","dark":"#333333","beak":"#eeaa00"},
+            "options":{"state":"dead","p":0.5}
+        }));
+        assert!(dead.as_array().unwrap().iter().all(|command|command["alpha"]==0.5));
+        assert!(game_sprite_draw(&json!({"action":"bang","x":4,"y":8,"t":0})).as_array().unwrap().len()==4);
+    }
+
+    #[test]
+    fn formats_social_helpers_and_isometric_palette_in_rust() {
+        assert_eq!(social_ui(&json!({"action":"format","value":1234567.9})), json!("1,234,567"));
+        assert_eq!(social_ui(&json!({"action":"hue","name":"Ana"})), json!(304));
+        assert_eq!(social_ui(&json!({"action":"flag","code":"MX"})), json!("<i class=\"fg\" title=\"MX\">🇲🇽</i>"));
+        assert_eq!(iso_helpers(&json!({"operation":"hex","value":"#a1B2c3"})), json!([161,178,195]));
+        assert_eq!(
+            iso_helpers(&json!({"operation":"palette","value":{"grass":"#78934b","stone":"#aaa79a"}})),
+            json!({"grass":[120,147,75],"stone":[170,167,154]})
+        );
+    }
+
+    #[test]
+    fn renders_difficulty_faces_and_league_badges_in_rust() {
+        let easy = render_difficulty_face(&json!({
+            "difficulty":0,"size":48,"locked":false,"color":"#4cc9f0","name":"Fácil","id":"fc-test"
+        }));
+        assert!(easy.as_str().unwrap().contains("aria-label=\"Dificultad Fácil\""));
+        assert!(easy.as_str().unwrap().contains("Q32 56 44 44"));
+        let elite = render_difficulty_face(&json!({
+            "difficulty":5,"size":52,"locked":true,"color":"#a855f7","name":"Élite","id":"fc-elite"
+        }));
+        assert!(elite.as_str().unwrap().contains("filter:grayscale(1) brightness(.62)"));
+        assert!(elite.as_str().unwrap().contains("radialGradient id=\"fc-eliteg\""));
+        assert!(render_difficulty_face(&json!({"difficulty":-1,"size":34}))
+            .as_str().unwrap().contains("Logro secreto"));
+        assert!(render_difficulty_face(&json!({"difficulty":8}))
+            .get("error").is_some());
+
+        let catalog = league_catalog();
+        let leagues = catalog.as_array().unwrap();
+        assert!(!leagues.is_empty());
+        for (index, league) in leagues.iter().enumerate() {
+            let badge = render_league_badge(&json!({
+                "league":league,"index":index,"size":100,"id":format!("bd-test-{index}")
+            }));
+            let svg = badge.as_str().unwrap();
+            assert!(svg.contains("viewBox=\"-14 -4 128 118\""));
+            assert!(svg.contains(&format!("aria-label=\"Liga {}\"", league["name"].as_str().unwrap())));
+            assert!(svg.contains("<path d=\"M50 6L88 18"));
+        }
+        let elite_badge = render_league_badge(&json!({
+            "league":leagues[leagues.len()-1],"index":leagues.len()-1,"size":120,"id":"bd-elite"
+        }));
+        assert!(elite_badge.as_str().unwrap().contains("radialGradient id=\"bd-eliteg\""));
+        assert!(render_league_badge(&json!({"league":{"name":"bad","pal":{},"emblem":"unknown"},"index":0}))
+            .get("error").is_some());
     }
 
     #[test]
@@ -10270,8 +17935,8 @@ mod tests {
     #[test]
     fn computes_utc_league_cycle_timing_and_level_limits_in_rust() {
         let start = league_cycle(&json!({"now":0,"level":-3}));
-        assert_eq!(start["days"], 5);
-        assert_eq!(start["id"], 0);
+        assert_eq!(start["days"], 5.0);
+        assert_eq!(start["id"], 0.0);
         assert_eq!(start["end"], 432_000_000.0);
         assert_eq!(start["fraction"], 0.0);
         assert_eq!(start["timeLeft"], "5 d 0 h");
@@ -10283,12 +17948,12 @@ mod tests {
         assert_eq!(middle["level"], 1.0);
 
         let ending = league_cycle(&json!({"now":431_940_000,"level":1000}));
-        assert_eq!(ending["id"], 0);
+        assert_eq!(ending["id"], 0.0);
         assert_eq!(ending["timeLeft"], "1 min");
-        assert_eq!(ending["level"], ending["maxLevel"]);
+        assert_eq!(ending["level"].as_f64(), ending["maxLevel"].as_f64());
 
         let next = league_cycle(&json!({"now":432_000_000,"level":0}));
-        assert_eq!(next["id"], 1);
+        assert_eq!(next["id"], 1.0);
         assert_eq!(next["fraction"], 0.0);
     }
 
@@ -10776,6 +18441,183 @@ mod tests {
         assert_eq!(output["ach"]["gem-10"], 1234);
         assert_eq!(output["g"], 10.0);
         assert_eq!(output["gem"], 15.0);
+    }
+
+    #[test]
+    fn tracks_activity_days_and_best_weekly_ranking_in_rust() {
+        let key_names: Vec<String> = (0..61)
+            .map(|index| format!("2026-11-{index:02}"))
+            .collect();
+        let keys: Vec<Value> = key_names.iter().map(|key| json!(key)).collect();
+        let mut activity = serde_json::Map::new();
+        for key in &key_names {
+            activity.insert(key.clone(), json!(1));
+        }
+        let first = track_progress(&json!({
+            "action":"lesson_activity",
+            "today":"2027-01-01",
+            "activityKeys":keys,
+            "weekId":"2027-0",
+            "rank":4,
+            "state":{"act":activity,"wr":{"2027-0":6}}
+        }));
+        assert_eq!(first["state"]["act"].as_object().unwrap().len(),61);
+        assert!(first["state"]["act"].get("2026-11-00").is_none());
+        assert_eq!(first["state"]["act"]["2027-01-01"],1);
+        assert_eq!(first["state"]["wr"]["2027-0"],4.0);
+
+        let keys_after_first: Vec<Value> = key_names.iter().skip(1)
+            .map(|key| json!(key))
+            .chain(std::iter::once(json!("2027-01-01")))
+            .collect();
+        let second = track_progress(&json!({
+            "action":"lesson_activity",
+            "today":"2027-01-01",
+            "activityKeys":keys_after_first,
+            "weekId":"2027-0",
+            "rank":2,
+            "state":first["state"]
+        }));
+        assert_eq!(second["state"]["act"].as_object().unwrap().len(),60);
+        assert!(second["state"]["act"].get("2026-11-01").is_none());
+        assert_eq!(second["state"]["wr"]["2027-0"],2.0);
+
+        let keys_after_second: Vec<Value> = key_names.iter().skip(2)
+            .map(|key| json!(key))
+            .chain(std::iter::once(json!("2027-01-01")))
+            .collect();
+        let next_week = track_progress(&json!({
+            "action":"lesson_activity",
+            "today":"2027-01-02",
+            "activityKeys":keys_after_second,
+            "weekId":"2027-1",
+            "rank":5,
+            "state":second["state"]
+        }));
+        assert_eq!(next_week["state"]["act"].as_object().unwrap().len(),60);
+        assert!(next_week["state"]["act"].get("2026-11-02").is_none());
+        assert_eq!(next_week["state"]["act"]["2027-01-02"],1);
+        assert_eq!(next_week["state"]["wr"]["2027-1"],5.0);
+    }
+
+    #[test]
+    fn records_lesson_calendar_streak_and_peak_counters_in_rust() {
+        let first = track_progress(&json!({
+            "action":"lesson_calendar",
+            "newDay":true,
+            "gapDays":31,
+            "today":"Thu Jan 01 2027",
+            "weekend":false,
+            "weekId":"2027-0",
+            "monthKey":"2027-01",
+            "xt":120,
+            "wk":45,
+            "dailyLessons":4,
+            "state":{"s":2,"bs":3,"cw":"old-week","cm":"2026-12","c":{}}
+        }));
+        assert_eq!(first["state"]["s"], 3.0);
+        assert_eq!(first["state"]["bs"], 3.0);
+        assert_eq!(first["state"]["last"], "Thu Jan 01 2027");
+        assert_eq!(first["state"]["c"]["back7"], 1.0);
+        assert_eq!(first["state"]["c"]["back30"], 1.0);
+        assert_eq!(first["state"]["c"]["days"], 1.0);
+        assert_eq!(first["state"]["c"]["wkc"], 1.0);
+        assert_eq!(first["state"]["c"]["mo"], 1.0);
+        assert_eq!(first["state"]["c"]["bd"], 120.0);
+        assert_eq!(first["state"]["c"]["bw"], 45.0);
+        assert_eq!(first["state"]["c"]["bl"], 4.0);
+
+        let same_period = track_progress(&json!({
+            "action":"lesson_calendar",
+            "newDay":false,
+            "today":"Fri Jan 02 2027",
+            "weekend":true,
+            "weekId":"2027-0",
+            "monthKey":"2027-01",
+            "xt":90,
+            "wk":40,
+            "dailyLessons":2,
+            "state":first["state"]
+        }));
+        assert_eq!(same_period["state"]["s"], 3.0);
+        assert_eq!(same_period["state"]["last"], "Thu Jan 01 2027");
+        assert_eq!(same_period["state"]["c"]["days"], 1.0);
+        assert_eq!(same_period["state"]["c"]["wknd"], Value::Null);
+        assert_eq!(same_period["state"]["c"]["wkc"], 1.0);
+        assert_eq!(same_period["state"]["c"]["mo"], 1.0);
+        assert_eq!(same_period["state"]["c"]["bd"], 120.0);
+        assert_eq!(same_period["state"]["c"]["bw"], 45.0);
+        assert_eq!(same_period["state"]["c"]["bl"], 4.0);
+
+        let next_period = track_progress(&json!({
+            "action":"lesson_calendar",
+            "newDay":true,
+            "gapDays":1,
+            "today":"Mon Feb 01 2027",
+            "weekend":true,
+            "weekId":"2027-1",
+            "monthKey":"2027-02",
+            "xt":130,
+            "wk":50,
+            "dailyLessons":5,
+            "state":same_period["state"]
+        }));
+        assert_eq!(next_period["state"]["s"], 4.0);
+        assert_eq!(next_period["state"]["bs"], 4.0);
+        assert_eq!(next_period["state"]["c"]["days"], 2.0);
+        assert_eq!(next_period["state"]["c"]["wknd"], 1.0);
+        assert_eq!(next_period["state"]["c"]["wkc"], 2.0);
+        assert_eq!(next_period["state"]["c"]["mo"], 2.0);
+        assert_eq!(next_period["state"]["c"]["bd"], 130.0);
+        assert_eq!(next_period["state"]["c"]["bw"], 50.0);
+        assert_eq!(next_period["state"]["c"]["bl"], 5.0);
+    }
+
+    #[test]
+    fn records_lesson_counters_and_gamification_in_rust() {
+        let lesson = track_progress(&json!({
+            "action":"lesson_counters",
+            "practice":true,
+            "hpBefore":0,
+            "perfect":true,
+            "ms":12000,
+            "flash":true,
+            "hp":1,
+            "muted":true,
+            "bonus":3,
+            "hour":5,
+            "state":{"c":{"ps":2},"dc":{}}
+        }));
+        assert_eq!(lesson["state"]["c"]["les"], 1.0);
+        assert_eq!(lesson["state"]["dc"]["les"], 1.0);
+        assert_eq!(lesson["state"]["c"]["prac"], 1.0);
+        assert_eq!(lesson["state"]["dc"]["prac"], 1.0);
+        assert_eq!(lesson["state"]["c"]["refill"], 1.0);
+        assert_eq!(lesson["state"]["c"]["revive"], 1.0);
+        assert_eq!(lesson["state"]["c"]["perf"], 1.0);
+        assert_eq!(lesson["state"]["dc"]["perf"], 1.0);
+        assert_eq!(lesson["state"]["c"]["ps"], 3.0);
+        assert_eq!(lesson["state"]["c"]["bps"], 3.0);
+        assert_eq!(lesson["state"]["c"]["sprint"], 1.0);
+        assert_eq!(lesson["state"]["c"]["flash"], 1.0);
+        assert_eq!(lesson["state"]["c"]["muted"], 1.0);
+        assert_eq!(lesson["state"]["c"]["bonus"], 3.0);
+        assert_eq!(lesson["state"]["dc"]["bonus"], 3.0);
+        assert_eq!(lesson["state"]["c"]["dawn"], 1.0);
+
+        let later = track_progress(&json!({
+            "action":"lesson_counters",
+            "practice":false,
+            "perfect":false,
+            "hp":1,
+            "hour":23,
+            "state":lesson["state"]
+        }));
+        assert_eq!(later["state"]["c"]["path"], 1.0);
+        assert_eq!(later["state"]["c"]["ps"], 0);
+        assert_eq!(later["state"]["c"]["thread"], 1.0);
+        assert_eq!(later["state"]["c"]["night"], 1.0);
+        assert_eq!(later["state"]["c"]["bps"], 3.0);
     }
 
     #[test]

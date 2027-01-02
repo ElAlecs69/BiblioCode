@@ -1,4 +1,4 @@
-import {paintTiles,available} from './tiles.js';
+import {paintTiles,available,tileCoordinates} from './tiles.js';
 // Mundo isométrico continuo. Se dibuja la franja visible más un margen vertical
 // amplio para que el desplazamiento con la rueda no revele zonas aún sin pintar.
 // Los hitos y zonas se preparan al cambiar el tamaño.
@@ -76,26 +76,21 @@ export function mountWorld(cv,units,getMarks){
     g.save();
     g.beginPath();g.rect(0,y0,W,y1-y0);g.clip();
     g.fillStyle='#10161c';g.fillRect(0,y0,W,y1-y0);
-    const ox=W>>1,kmax=(W>>4)+2;
-    // Con Rust, el suelo se junta en una lista y lo demás se dibuja después, encima.
-    const fast=available(),ground=[],later=[];
-    for(let d=d0;d<=d1;d++){
-      const sy=d*4+3,{z,m}=rowData[d]||rowData[rowData.length-1];
-      for(let k=-kmax;k<=kmax;k++){
-        if((k+d)&1)continue;
-        const sx=ox+k*8;
-        if(sx<-10||sx>W+10)continue;
-        const gx=(d+k)/2,gy=(d-k)/2;
-        const B=bs[rnd(gx*3.1,gy*5.7)<z.w?z.b:z.a];
-        const R=B.region&&B.region(gx,gy,(sx-ox)/(W/2),d,t);
-        const NL=B.lanes?.length||0;
-        const lane=!R&&NL&&rnd(gx,99)<(B.laneP??.16);
-        const L=lane?B.lanes[NL>1&&rnd(gx,98)<.5?1:0]:null;
-        const an=R?R.anim:L&&L.anim;
-        const pal=R?R.pal:L?L.pal:(B.field&&rnd((gx>>2)+11,(gy>>2)+5)<.28?B.field:B.ground);
-        const c=pal[an?(Math.sin(t*2+gx*1.3+gy*.7)>.4?1:0):gx&1];
-        if(fast)ground.push(sx,sy-y0,c[0]*m[0]|0,c[1]*m[1]|0,c[2]*m[2]|0);else box(g,sx,sy,8,3,c,m);
-        const top=()=>{
+    const ox=W>>1;
+    // Rust calcula la cuadrícula visible en un buffer lineal compacto; JS conserva biomas y canvas.
+    const wasmReady=available(),coordinates=wasmReady?tileCoordinates(W,d0,d1):null;
+    const fast=!!coordinates,ground=[],later=[];
+    const drawTile=(d,k,sx,sy,gx,gy,z,m)=>{
+      const B=bs[rnd(gx*3.1,gy*5.7)<z.w?z.b:z.a];
+      const R=B.region&&B.region(gx,gy,(sx-ox)/(W/2),d,t);
+      const NL=B.lanes?.length||0;
+      const lane=!R&&NL&&rnd(gx,99)<(B.laneP??.16);
+      const L=lane?B.lanes[NL>1&&rnd(gx,98)<.5?1:0]:null;
+      const an=R?R.anim:L&&L.anim;
+      const pal=R?R.pal:L?L.pal:(B.field&&rnd((gx>>2)+11,(gy>>2)+5)<.28?B.field:B.ground);
+      const c=pal[an?(Math.sin(t*2+gx*1.3+gy*.7)>.4?1:0):gx&1];
+      if(fast)ground.push(sx,sy-y0,c[0]*m[0]|0,c[1]*m[1]|0,c[2]*m[2]|0);else box(g,sx,sy,8,3,c,m);
+      const top=()=>{
         if(L){
           const q=(((t*L.sp*(rnd(gx,5)<.5?-1:1)+rnd(gx,7)*8)%8)+8)%8,fl=Math.floor(q),fr=q-fl;
           if((((gy-fl)%8)+8)%8===0)L.obj(g,sx-8*fr|0,sy+4*fr|0,m);
@@ -114,8 +109,26 @@ export function mountWorld(cv,units,getMarks){
           const kind=B.scatter(rnd(gx*7.7,gy*1.3+3));
           if(kind)B.draw(g,kind,sx,sy,m,t);
         }
-        };
-        if(fast)later.push(top);else top();
+      };
+      if(fast)later.push(top);else top();
+    };
+    if(coordinates){
+      for(let i=0;i<coordinates.length;i+=6){
+        const d=coordinates[i],k=coordinates[i+1],sx=coordinates[i+2],sy=coordinates[i+3],
+          gx=coordinates[i+4],gy=coordinates[i+5],{z,m}=rowData[d]||rowData[rowData.length-1];
+        drawTile(d,k,sx,sy,gx,gy,z,m);
+      }
+    }else{
+      const kmax=(W>>4)+2;
+      for(let d=d0;d<=d1;d++){
+        const sy=d*4+3,{z,m}=rowData[d]||rowData[rowData.length-1];
+        for(let k=-kmax;k<=kmax;k++){
+          if((k+d)&1)continue;
+          const sx=ox+k*8;
+          if(sx<-10||sx>W+10)continue;
+          const gx=(d+k)/2,gy=(d-k)/2;
+          drawTile(d,k,sx,sy,gx,gy,z,m);
+        }
       }
     }
     if(fast){paintTiles(g,ground,W,y0,y1-y0);later.forEach(f=>f())}

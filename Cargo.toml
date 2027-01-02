@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "ai-rs",
+    "rust/client-logic",
+    "rust/duel-expr",
+    "rust/server-lib",
+    "rust/server",
+    "rust/runner",
+    "rust/wasm-builder",
+]
+default-members = ["rust/server"]
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"

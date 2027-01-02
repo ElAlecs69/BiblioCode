@@ -2,7 +2,7 @@
 // BiblioCode califica cada ejercicio localmente y registra señales agregadas;
 // no solicita diagnósticos, no envía respuestas a una IA y no exige pruebas aparte.
 import {st} from '../core/store.js';
-import {applyLearningEvent as applyLearningEventWasm, buildLearningEvent as buildLearningEventWasm,
+import {appendLearningEventState, applyLearningEvent as applyLearningEventWasm, buildLearningEvent as buildLearningEventWasm,
   buildPracticePlan as buildPracticePlanWasm,
   buildWeaknessPlan as buildWeaknessPlanWasm,
   courseOutline as courseOutlineWasm,
@@ -49,7 +49,19 @@ function ensure(){
 }
 
 function addEvent(event){
-  const saved=buildLearningEventWasm({...event,eventId:eventId(),at:now()});
+  const at=now(),id=eventId();
+  const rust=appendLearningEventState({
+    learning:st.learning||null,
+    event,eventId:id,at,now:at
+  });
+  if(rust){
+    if(!rust.added)return null;
+    st.learning=rust.learning;
+    return rust.event;
+  }
+
+  // Compatibilidad temporal mientras se sirve el WASM versionado anterior.
+  const saved=buildLearningEventWasm({...event,eventId:id,at});
   if(!saved)return null;
   const l=ensure();
   l.events.push(saved);
