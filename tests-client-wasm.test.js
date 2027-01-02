@@ -17,7 +17,7 @@ import {introDraw,introGeometryPlot} from './src/wasm/client-logic.js';
 import {clamp,timers as gameTimersAdapter} from './src/game/kit.js';
 import {enemyBox,shade,drawHero,drawEnemy,weapon,bang,drawTrophy,drawShot,shadow} from './src/game/sprites.js';
 import {gameSpriteDraw} from './src/wasm/client-logic.js';
-import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,practiceHomeModel,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
+import {courseOutline,revisionUnit3Report,arrangeExercises,selectAdaptiveExercise,rolloverState,migrateXpHistory,dailyChallengeIds,initializeLocalState,markLessonsDone,evaluateSkipLog,createPlacementPlan,placementProgress,placementSummary,practiceHeartSet,sectionSkipProgressPlan,scoreMyCourses,gradeTheorySession,practiceHomeModel,prepareLessonSession,appendLearningEventState,normalizePreferences,mergePreferences,queueXpState,prepareXpBatch,settleXpBatch,isGuestSession,sessionStoreKey,googleClientSession,normalizeApiResponse,leagueCycle,syncableAccountState,shouldAdoptServerState,sanitizeGuestXpHistory,mergeConflictState,mergeLeagueSettlement,rustNonRevealingHint,rustHintDoesNotExposeExplanation,settleLesson,gradeLessonAnswer,aggregateLessonCompletion,selectReplacementExercise} from './src/wasm/client-logic.js';
 import {normalizeOutput,matchesOutput} from './src/services/languages.js';
 
 test('answer normalization is provided by the Rust WebAssembly module', () => {
@@ -1717,5 +1717,44 @@ test('Rust builds the Practicar home view model from study state and browser fla
   assert.equal(empty.subtitle,'Completa una lección en Aprender y vuelve aquí');
   assert.equal(empty.active,false);
   assert.equal(empty.planText,'');
+});
+
+
+
+test('Rust prepares exercise identifiers and interleaves challenge items without changing regular order',()=>{
+  const result=prepareLessonSession({
+    lessonId:'lesson-x',
+    randomSeed:.6,
+    exercises:[
+      {q:'regular-a',t:'mc'},
+      {q:'special',t:'challenge',challengeKind:'bonus',challengeId:'extra'},
+      {q:'regular-b',t:'type'},
+      {q:'regular-c',t:'mc'}
+    ]
+  });
+  const regular=result.filter(item=>!item.challengeKind);
+  assert.deepEqual(regular.map(item=>item.q),['regular-a','regular-b','regular-c']);
+  const special=result.find(item=>item.q==='special');
+  assert.equal(special._lessonId,'lesson-x');
+  assert.equal(special._exerciseIndex,1);
+  assert.equal(special._exerciseId,'lesson-x:extra');
+
+  const explicit=prepareLessonSession({
+    lessonId:'lesson-a',
+    randomSeed:.4,
+    exercises:[
+      {q:'first',t:'mc'},
+      {q:'second',t:'type',challengeId:'challenge-2',
+        _lessonId:'lesson-b',_exerciseIndex:9,_exerciseId:'custom-id'}
+    ]
+  });
+  const first=explicit.find(item=>item.q==='first');
+  const second=explicit.find(item=>item.q==='second');
+  assert.equal(first._lessonId,'lesson-a');
+  assert.equal(first._exerciseIndex,0);
+  assert.equal(first._exerciseId,'lesson-a:0');
+  assert.equal(second._lessonId,'lesson-b');
+  assert.equal(second._exerciseIndex,9);
+  assert.equal(second._exerciseId,'custom-id');
 });
 

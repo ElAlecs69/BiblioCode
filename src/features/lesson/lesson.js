@@ -23,7 +23,7 @@ import {bullSvg} from '../../ui/mascot.js';
 import {LESSON_SCORE} from '../score/score.js';
 import {toast} from '../../ui/toast.js';
 import {reportWarLesson} from '../../services/clan-extras.js';
-import {interleaveChallenges} from './challenge-order.js';
+import {prepareLessonSession} from '../../wasm/client-logic.js';
 import {aggregateLessonCompletion,gradeLessonAnswer,selectReplacementExercise,settleLesson} from '../../wasm/client-logic.js';
 
 let close,S,view;   // S = sesión en curso · view = juego montado
@@ -40,8 +40,7 @@ export function openLesson(id,o={}){
   unmount();
   const n=Date.now(),loc=locate(id),unit=loc?.unit||course.units[0],boss=loc?.node.kind==='boss';
   const source=o.exerciseSet?.length?o.exerciseSet:lessons[id]||[];
-  const identified=source.map((e,i)=>{const lessonId=e._lessonId||id,index=e._exerciseIndex??i;return {...e,_lessonId:lessonId,_exerciseIndex:index,_exerciseId:e._exerciseId||`${lessonId}:${e.challengeId||index}`}});
-  const prepared=interleaveChallenges(identified);
+  const prepared=prepareLessonSession({exercises:source,lessonId:id,randomSeed:Math.random()});
   const sessionId=globalThis.crypto?.randomUUID?.()||`session-${n}-${Math.random().toString(36).slice(2)}`;
   st.la=0;S={bad:new Set(),lock:0,q0:todaysQuests().map(q=>q.v),id,sessionId,practice:!!o.practice,boss:boss&&!o.practice,ex:prepared,seen:new Set(),lessonResponseTime:new Map(),i:0,gain:0,bonus:0,first:0,fast:0,tries:0,val:null,t0:n,tl:n,te:n};
   tune(S);

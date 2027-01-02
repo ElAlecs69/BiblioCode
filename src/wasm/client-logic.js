@@ -76,6 +76,7 @@ const {
   revision_unit_3_report_json,
   arrange_exercises_json,
   interleave_challenges_json,
+  prepare_lesson_session_json,
   daily_challenge_ids_json,
   daily_quests_json,
   sync_daily_quests_json,
@@ -816,6 +817,10 @@ export function arrangeExercises(items) {
 
 export function interleaveChallenges(items, randomSeed) {
   return callJson(interleave_challenges_json, {items, randomSeed});
+}
+
+export function prepareLessonSession(input={}) {
+  return callJson(prepare_lesson_session_json,input);
 }
 
 export function dailyChallengeIds(seed, slots) {

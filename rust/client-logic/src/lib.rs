@@ -13039,6 +13039,99 @@ impl ClientRng {
     }
 }
 
+
+
+/// Añade IDs estables y metadatos de lección a los ejercicios y, a continuación,
+/// intercala los retos. La aleatoriedad se suministra desde el host del navegador.
+pub fn prepare_lesson_session(input: &Value) -> Value {
+    let exercises = input.get("exercises").and_then(Value::as_array).cloned().unwrap_or_default();
+    let default_lesson = input.get("lessonId").cloned().unwrap_or(Value::Null);
+    let mut identified = Vec::with_capacity(exercises.len());
+
+    for (index, exercise) in exercises.into_iter().enumerate() {
+        let mut object = exercise.as_object().cloned().unwrap_or_default();
+        let lesson_id = object.get("_lessonId")
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(||default_lesson.clone());
+        let exercise_index = object.get("_exerciseIndex")
+            .filter(|value| !value.is_null())
+            .cloned()
+            .unwrap_or_else(||json!(index));
+        let challenge_id = object.get("challengeId")
+            .filter(|value| truthy(value))
+            .map(js_string)
+            .unwrap_or_else(||js_string(&exercise_index));
+        let exercise_id = object.get("_exerciseId")
+            .filter(|value| truthy(value))
+            .cloned()
+            .unwrap_or_else(||json!(format!("{}:{}",js_string(&lesson_id),challenge_id)));
+
+        object.insert("_lessonId".to_owned(),lesson_id);
+        object.insert("_exerciseIndex".to_owned(),exercise_index);
+        object.insert("_exerciseId".to_owned(),exercise_id);
+        identified.push(Value::Object(object));
+    }
+
+    interleave_challenges(&json!({
+        "items":identified,
+        "randomSeed":input.get("randomSeed").cloned().unwrap_or_else(||json!(0))
+    }))
+}
+
+#[cfg(test)]
+mod lesson_session_preparation_tests {
+    use super::prepare_lesson_session;
+    use serde_json::json;
+
+    #[test]
+    fn assigns_default_ids_and_preserves_explicit_metadata() {
+        let result = prepare_lesson_session(&json!({
+            "lessonId":"lesson-a",
+            "randomSeed":0.4,
+            "exercises":[
+                {"q":"first","t":"mc"},
+                {"q":"second","t":"type","challengeId":"challenge-2",
+                    "_lessonId":"lesson-b","_exerciseIndex":9,"_exerciseId":"custom-id"}
+            ]
+        }));
+        let regular = result.as_array().unwrap().iter()
+            .find(|item| item["q"] == "first").unwrap();
+        let explicit = result.as_array().unwrap().iter()
+            .find(|item| item["q"] == "second").unwrap();
+        assert_eq!(regular["_lessonId"],"lesson-a");
+        assert_eq!(regular["_exerciseIndex"],0);
+        assert_eq!(regular["_exerciseId"],"lesson-a:0");
+        assert_eq!(explicit["_lessonId"],"lesson-b");
+        assert_eq!(explicit["_exerciseIndex"],9);
+        assert_eq!(explicit["_exerciseId"],"custom-id");
+    }
+
+    #[test]
+    fn creates_challenge_ids_from_challenge_id_and_interleaves_without_reordering_regular_items() {
+        let result = prepare_lesson_session(&json!({
+            "lessonId":"lesson-x",
+            "randomSeed":0.6,
+            "exercises":[
+                {"q":"regular-a","t":"mc"},
+                {"q":"special","t":"challenge","challengeKind":"bonus","challengeId":"extra"},
+                {"q":"regular-b","t":"type"},
+                {"q":"regular-c","t":"mc"}
+            ]
+        }));
+        let items = result.as_array().unwrap();
+        let regular = items.iter().filter(|item| item.get("challengeKind").is_none()).collect::<Vec<_>>();
+        assert_eq!(regular.iter().map(|item|item["q"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["regular-a","regular-b","regular-c"]);
+        let special = items.iter().find(|item|item["q"]=="special").unwrap();
+        assert_eq!(special["_lessonId"],"lesson-x");
+        assert_eq!(special["_exerciseIndex"],1);
+        assert_eq!(special["_exerciseId"],"lesson-x:extra");
+        assert_eq!(items.len(),4);
+    }
+}
+
+
 pub fn interleave_challenges(input: &Value) -> Value {
     let items = input
         .get("items")
@@ -15028,6 +15121,13 @@ pub unsafe extern "C" fn arrange_exercises_json(pointer: u32, length: u32) -> u6
 /// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
 pub unsafe extern "C" fn interleave_challenges_json(pointer: u32, length: u32) -> u64 {
     output_json(&interleave_challenges(&input_json(pointer, length)))
+}
+
+#[no_mangle]
+/// # Safety
+/// `pointer` must reference `length` initialized bytes of valid UTF-8 JSON.
+pub unsafe extern "C" fn prepare_lesson_session_json(pointer: u32, length: u32) -> u64 {
+    output_json(&prepare_lesson_session(&input_json(pointer, length)))
 }
 
 #[no_mangle]
